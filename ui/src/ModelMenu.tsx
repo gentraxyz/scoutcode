@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { accountLabel, act, tokens, type AgentRouteStep, type AgentRouter, type Model, type ModelRef } from './api';
-import { AdditionalOptions, AGENT_ONLY_NOTE, BrowserEntry, CODEX_NOTE, COPILOT_NOTE, DEVIN_NOTE, GUEST_NOTE, GuestEntry, HERMES_NOTE, HERMES_WARNING, HermesEntry, KIRO_NOTE, ANTIGRAVITY_NOTE, VIBE_NOTE, KeyField, logo, NvidiaEntry, OPENCODE_NOTE, OPENCODE_WARNING, OpencodeEntry, providerStatus, ScoutKeyEntry, SignInEntry } from './Accounts';
+import { AdditionalOptions, AGENT_ONLY_NOTE, BrowserEntry, CODEX_NOTE, COPILOT_NOTE, DEVIN_NOTE, GUEST_NOTE, GuestEntry, HERMES_NOTE, HERMES_WARNING, HermesEntry, KIRO_NOTE, ANTIGRAVITY_NOTE, VIBE_NOTE, KeyField, logo, NvidiaEntry, OPENCODE_NOTE, OPENCODE_WARNING, OpencodeEntry, providerStatus, SignInEntry } from './Accounts';
 import { ChatbotPage, CHATBOT_ONLY_PAGES, isBotPage } from './Chatbots';
 import { LocalSetup } from './Local';
 import { setRail, TABS, tabName, useRail, type Tab } from './rail';
@@ -13,7 +13,7 @@ import scoutLogo from '../../assets/icon.png';
 /** One row per model and place it runs. A model both serve is listed under each, under the id that provider knows it by. */
 type ModelRow = { key: string; provider: string; name: string; star: string; model: Model };
 
-function allRows(models: Model[]): ModelRow[] {
+export function allRows(models: Model[]): ModelRow[] {
   const rows: ModelRow[] = [];
   const add = (provider: (m: Model) => string | null, star: (m: Model) => string | null) => {
     for (const m of models) {
@@ -333,8 +333,6 @@ function SignedOut({ tab }: { tab: Tab }) {
           <div className="small dim">No key needed: uses your account's monthly desktop credit.</div>
           <BrowserEntry />
           <GuestEntry />
-          <div className="small dim">Or use an API key:</div>
-          <ScoutKeyEntry />
         </>
       )}
       {tab === 'openrouter' && (

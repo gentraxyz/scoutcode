@@ -4,6 +4,14 @@ Each release has a `## <version>` section, newest first, matching `version` in `
 heading is the one-line summary shown beside "Restart to update"; everything after it is the changelog shown in
 Settings > Updates and in "What's new". A release can't be published without its section.
 
+## 0.3.2
+Code Agents start as soon as you ask, and their cards in chat show at a glance what each one is doing.
+
+- The Code agent starts a Code Agent right away, in your folder with the model and mode from the message box. There's no Approve card to press first. Other agents still ask before they start coding tasks.
+- A Code Agent's card in chat shows its folder and whether it's starting, working, waiting for you, done or stopped with an error. A small pulse shows while it works.
+- Messages no longer show a timestamp under each one, so chats read more cleanly.
+- The app's icon is the agents' yellow hexagon, and the Classic logo uses the same yellow.
+
 ## 0.3.1
 Scout Season is easier to read, and a reminder to verify your account shows until you do.
 

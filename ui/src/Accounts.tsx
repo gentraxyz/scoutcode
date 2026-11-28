@@ -43,6 +43,7 @@ export function BrowserEntry({ compact = false }: { compact?: boolean }) {
       <button type="button" className={compact ? 'button compact' : 'button primary wide tall'} disabled={login.busy} onClick={() => act('browserLogin')}>Sign in with your browser</button>
       {login.busy && <div className="row"><Spinner /><span className="muted small">Waiting for the browser…</span></div>}
       {login.busy && login.url && <Link href={login.url} className="small">Open the sign-in page again</Link>}
+      {login.error && <div className="red small">{login.error}</div>}
     </div>
   );
 }
@@ -55,17 +56,6 @@ export function GuestEntry() {
     <div className="stack">
       <button type="button" className="button wide" onClick={() => act('setGuest', { on: true })}>Continue without an account</button>
       <div className="tiny dim">{GUEST_NOTE}</div>
-    </div>
-  );
-}
-
-export function ScoutKeyEntry() {
-  const login = useView('login');
-  return (
-    <div className="stack">
-      <KeyField hint="sk-…" button="Save key" onSave={(key) => act('saveApiKey', { key })} />
-      <Link href="https://scoutcode.dev/account" className="small">Make a key on your account page</Link>
-      {login.error && <div className="red small">{login.error}</div>}
     </div>
   );
 }

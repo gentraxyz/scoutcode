@@ -570,7 +570,6 @@ fn display_json(d: &Display) -> Value {
         }
         Display::Diffs(all) => json!({ "type": "diffs", "diffs": all.iter().map(display_json).collect::<Vec<_>>() }),
         Display::Todos(t) => json!({ "type": "todos", "todos": todos_json(t) }),
-        Display::Image { path, preview } => json!({ "type": "image", "path": path, "preview": preview }),
         Display::Agent { steps, answer } => json!({ "type": "agent", "steps": steps_json(steps), "answer": answer }),
     }
 }
@@ -1430,12 +1429,6 @@ impl Core {
             a.cfg.take_keys(&self.cfg);
         }
         self.fetch_models();
-    }
-
-    pub fn save_api_key(&mut self, key: String) {
-        config::save_one("apiKey", json!(key));
-        self.set_key(Some(key));
-        self.login = Login::default();
     }
 
     pub fn browser_login(&mut self) {
@@ -2521,6 +2514,10 @@ impl Core {
         if text.is_empty() && files.is_empty() {
             return false;
         }
+        if let Some(why) = crate::limits::prompt_too_long(&text) {
+            self.chat.status = why;
+            return false;
+        }
         if self.chat.running && text.starts_with('/') {
             self.chat.status = "Commands wait until Scout is done. Esc stops it.".into();
             return false;
@@ -3308,28 +3305,6 @@ impl Core {
         self.cfg.agent_routers.iter().find(|r| r.id == run.from.key).map(|r| r.name.clone())
     }
 
-    /// Image generation: whether the agent gets generate_image, whose key it runs on, and which of that provider's
-    /// image models it uses. Applies from the next message, when the agent takes the settings.
-    pub fn set_images(&mut self, on: bool, provider: Option<String>, model: Option<String>) {
-        self.cfg.experimental_images = on;
-        if let Some(p) = provider.filter(|p| config::IMAGE_PROVIDERS.contains(&p.as_str())) {
-            self.cfg.image_provider = p;
-        }
-        self.cfg.image_model = model.filter(|m| !m.is_empty());
-        let mut m = serde_json::Map::new();
-        m.insert("experimentalImages".into(), json!(on));
-        m.insert("imageProvider".into(), json!(self.cfg.image_provider));
-        m.insert("imageModel".into(), json!(self.cfg.image_model));
-        config::save_config(m);
-    }
-
-    /// Saves or forgets the OpenAI key image generation uses.
-    pub fn save_image_key(&mut self, key: Option<String>) {
-        let key = key.map(|k| k.trim().to_string()).filter(|k| !k.is_empty());
-        config::save_one("imageKey", json!(key));
-        self.cfg.image_key = key;
-    }
-
     /// Explore: whether it's on and the models it runs on, in order (none for its default). Each model's id is worked out
     /// here, since Claude Code's server for it has no model list. Applies from the next message.
     pub fn set_explore(&mut self, on: bool, models: Vec<ModelRef>) {
@@ -3435,6 +3410,11 @@ impl Core {
             };
             h.send(Ev::Usage(r.map_err(|e| e.message), said));
         });
+    }
+
+    /// Shows the account's limits after a change made elsewhere (verifying with the TPM), with what to say about it.
+    pub fn usage_changed(&self, info: crate::api::UsageInfo, said: &str) {
+        self.hooks.send(Ev::Usage(Ok(info), Some(said.to_string())));
     }
 
     /// Refreshes the account's balance and limits without a word, for the timer.
@@ -3890,7 +3870,6 @@ impl Core {
                 "team": cfg.team.as_ref().map(|t| json!({ "name": t.name, "role": t.role, "providers": t.providers.iter().map(|p| p.id.clone()).collect::<Vec<_>>(), "acp": t.acp })),
                 "hasKey": cfg.api_key.is_some(),
                 "guest": cfg.is_guest(),
-                "browserSignIn": config::is_sign_in(cfg.api_key.as_deref()),
                 "username": cfg.username,
                 "baseUrl": cfg.base_url,
                 "openrouterKeys": cfg.openrouter_keys.iter().map(|k| json!({ "name": k.name, "masked": mask_key(&k.key) })).collect::<Vec<_>>(),
@@ -3924,8 +3903,6 @@ impl Core {
                 "confirmClose": cfg.confirm_close,
                 "autoCompactTokens": cfg.auto_compact_tokens,
                 "agentRouters": cfg.agent_routers,
-                "experimentalImages": cfg.experimental_images,
-                "image": { "provider": cfg.image_provider, "model": cfg.image_model, "key": cfg.image_key.as_deref().map(mask_key) },
                 "explore": { "on": cfg.explore.on, "models": cfg.explore.models },
                 "games": cfg.games,
                 "music": cfg.music,
@@ -4150,7 +4127,7 @@ impl Core {
             CodeEv::Status(s) => self.code.status = s,
             CodeEv::Tool { name, args, reply } => {
                 self.code.status = match name.as_str() {
-                    "start_code_agent" => "Starting a Code Agent…",
+                    "start_code_agent" => "Asking you to confirm a Code Agent…",
                     "message_code_agent" => "Messaging a Code Agent…",
                     "stop_code_agent" => "Stopping a Code Agent…",
                     _ => "Checking on the Code Agents…",
@@ -4213,6 +4190,86 @@ impl Core {
         self.live_chat(id).is_some() || self.sessions.iter().any(|s| s.id == id)
     }
 
+    fn model_label_of(&self, key: &str, provider: &str) -> String {
+        if provider == "router" {
+            return self.cfg.agent_router(key).map(|r| r.name.clone()).unwrap_or_else(|| key.to_string());
+        }
+        self.models.iter().find(|m| m.id == key).map(|m| m.label()).unwrap_or_else(|| crate::api::short_id(key))
+    }
+
+    /// Starts a Code Agent in `folder` with `prompt`, on `key`/`provider` (empty keeps the current model).
+    /// The prompt is the task, never a slash command. Returns the chat id. Nothing is started when this returns an error.
+    pub fn launch_code_agent(&mut self, folder: &str, key: &str, provider: &str, prompt: &str) -> Result<String, String> {
+        let prompt = prompt.trim();
+        if prompt.is_empty() {
+            return Err("Write a prompt first.".into());
+        }
+        let folder = folder.trim();
+        if folder.is_empty() {
+            return Err("Pick a folder first.".into());
+        }
+        if !std::path::Path::new(folder).is_dir() {
+            return Err(format!("{folder} isn't a folder."));
+        }
+        let key = if key.trim().is_empty() { self.current_key() } else { key.trim().to_string() };
+        let provider = if provider.trim().is_empty() { self.chat.provider.clone() } else { provider.trim().to_string() };
+        if !session::same_dir(&self.chat.cwd, folder) || !self.chat.items.is_empty() || self.chat.running {
+            self.change_project(folder.to_string());
+        }
+        if self.current_key() != key || self.chat.provider != provider {
+            self.choose_model(&key, &provider);
+        }
+        if self.chat.agent.is_none() {
+            return Err("Pick a model that's signed in, then approve again.".into());
+        }
+        self.submit(Outgoing { text: prompt.to_string(), files: vec![] });
+        Ok(self.chat.session_id.clone())
+    }
+
+    /// The Code agent's message box sets the folder, model and effort on the chat in `self.chat`, which it never shows.
+    /// While that chat is a Code Agent that's working, a new pick there would switch it mid-turn, so this moves it behind
+    /// (it carries on on its own model) and leaves a blank chat in the same folder, on the same settings, for the next one.
+    pub fn code_draft(&mut self) {
+        if self.chat.running {
+            self.new_chat();
+        }
+    }
+
+    fn code_tell(&mut self, summary: String) {
+        let (system, cfg, hooks) = (self.code_system(), self.cfg.clone(), self.hooks.clone());
+        self.code.chat_finished(summary, system, &cfg, &hooks);
+    }
+
+    /// The user answered a Code Agent confirmation. Cancel starts nothing. Approve starts one chat with the edited values.
+    pub fn code_decide(&mut self, id: u64, approve: bool, folder: String, key: String, provider: String, prompt: String) -> Result<(), String> {
+        let pending = self.code.launch_of(id).ok_or_else(|| "That confirmation is gone.".to_string())?;
+        if pending.state != "pending" {
+            return Err("Already answered.".into());
+        }
+        if !approve {
+            self.code.decide(id, false, pending, None)?;
+            self.code_tell("The user cancelled that Code Agent. Nothing started.".into());
+            return Ok(());
+        }
+        let chat = self.launch_code_agent(&folder, &key, &provider, &prompt)?;
+        let used_key = self.current_key();
+        let used_provider = self.chat.provider.clone();
+        let label = self.model_label_of(&used_key, &used_provider);
+        self.code_draft();
+        let launch = crate::code_agent::Launch {
+            folder: folder.trim().to_string(),
+            key: used_key,
+            provider: used_provider,
+            label: label.clone(),
+            prompt: prompt.trim().to_string(),
+            state: "pending".into(),
+        };
+        let shown = launch.folder.clone();
+        self.code.decide(id, true, launch, Some(chat.clone()))?;
+        self.code_tell(format!("The user approved. Code Agent {chat} started in {shown} on {label}."));
+        Ok(())
+    }
+
     fn code_tool(&mut self, name: &str, args: &Value) -> String {
         let s = |k: &str| args[k].as_str().map(str::trim).filter(|v| !v.is_empty()).map(String::from);
         let id = s("id").unwrap_or_default();
@@ -4224,16 +4281,25 @@ impl Core {
                 if !std::path::Path::new(&dir).is_dir() {
                     return format!("The folder {dir} isn't there. Ask the user to pick a folder in the message box.");
                 }
-                // A chat that's working carries on behind the new one.
-                if !self.chat.items.is_empty() || self.chat.running {
-                    self.change_project(dir);
-                }
-                if !self.send(task.clone(), vec![], false) {
-                    return "The Code Agent didn't start: the app didn't take the task. Ask the user to check the model picked in the message box.".into();
-                }
-                let id = self.chat.session_id.clone();
-                self.code.note_started(&id, &clip(task.lines().next().unwrap_or(""), 90));
-                format!("Started Code Agent {id}. You'll get an [Event] when it finishes its turn.")
+                // The Code agent starts them straight away (other agents still ask the user first, on their cards).
+                let (key, provider) = (self.current_key(), self.chat.provider.clone());
+                let chat = match self.launch_code_agent(&dir, &key, &provider, &task) {
+                    Ok(c) => c,
+                    Err(e) => return format!("It couldn't start: {e}"),
+                };
+                let (used_key, used_provider) = (self.current_key(), self.chat.provider.clone());
+                let label = self.model_label_of(&used_key, &used_provider);
+                self.code_draft();
+                let launch = crate::code_agent::Launch {
+                    folder: dir.clone(),
+                    key: used_key,
+                    provider: used_provider,
+                    label: label.clone(),
+                    prompt: task,
+                    state: "approved".into(),
+                };
+                self.code.record_started(chat.clone(), launch);
+                format!("Code Agent {chat} started in {dir} on {label}. You'll get an [Event] when it finishes.")
             }
             "list_code_agents" => {
                 let limit = args["limit"].as_u64().unwrap_or(15).clamp(1, 50) as usize;
@@ -4412,10 +4478,6 @@ mod tests {
             discord_project: false,
             auto_update: false,
             last_version: None,
-            experimental_images: false,
-            image_provider: "openrouter".into(),
-            image_model: None,
-            image_key: None,
             explore: Default::default(),
             games: Default::default(),
             music: Default::default(),

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="256" height="256">
+  <!-- Scout's logo: the agents' hexagon in agent yellow, winking. Same geometry as the hexagon in
+       ui/src/agent/Avatar.tsx. icon.png and icon.ico are made from this file by scripts/icon.mjs. -->
+  <path d="M50 6L88 28V72L50 94L12 72V28Z" fill="#f5c518" stroke="#f5c518" stroke-width="10" stroke-linejoin="round"/>
+  <g transform="translate(50 48) scale(0.95) translate(-50 -47)" fill="rgba(0,0,0,0.78)">
+    <circle cx="37" cy="47" r="8.5"/>
+    <path d="M55 50Q63 38 71 50" fill="none" stroke="rgba(0,0,0,0.78)" stroke-width="6" stroke-linecap="round"/>
+  </g>
+</svg>

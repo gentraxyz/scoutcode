@@ -26,17 +26,67 @@ const KEEP_HISTORY: usize = 120;
 /// Chat messages kept on screen and on disk.
 const KEEP_MSGS: usize = 600;
 
+/// Folder, model and prompt shown before a Code Agent starts. `state` is "pending", "approved" or "cancelled".
+#[derive(Serialize, Deserialize, Clone)]
+pub struct Launch {
+    pub folder: String,
+    pub key: String,
+    pub provider: String,
+    pub label: String,
+    pub prompt: String,
+    pub state: String,
+}
+
 /// One message in the Code agent's chat, as the window shows it.
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Msg {
     pub id: u64,
-    /// "user", "agent", "started" (a Code Agent it started: the widget), "notice" or "error".
+    /// "user", "agent", "started" (a Code Agent it started: the widget), "confirm" (a widget waiting for Approve, from
+    /// before the Code agent started them straight away: old chats can still have them), "notice" or "error".
     pub role: String,
     pub text: String,
-    /// For "started": the Code Agent's chat id.
+    /// For "started" and an approved "confirm": the Code Agent's chat id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chat: Option<String>,
     pub at: u64,
+    /// For "confirm": the folder, model and prompt the user can still edit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launch: Option<Launch>,
+}
+
+/// The first line, cut to `n` characters.
+fn clip_line(s: &str, n: usize) -> String {
+    let s = s.lines().next().unwrap_or("").trim();
+    if s.chars().count() <= n {
+        return s.to_string();
+    }
+    format!("{}…", s.chars().take(n).collect::<String>())
+}
+
+/// Applies an approve or cancel to a confirmation message. Cancel never records a chat.
+pub fn settle(msg: &mut Msg, approve: bool, next: Launch, chat: Option<String>, started: &mut Vec<String>) -> Result<(), String> {
+    match msg.launch.as_ref().map(|l| l.state.as_str()) {
+        Some("pending") => {}
+        Some(_) => return Err("Already answered.".into()),
+        None => return Err("That message isn't a confirmation.".into()),
+    }
+    if !approve {
+        if let Some(cur) = msg.launch.as_mut() {
+            cur.state = "cancelled".into();
+        }
+        return Ok(());
+    }
+    let mut next = next;
+    next.state = "approved".into();
+    msg.text = clip_line(&next.prompt, 90);
+    msg.chat = chat.clone();
+    msg.launch = Some(next);
+    if let Some(c) = chat {
+        if !started.iter().any(|x| x == &c) {
+            started.push(c);
+        }
+    }
+    Ok(())
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -97,11 +147,42 @@ impl CodeAgent {
 
     fn push(&mut self, role: &str, text: String, chat: Option<String>) {
         self.s.next_id += 1;
-        self.s.msgs.push(Msg { id: self.s.next_id, role: role.into(), text, chat, at: now_ms() });
+        self.s.msgs.push(Msg { id: self.s.next_id, role: role.into(), text, chat, at: now_ms(), launch: None });
+        self.trim_msgs();
+    }
+
+    fn trim_msgs(&mut self) {
         if self.s.msgs.len() > KEEP_MSGS {
             let cut = self.s.msgs.len() - KEEP_MSGS;
             self.s.msgs.drain(..cut);
         }
+    }
+
+    /// A Code Agent it started (no confirmation: the Code agent starts them straight away): the card in its chat.
+    pub fn record_started(&mut self, chat: String, mut launch: Launch) {
+        launch.state = "approved".into();
+        self.s.next_id += 1;
+        let text = clip_line(&launch.prompt, 90);
+        self.s.msgs.push(Msg { id: self.s.next_id, role: "started".into(), text, chat: Some(chat.clone()), at: now_ms(), launch: Some(launch) });
+        if !self.s.started.iter().any(|x| *x == chat) {
+            self.s.started.push(chat);
+        }
+        self.trim_msgs();
+        self.save();
+    }
+
+    pub fn launch_of(&self, id: u64) -> Option<Launch> {
+        self.s.msgs.iter().find(|m| m.id == id).and_then(|m| m.launch.clone())
+    }
+
+    /// Records the user's decision. Approve stores the edited folder, model and prompt, and the chat that started.
+    pub fn decide(&mut self, id: u64, approve: bool, next: Launch, chat: Option<String>) -> Result<(), String> {
+        let Some(msg) = self.s.msgs.iter_mut().find(|m| m.id == id) else {
+            return Err("That confirmation is gone.".into());
+        };
+        settle(msg, approve, next, chat, &mut self.s.started)?;
+        self.save();
+        Ok(())
     }
 
     /// The first time it's opened: what it does, and that the chats already here are its Code Agents now (the
@@ -111,9 +192,9 @@ impl CodeAgent {
             return;
         }
         self.s.welcomed = true;
-        let mut text = "Hi! I'm your Code agent. Tell me what you want built or fixed, and I'll start Code Agents to do it, \
-                        in the folder and with the model you pick below. You'll see each one on the right: press it to \
-                        watch it work or talk to it directly."
+        let mut text = "Hi! I'm your Code agent. Tell me what you want built or fixed, and I'll start a Code Agent for it \
+                        in your folder, with the model and mode set in the message box. You'll see it on the right: \
+                        press it to watch it work or talk to it directly."
             .to_string();
         if existing > 0 {
             text.push_str(&format!(
@@ -129,14 +210,6 @@ impl CodeAgent {
 
     pub fn started(&self) -> &[String] {
         &self.s.started
-    }
-
-    pub fn note_started(&mut self, chat: &str, title: &str) {
-        if !self.s.started.iter().any(|c| c == chat) {
-            self.s.started.push(chat.to_string());
-        }
-        self.push("started", title.to_string(), Some(chat.to_string()));
-        self.save();
     }
 
     pub fn view(&self) -> Value {
@@ -256,8 +329,8 @@ pub fn tools() -> Vec<Value> {
     vec![
         tool(
             "start_code_agent",
-            "Starts a new Code Agent: a coding agent that works on the user's computer, in the folder and with the model the user picked. Give it the whole task, with everything it needs to know, as if briefing a developer who hasn't seen this chat. Returns its id.",
-            json!({ "task": { "type": "string", "description": "The full task for the Code Agent." } }),
+            "Starts a new Code Agent right away, in the user's folder with their model and mode, and returns its id. Give the whole task, with everything it needs to know, as if briefing a developer who hasn't seen this chat. You'll get an [Event] when it finishes.",
+            json!({ "task": { "type": "string", "description": "The full task for the Code Agent: its first message." } }),
             &["task"],
         ),
         tool("list_code_agents", "Lists the user's Code Agents, newest first, with their ids, folders and whether they're working.", json!({ "limit": { "type": "integer", "description": "How many. Default 15." } }), &[]),
@@ -280,14 +353,15 @@ pub fn system_prompt(folder: &str, model: &str, mode: &str) -> String {
          - Folder: {folder}\n\
          - Model the Code Agents use: {model}\n\
          - Their permission mode: {mode}\n\
-         The user picks these in the message box; you can't change them.\n\
+         Every Code Agent you start uses these. The user sets them in the message box; you can't change them.\n\
          The user is always asking about the current project, the folder above: read every request as being about it, \
          even when it doesn't say so. Don't ask which project they mean.\n\n\
          How to work:\n\
          - Act, don't explain. For almost every message (a task, a bug, a question about the project or its code, \
-         pasted instructions, an error or log), call start_code_agent right away with a complete brief: the user's \
-         words, plus anything from this chat it needs. \"This app\", \"the project\" and \"the code\" mean what's in \
-         the folder, which only a Code Agent can look at: never answer about it from your own guesses.\n\
+         pasted instructions, an error or log), call start_code_agent with a complete brief: the user's words, plus \
+         anything from this chat it needs. It starts right away. \"This app\", \
+         \"the project\" and \"the code\" mean what's in the folder, which only a Code Agent can look at: never \
+         answer about it from your own guesses.\n\
          - Don't describe Scout, yourself, or the folder, model and mode settings unless the user asks about Scout itself.\n\
          - Answer directly only for small talk or questions about what you just reported.\n\
          - Ask a short question first only when a Code Agent truly can't start without the answer.\n\
@@ -311,7 +385,7 @@ fn turn(cfg: &Config, system: &str, history: &[Value], added: &mut Vec<Value>, h
         messages.extend(history.iter().cloned());
         messages.extend(added.iter().cloned());
         let body = json!({ "action": "code_turn", "messages": messages, "tools": tools });
-        let r = crate::delta::site_request(cfg, "POST", "/api/account/agents", Some(body), 300, "Sign in to your ScoutCode account to use the Code agent.")?;
+        let r = crate::site::site_request(cfg, "POST", "/api/account/agents", Some(body), 300, "Sign in to your ScoutCode account to use the Code agent.")?;
         if cancel.load(Ordering::SeqCst) {
             return Err("Stopped.".into());
         }
@@ -367,5 +441,60 @@ mod tests {
             assert!(t["function"]["name"].is_string());
             assert_eq!(t["function"]["parameters"]["type"], "object");
         }
+    }
+
+    fn pending(prompt: &str) -> Msg {
+        Msg {
+            id: 1,
+            role: "confirm".into(),
+            text: prompt.into(),
+            chat: None,
+            at: 0,
+            launch: Some(Launch { folder: "C:/proj".into(), key: "m".into(), provider: "scoutcode".into(), label: "M".into(), prompt: prompt.into(), state: "pending".into() }),
+        }
+    }
+
+    #[test]
+    fn cancel_starts_nothing() {
+        let mut msg = pending("fix the bug");
+        let mut started = vec![];
+        let same = msg.launch.clone().unwrap();
+        settle(&mut msg, false, same, None, &mut started).unwrap();
+        assert_eq!(msg.launch.as_ref().unwrap().state, "cancelled");
+        assert!(msg.chat.is_none());
+        assert!(started.is_empty());
+        let again = msg.launch.clone().unwrap();
+        assert!(settle(&mut msg, true, again, Some("chat-1".into()), &mut started).is_err());
+        assert!(started.is_empty());
+    }
+
+    #[test]
+    fn approve_records_the_edits_and_the_chat() {
+        let mut msg = pending("fix the bug");
+        let mut started = vec![];
+        let mut next = msg.launch.clone().unwrap();
+        next.folder = "D:/other".into();
+        next.prompt = "fix the login bug".into();
+        next.label = "Other".into();
+        settle(&mut msg, true, next, Some("chat-1".into()), &mut started).unwrap();
+        let launch = msg.launch.clone().unwrap();
+        assert_eq!(launch.state, "approved");
+        assert_eq!(launch.folder, "D:/other");
+        assert_eq!(launch.prompt, "fix the login bug");
+        assert_eq!(msg.chat.as_deref(), Some("chat-1"));
+        assert_eq!(msg.text, "fix the login bug");
+        assert_eq!(started, vec!["chat-1".to_string()]);
+        assert!(settle(&mut msg, false, launch, None, &mut started).is_err());
+        assert_eq!(started, vec!["chat-1".to_string()]);
+    }
+
+    #[test]
+    fn code_agents_start_without_a_confirmation() {
+        let p = system_prompt("C:/proj", "gpt", "auto");
+        assert!(p.contains("It starts right away"), "{p}");
+        assert!(!p.contains("Approve"), "{p}");
+        let start = tools().into_iter().find(|t| t["function"]["name"] == "start_code_agent").unwrap();
+        let d = start["function"]["description"].as_str().unwrap().to_lowercase();
+        assert!(d.contains("right away") && !d.contains("confirm"));
     }
 }

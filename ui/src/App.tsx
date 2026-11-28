@@ -44,6 +44,9 @@ import { ErrorBoundary } from './ErrorBoundary';
 import { FolderPicker } from './FolderPicker';
 import { UsageAlert } from './UsageAlert';
 import { VerifyAlert } from './VerifyAlert';
+import { TpmPrompt } from './TpmPrompt';
+import { PrimaryPrompt, usePrimaryIcon } from './agent/primary';
+import { dropToAgent } from './agent/drop';
 import { Icon, IconButton, Modal, Spinner } from './widgets';
 
 const appWindow = getCurrentWindow();
@@ -582,12 +585,15 @@ export function App() {
     return () => clearTimeout(t);
   }, []);
   useAgentSync();
+  usePrimaryIcon();
   useAutoTaskTabs();
   useCloseGuard();
   useEffect(() => {
     const offs = [
       listen<string[]>('dropped', async (e) => {
         ui.set({ dropping: false });
+        // On the Agent page they go to the agent, which gets the files themselves (a folder as a zip it unpacks).
+        if (ui.get().page === 'agent') return dropToAgent(e.payload);
         const cwd = core.get().view.chat.cwd;
         const shown = await Promise.all(e.payload.map((path) => invoke<string>('display_path', { cwd, path })));
         const had = ui.get().attachments;
@@ -658,6 +664,8 @@ export function App() {
       <LinkPermission />
       <McpApproval />
       <WhatsNew />
+      <TpmPrompt />
+      <PrimaryPrompt />
       <UpdateCard />
       <div className="corner-alerts"><UsageAlert /><VerifyAlert /></div>
       {dropping && <div className="drop-overlay"><div><Icon name="paperclip" /> Drop files to attach them</div></div>}

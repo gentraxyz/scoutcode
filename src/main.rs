@@ -20,11 +20,11 @@ mod profiles;
 mod copilot;
 mod browser_ext;
 mod core;
-mod delta;
 mod devin;
 mod discord;
 mod explore;
 mod review;
+mod site;
 mod kiro;
 mod antigravity;
 mod vibe;
@@ -38,6 +38,7 @@ mod grok;
 mod idle_memory;
 mod hermes;
 mod language;
+mod limits;
 mod mcp;
 mod mcp_auth;
 mod mcp_client;
@@ -52,13 +53,16 @@ mod prompt;
 mod remote;
 mod scout_pages;
 mod session;
+mod shortcut_icon;
 mod single_instance;
 mod skills;
 mod tools;
+mod tpm;
 mod update;
 mod quota;
 mod redact;
 mod secrets;
+mod transfer;
 mod usage;
 mod waker;
 mod worktree;
@@ -96,6 +100,13 @@ fn main() {
     }
     if args.first().is_some_and(|a| a == "explore-mcp") {
         explore::serve_stdio(&args[1..]);
+        return;
+    }
+    // The elevated half of verifying with the TPM (see tpm.rs).
+    if args.first().is_some_and(|a| a == "tpm-helper") {
+        if let Some(dir) = args.get(1) {
+            tpm::serve_helper(std::path::Path::new(dir));
+        }
         return;
     }
     if update::run_setup_if_needed() {

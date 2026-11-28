@@ -3,20 +3,25 @@
 // asks with cards (approve or deny an action, sign in to an app, turn on a setting). See store.ts and, on the site,
 // src/lib/agent-bot.ts.
 import { memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as KE, type ReactNode } from 'react';
-import { openExternal } from '../api';
+import { invoke, openExternal } from '../api';
 import { ui, useUi, useView } from '../store';
 import { Markdown } from '../Transcript';
 import { ScoutLogo } from '../logo';
 import { CodeAgentItem } from './CodeAgent';
+import { CodeStartCard } from './CodeConfirm';
 import { SidebarFoot } from './ConnectApps';
 import { Icon, IconButton, Modal, Spinner, Toggle } from '../widgets';
 import { AGENT_COLORS, AGENT_SHAPES, Avatar } from './Avatar';
+import { ReviewSettings, TemplatePicker } from './AgentTemplates';
+import { DEFAULT_TRIGGER, type Template, type Trigger } from './templates';
 import {
   addSchedule,
   agentStore,
   answerCard,
   answerSecret,
   createAgent,
+  loadGithub,
+  unlinkGithub,
   deleteAgent,
   discardUnsent,
   fileUrl,
@@ -31,6 +36,7 @@ import {
   sendToAgent,
   setOpenRouterKey,
   setPrefs,
+  setPrimaryAgent,
   STATUS_TEXT,
   stopAgent,
   updateAgent,
@@ -45,8 +51,10 @@ import {
   type NewSchedule,
   type Schedule,
 } from './store';
-import { SentAt } from './SentAt';
+import { PrimarySetting, usePrimaryAgent } from './primary';
+import { AGENT_DROP, FOLDER_TYPE, type AgentDrop } from './drop';
 import './agent.css';
+import { AGENT_MAX_TEXT_CHARS, agentFilesProblem, lengthNote } from '../limits';
 
 const when = (iso: string) => {
   const d = new Date(iso);
@@ -136,6 +144,7 @@ function AgentList() {
   // Code screen (which shares this list) no agent is highlighted.
   const onAgents = useUi((u) => u.page === 'agent');
   const highlighted = onAgents ? selected : null;
+  const primary = usePrimaryAgent()?.id;
   return (
     <div className="agent-block">
       <AgentsHead>
@@ -147,7 +156,7 @@ function AgentList() {
           <button key={a.id} type="button" className={`agent-item ${a.id === highlighted ? 'on' : ''}`} onClick={() => { agentStore.set({ selected: a.id }); ui.set({ page: 'agent' }); }}>
             <Avatar shape={a.shape} color={a.color} status={a.status} kind={a.activityKind} size={32} />
             <span className="agent-item-text">
-              <span className="agent-item-name">{a.name}</span>
+              <span className="agent-item-name">{a.name}{a.id === primary && <span className="agent-primary" title="Primary agent"><Icon name="star" size={10} /></span>}</span>
               <span className={`agent-item-sub st-${a.status}`}>{(a.status === 'idle' || !statusLine(a)) && a.last ? a.last.text || 'Sent a file' : statusLine(a)}</span>
             </span>
             {a.unread > 0 && a.id !== selected && <span className="agent-unread">{a.unread > 9 ? '9+' : a.unread}</span>}
@@ -323,7 +332,6 @@ const MessageView = memo(function MessageView({ m, agentId, first }: { m: Messag
           {m.text}
           {files.length > 0 && <div className="agent-files">{files.map((f) => <span key={f.id} className="agent-file"><Icon name="paperclip" size={11} />{f.name}</span>)}</div>}
         </div>
-        {!m.local && <SentAt at={m.created_at} />}
         {failed && (
           <div className="agent-unsent tiny">
             <span title={m.local?.error}>Didn’t send{m.local?.error ? `: ${m.local.error}` : ''}</span>
@@ -339,7 +347,6 @@ const MessageView = memo(function MessageView({ m, agentId, first }: { m: Messag
       <div id={`agent-msg-${m.id}`} className="agent-activity">
         <Icon name={m.data.tool === 'message_agent' || m.data.tool === 'agent_message' ? 'chat' : 'code'} size={12} />
         <span>{m.text}</span>
-        <SentAt at={m.created_at} />
       </div>
     );
   }
@@ -361,7 +368,6 @@ const MessageView = memo(function MessageView({ m, agentId, first }: { m: Messag
           <Markdown text={m.text} />
         </div>
       )}
-      <SentAt at={m.created_at} />
     </div>
   );
 });
@@ -380,15 +386,8 @@ function useFileUrl(agentId: string, f: AgentFile, on = true) {
   return { url, err };
 }
 
-/** Saves a file the agent sent, from its data: URL. */
-const saveAs = (url: string, name: string) => {
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = name;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-};
+/** Saves a file the agent sent (its data: URL) where the user picks. The webview can't download files by itself. */
+const saveAs = (url: string, name: string) => invoke<boolean>('save_download', { name, data: url.slice(url.indexOf(',') + 1) });
 
 type FileKind = 'image' | 'pdf' | 'video' | 'audio' | 'html' | 'markdown' | 'text' | 'other';
 const TEXT_EXT = /\.(txt|log|csv|tsv|json|ya?ml|toml|xml|js|mjs|ts|tsx|jsx|py|rs|go|sh|css|sql|ini|cfg|conf|env)$/i;
@@ -425,11 +424,14 @@ function SentImage({ agentId, f }: { agentId: string; f: AgentFile }) {
 function SentFile({ agentId, f }: { agentId: string; f: AgentFile }) {
   const [open, setOpen] = useState(false);
   const [want, setWant] = useState(false);
-  const { url, err } = useFileUrl(agentId, f, want);
+  const [saveErr, setSaveErr] = useState<string | null>(null);
+  const { url, err: loadErr } = useFileUrl(agentId, f, want);
+  const err = loadErr ?? saveErr;
   useEffect(() => {
     if (want && url) {
-      saveAs(url, f.name);
       setWant(false);
+      setSaveErr(null);
+      saveAs(url, f.name).catch((e) => setSaveErr(String(e)));
     }
   }, [want, url]);
   const kind = kindOf(f);
@@ -440,7 +442,7 @@ function SentFile({ agentId, f }: { agentId: string; f: AgentFile }) {
           <span className="agent-filecard-icon">{extOf(f)}</span>
           <span className="agent-filecard-text">
             <span className="agent-filecard-name">{f.name}</span>
-            <span className="agent-filecard-sub">{err ? 'Unavailable' : `${KIND_LABEL[kind]} · ${size(f.size)}`}</span>
+            <span className="agent-filecard-sub">{loadErr ? 'Unavailable' : saveErr ? "Couldn't save it" : `${KIND_LABEL[kind]} · ${size(f.size)}`}</span>
           </span>
         </button>
         <button type="button" className="agent-filecard-dl" aria-label={`Download ${f.name}`} title="Download" onClick={() => setWant(true)}>
@@ -455,6 +457,7 @@ function SentFile({ agentId, f }: { agentId: string; f: AgentFile }) {
 /** A file, big, over the app: images, PDFs, video, audio, web pages and text. Esc or a click outside closes it. */
 function FileViewer({ agentId, f, onClose }: { agentId: string; f: AgentFile; onClose: () => void }) {
   const { url, err } = useFileUrl(agentId, f);
+  const [saveErr, setSaveErr] = useState<string | null>(null);
   const kind = kindOf(f);
   const [blob, setBlob] = useState<string | null>(null);
   const [text, setText] = useState<string | null>(null);
@@ -508,7 +511,8 @@ function FileViewer({ agentId, f, onClose }: { agentId: string; f: AgentFile; on
         <span className="agent-viewer-name ellipsis">{f.name}</span>
         <span className="agent-viewer-size">{size(f.size)}</span>
         <span className="grow" />
-        <button type="button" className="agent-viewer-btn" disabled={!url} onClick={() => url && saveAs(url, f.name)}>
+        {saveErr && <span className="agent-viewer-size red" title={saveErr}>Couldn't save it</span>}
+        <button type="button" className="agent-viewer-btn" disabled={!url} onClick={() => { setSaveErr(null); if (url) saveAs(url, f.name).catch((e) => setSaveErr(String(e))); }}>
           <Icon name="download" size={13} /> Download
         </button>
         <button type="button" className="agent-viewer-x" aria-label="Close" onClick={onClose}>
@@ -538,6 +542,7 @@ function CardView({ m, agentId }: { m: Message; agentId: string }) {
     }
   };
   const answered = 'answer' in card ? card.answer : undefined;
+  if (card.kind === 'code') return <CodeStartCard agentId={agentId} msgId={m.id} card={card} />;
   if (card.kind === 'permission') return card.setting === 'localAccess' ? <PermissionCard setting={card.setting} text={m.text} /> : null;
   if (card.kind === 'alarm') return <AlarmCard m={m} card={card} />;
   if (card.kind === 'secret') return <SecretCard m={m} card={card} agentId={agentId} />;
@@ -717,14 +722,30 @@ function AgentComposer({ agent }: { agent: Agent }) {
   const [files, setFiles] = useState<File[]>([]);
   const input = useRef<HTMLInputElement>(null);
   const area = useRef<HTMLTextAreaElement>(null);
+  const [dropErr, setDropErr] = useState<string | null>(null);
   useEffect(() => area.current?.focus(), [agent.id]);
+  // Files and folders dropped on the window (see drop.ts).
+  useEffect(() => {
+    const drop = (e: Event) => {
+      const { files: got, error } = (e as CustomEvent<AgentDrop>).detail;
+      setDropErr(error ?? (files.length + got.length > 10 ? 'A message can have up to 10 attachments.' : null));
+      if (got.length) setFiles((had) => [...had, ...got].slice(0, 10));
+      area.current?.focus();
+    };
+    window.addEventListener(AGENT_DROP, drop);
+    return () => window.removeEventListener(AGENT_DROP, drop);
+  }, [files.length]);
   // Shows in the chat at once; a message that didn't make it is marked there, with Retry.
+  const note = lengthNote(text.trim().length, AGENT_MAX_TEXT_CHARS);
+  const fileErr = agentFilesProblem(files);
+  const blocked = !!note?.over || !!fileErr;
   const send = () => {
     const t = text.trim();
-    if (!t && !files.length) return;
+    if ((!t && !files.length) || blocked) return;
     sendToAgent(agent.id, t, files);
     setText('');
     setFiles([]);
+    setDropErr(null);
     area.current?.focus();
   };
   const key = (e: KE<HTMLTextAreaElement>) => {
@@ -735,11 +756,12 @@ function AgentComposer({ agent }: { agent: Agent }) {
   };
   return (
     <div className="agent-composer">
-      {files.length > 0 && (
+      {(files.length > 0 || dropErr) && (
         <div className="agent-files">
+          {(dropErr ?? fileErr) && <span className="agent-file red">{dropErr ?? fileErr}</span>}
           {files.map((f, i) => (
-            <span key={`${f.name}${i}`} className="agent-file">
-              <Icon name="paperclip" size={11} />{f.name}
+            <span key={`${f.name}${i}`} className="agent-file" title={f.type === FOLDER_TYPE ? `The folder ${f.name.replace(/\.zip$/, '')}, zipped` : undefined}>
+              <Icon name={f.type === FOLDER_TYPE ? 'folder' : 'paperclip'} size={11} />{f.type === FOLDER_TYPE ? f.name.replace(/\.zip$/, '') : f.name}
               <button type="button" aria-label={`Remove ${f.name}`} onClick={() => setFiles(files.filter((_, j) => j !== i))}><Icon name="close" size={10} /></button>
             </span>
           ))}
@@ -763,29 +785,55 @@ function AgentComposer({ agent }: { agent: Agent }) {
             }
           }}
         />
-        <button type="button" className="agent-send" aria-label="Send" disabled={!text.trim() && !files.length} onClick={send}>
+        <button type="button" className="agent-send" aria-label="Send" disabled={(!text.trim() && !files.length) || blocked} onClick={send}>
           <Icon name="arrowUp" size={16} />
         </button>
       </div>
+      {note && <div className={`tiny prompt-limit agent-prompt-limit ${note.over ? 'red' : 'dim'}`} role={note.over ? 'alert' : undefined}>{note.text}</div>}
     </div>
   );
 }
 
 const size = (n: number) => (n < 1024 ? `${n} B` : n < 1 << 20 ? `${Math.round(n / 1024)} KB` : `${(n / (1 << 20)).toFixed(1)} MB`);
 
+/**
+ * The New agent window (`id` 'new', or 'new:<template>' to open on a template) or an agent's settings. A new agent
+ * starts on the templates (AgentTemplates.tsx); an action agent made from one also has its trigger settings here.
+ */
 function Editor({ id }: { id: string }) {
-  const existing = useAgents((s) => (id === 'new' ? null : s.list?.find((a) => a.id === id) ?? null));
+  const isNew = id === 'new' || id.startsWith('new:');
+  const existing = useAgents((s) => (isNew ? null : s.list?.find((a) => a.id === id) ?? null));
+  const templates = useAgents((s) => s.templates);
+  const choices = useAgents((s) => s.review);
   const [look, setLook] = useState<Look>(existing ? { name: existing.name, title: existing.title, shape: existing.shape, color: existing.color, instructions: existing.instructions } : { name: '', title: '', shape: AGENT_SHAPES[Math.floor(Math.random() * AGENT_SHAPES.length)], color: AGENT_COLORS[Math.floor(Math.random() * 10)], instructions: '' });
+  const [template, setTemplate] = useState<Template | null>(null);
+  const [trigger, setTrigger] = useState<Trigger | null>(existing?.trigger ?? null);
+  /** New agents start on the template picker (when the site sent templates). */
+  const [picking, setPicking] = useState(isNew && !id.startsWith('new:'));
+  const applyTemplate = (t: Template) => {
+    setTemplate(t);
+    setLook({ name: t.name, title: t.title, shape: t.shape as Look['shape'], color: t.color, instructions: t.instructions });
+    setTrigger(t.action ? DEFAULT_TRIGGER : null);
+    setPicking(false);
+  };
+  useEffect(() => {
+    if (!id.startsWith('new:')) return;
+    const t = templates.find((x) => x.id === id.slice(4));
+    if (t) applyTemplate(t);
+  }, [id, templates.length]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const primaryId = usePrimaryAgent()?.id ?? null;
+  // A new agent is the primary one when there's none yet.
+  const [primary, setPrimary] = useState(existing ? primaryId === existing.id : !primaryId);
   const close = () => agentStore.set({ editing: null });
   const save = async () => {
     setBusy(true);
     setErr(null);
     try {
-      if (existing) await updateAgent(existing.id, look);
-      else await createAgent(look);
+      const id = existing ? (await updateAgent(existing.id, look, trigger ?? undefined), existing.id) : (await createAgent(look, template ? { template: template.id, trigger: trigger ?? undefined } : undefined)).id;
+      if (primary !== (primaryId === id)) await setPrimaryAgent(primary ? id : null);
       close();
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
@@ -794,12 +842,20 @@ function Editor({ id }: { id: string }) {
     }
   };
   const set = (p: Partial<Look>) => setLook({ ...look, ...p });
+  if (picking && templates.length)
+    return (
+      <Modal onClose={close} className="agent-templates-modal">
+        <TemplatePicker templates={templates} onPick={applyTemplate} onBlank={() => setPicking(false)} onCancel={close} />
+      </Modal>
+    );
+  const startsOn = template?.startsOn ?? existing?.startsOn ?? null;
   return (
     <Modal onClose={close} className="agent-editor">
       <div className="agent-editor-preview">
         <Avatar shape={look.shape} color={look.color} status="idle" size={96} />
         <b>{look.name || 'Your agent'}</b>
         <span className="tiny dim">{look.title || 'Agent'}</span>
+        {trigger && startsOn && <span className="agent-starts" title="An action agent: it starts by itself">⚡ Starts when {startsOn.charAt(0).toLowerCase() + startsOn.slice(1)}</span>}
       </div>
       <div className="agent-editor-form">
         <label>
@@ -836,6 +892,24 @@ function Editor({ id }: { id: string }) {
           <span>Instructions <i className="dim">(optional)</i></span>
           <textarea rows={4} value={look.instructions} maxLength={8000} placeholder="What it’s for, how it should behave, what it should know about you…" onChange={(e) => set({ instructions: e.target.value })} />
         </label>
+        {trigger && (
+          <ReviewSettings
+            agentId={existing?.id ?? null}
+            trigger={trigger}
+            onChange={setTrigger}
+            choices={choices}
+            load={loadGithub}
+            openLink={(install) => openExternal(`https://scoutcode.dev/cloud/code-review/connect${install ? '?install=1' : ''}`)}
+            unlink={unlinkGithub}
+          />
+        )}
+        <div className="agent-setting">
+          <div>
+            <b>Primary agent</b>
+            <div className="tiny dim">Its face becomes Scout's icon on the taskbar, the Start menu and your desktop.</div>
+          </div>
+          <Toggle on={primary} label="Primary agent" onChange={setPrimary} />
+        </div>
         {err && <p className="tiny agent-err">{err}</p>}
         <div className="agent-editor-actions">
           {existing &&
@@ -888,6 +962,7 @@ export function AgentSettings() {
         about="Your agents run commands on their own cloud computer to get work done."
         value={prefs.commandMode ?? null}
         onChange={(v) => setPrefs({ commandMode: v })}
+        full
       />
       {prefs.localAccess && (
         <ModeSetting title="Commands on this PC" about="Commands your agents run on this PC through the app." value={prefs.pcMode ?? null} onChange={(v) => setPrefs({ pcMode: v })} />
@@ -904,6 +979,7 @@ export function AgentSettings() {
         </div>
         {err && <p className="tiny agent-err">{err}</p>}
       </div>
+      <PrimarySetting />
       <MemorySetting />
       <p className="tiny dim">Each agent has its own Epsilon computer, which uses your Epsilon credits only while it runs.</p>
     </>
@@ -913,11 +989,13 @@ export function AgentSettings() {
 const MODES: { v: CommandMode; label: string; hint: string }[] = [
   { v: 'ask', label: 'Ask each time', hint: 'You approve every command before it runs.' },
   { v: 'auto', label: 'Auto-accept', hint: 'Commands run right away. You’re only asked about ones your agent marks risky, with its reason.' },
+  { v: 'full', label: 'Never ask', hint: 'Every command runs right away, even ones your agent marks risky. You’re never asked.' },
 ];
 
-/** How commands get approved: each one, or only the ones the agent marks risky. Not chosen yet: the first one asks. */
-function ModeSetting({ title, about, value, onChange }: { title: string; about: string; value: CommandMode; onChange: (v: CommandMode) => void }) {
-  const cur = MODES.find((m) => m.v === value);
+/** How commands get approved: each one, only the ones the agent marks risky, or (`full`, its own computer only) none. Not chosen yet: the first one asks. */
+function ModeSetting({ title, about, value, onChange, full }: { title: string; about: string; value: CommandMode; onChange: (v: CommandMode) => void; full?: boolean }) {
+  const modes = full ? MODES : MODES.filter((m) => m.v !== 'full');
+  const cur = modes.find((m) => m.v === value);
   return (
     <div className="agent-setting column">
       <div>
@@ -925,7 +1003,7 @@ function ModeSetting({ title, about, value, onChange }: { title: string; about: 
         <div className="tiny dim">{about} {cur ? cur.hint : 'Not chosen yet: the first command asks you.'}</div>
       </div>
       <div className="agent-modes" role="radiogroup" aria-label={title}>
-        {MODES.map((m) => (
+        {modes.map((m) => (
           <button key={m.v} type="button" role="radio" aria-checked={value === m.v} className={value === m.v ? 'on' : ''} onClick={() => void onChange(m.v)}>
             {m.label}
           </button>

@@ -201,7 +201,7 @@ pub fn http() -> &'static ureq::Agent {
 }
 
 fn key(cfg: &Config) -> Result<&str, ApiError> {
-    cfg.api_key.as_deref().ok_or_else(|| ApiError::new("Not signed in. Sign in or paste an API key first.", 401))
+    cfg.api_key.as_deref().ok_or_else(|| ApiError::new("Not signed in. Sign in first.", 401))
 }
 
 /// Whether requests with these settings go to Kilo. The provider can't say: auto mode's check goes to ScoutCode while a
@@ -1390,6 +1390,9 @@ pub struct UsageInfo {
     /// Scout Points and the Scout Season, passed to the window as the server sent them. None from older servers.
     #[serde(default)]
     pub season: Option<Value>,
+    /// Whether the account verified its identity, passed to the window as the server sent it. None from older servers.
+    #[serde(default)]
+    pub verification: Option<Value>,
     /// Every season, for admins.
     #[serde(default)]
     pub seasons: Option<Value>,
@@ -1438,6 +1441,20 @@ pub fn usage_action(cfg: &Config, body: &Value) -> Result<UsageInfo, ApiError> {
         .send_json(body)
         .map_err(transport)?;
     usage_reply(res)
+}
+
+/// A change whose answer isn't the account's limits (the TPM check's challenge), as the server sent it.
+pub fn usage_post(cfg: &Config, body: &Value) -> Result<Value, ApiError> {
+    let res = http()
+        .post(&usage_url(cfg))
+        .header("Authorization", &format!("Bearer {}", key(cfg)?))
+        .header("x-scoutcode", "1")
+        .send_json(body)
+        .map_err(transport)?;
+    match res.status().as_u16() {
+        200 => res.into_body().read_json().map_err(transport),
+        _ => Err(error_from(res)),
+    }
 }
 
 /// Where the account (or, without one, this address) stands on ScoutCode's free models: `GET /v1/free`. Isn't counted.
@@ -1676,52 +1693,6 @@ pub fn search(cfg: &Config, body: &Value) -> Result<Value, ApiError> {
         return Err(error_from(res));
     }
     res.into_body().read_json().map_err(transport)
-}
-
-pub const OPENAI_URL: &str = "https://api.openai.com/v1";
-/// OpenAI's image models, which its API has no list of.
-const OPENAI_IMAGE_MODELS: [(&str, &str); 2] = [("gpt-image-1", "GPT Image 1"), ("gpt-image-1-mini", "GPT Image 1 Mini")];
-
-/// Image generation on the user's own key: posts `body` to an image provider's endpoint and returns its JSON answer.
-pub fn image_request(url: &str, key: &str, body: &Value) -> Result<Value, ApiError> {
-    let res = http()
-        .post(url)
-        .header("Authorization", &format!("Bearer {key}"))
-        .config()
-        .timeout_global(Some(Duration::from_secs(300)))
-        .build()
-        .send_json(body)
-        .map_err(transport)?;
-    if !res.status().is_success() {
-        return Err(error_from(res));
-    }
-    res.into_body().with_config().limit(60 * 1024 * 1024).read_json().map_err(transport)
-}
-
-/// An image the provider answered with as a link rather than as base64.
-pub fn image_bytes(url: &str) -> Result<Vec<u8>, ApiError> {
-    let res = http().get(url).config().timeout_global(Some(Duration::from_secs(120))).build().call().map_err(transport)?;
-    if !res.status().is_success() {
-        return Err(error_from(res));
-    }
-    res.into_body().with_config().limit(60 * 1024 * 1024).read_to_vec().map_err(transport)
-}
-
-/// A provider's image models, for Settings: (id, name, price). OpenRouter's are the ones on its list that put out images.
-pub fn image_models(provider: &str) -> Result<Vec<(String, String, String)>, ApiError> {
-    if provider == "openai" {
-        return Ok(OPENAI_IMAGE_MODELS.iter().map(|(id, name)| (id.to_string(), name.to_string(), String::new())).collect());
-    }
-    let res = http().get(&format!("{}/models", crate::config::OPENROUTER_URL)).config().timeout_global(Some(Duration::from_secs(20))).build().call().map_err(transport)?;
-    if !res.status().is_success() {
-        return Err(error_from(res));
-    }
-    let body: Value = res.into_body().with_config().limit(30 * 1024 * 1024).read_json().map_err(transport)?;
-    let s = |m: &Value, k: &str| m.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
-    let makes_images = |m: &Value| m.pointer("/architecture/output_modalities").and_then(Value::as_array).is_some_and(|o| o.iter().any(|x| x.as_str() == Some("image")));
-    let mut models: Vec<_> = body.get("data").and_then(Value::as_array).into_iter().flatten().filter(|m| makes_images(m)).map(|m| (s(m, "id"), s(m, "name"), String::new())).collect();
-    models.sort_by(|a, b| a.1.to_lowercase().cmp(&b.1.to_lowercase()));
-    Ok(models)
 }
 
 pub struct ChatRequest<'a> {

@@ -82,6 +82,8 @@ pub fn build(cwd: &str, text: &str, files: &[String]) -> (Content, Vec<PathBuf>)
     }
     let mut read = vec![];
     let mut images = vec![];
+    // File contents put in so far; past crate::limits::MAX_ATTACHED_BYTES the rest go in by name only.
+    let mut inlined: u64 = 0;
     for f in files {
         let Ok(abs) = tools::resolve(cwd, f) else { continue };
         if abs.is_dir() {
@@ -104,7 +106,12 @@ pub fn build(cwd: &str, text: &str, files: &[String]) -> (Content, Vec<PathBuf>)
             continue;
         }
         if is_image(&abs) {
-            let body = match image_part(&abs) {
+            let body = if images.len() >= crate::limits::MAX_IMAGES {
+                Err(format!("a message can carry up to {} images", crate::limits::MAX_IMAGES))
+            } else {
+                image_part(&abs)
+            };
+            let body = match body {
                 Ok(part) => {
                     images.push(part);
                     "(An image, attached to this message.)".to_string()
@@ -118,7 +125,11 @@ pub fn build(cwd: &str, text: &str, files: &[String]) -> (Content, Vec<PathBuf>)
         let body = if size >= MAX_BYTES {
             read.push(abs);
             format!("(Not included: {} KB is too large to attach. Read the parts you need with the view tool.)", size / 1000)
+        } else if inlined + size > crate::limits::MAX_ATTACHED_BYTES {
+            read.push(abs);
+            format!("(Not included: this message's attachments are already {} KB, the most one message carries. Read the parts you need with the view tool.)", inlined / 1000)
         } else {
+            inlined += size;
             match std::fs::read(&abs) {
                 Err(e) => format!("(Could not read it: {e})"),
                 Ok(b) if b.iter().take(8000).any(|&c| c == 0) => "(A binary file, so its contents are not included.)".to_string(),

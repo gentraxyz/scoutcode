@@ -9,7 +9,6 @@ export type Display =
   | { type: 'diff'; path: string; created: boolean; add: number; del: number; lines: DiffLines }
   | { type: 'diffs'; diffs: Display[] }
   | { type: 'todos'; todos: Todo[] }
-  | { type: 'image'; path: string; preview: string }
   | { type: 'agent'; steps: AgentStep[]; answer: string };
 /** One thing a sub-agent did: a tool call (`tool` set) or what it said between calls (`text`). */
 export type AgentStep = { tool: string; label: string; text: string; summary: string | null; isError: boolean; done: boolean };
@@ -92,7 +91,7 @@ export type UsageInfo = {
   dailyReward?: DailyReward | null; referrals?: Referrals | null; discordLink?: DiscordLink | null;
   /** Scout Points and the Scout Season. Missing from older servers. */
   season?: SeasonInfo | null;
-  /** Unverified accounts get `unverifiedShare` of the desktop credit and free requests until they link Discord, Google or GitHub. Missing from older servers. */
+  /** Unverified accounts get `unverifiedShare` of the desktop credit and free requests until they link Discord, Google or GitHub, or verify with the PC's TPM (TpmPrompt.tsx). Missing from older servers. */
   verification?: { verified: boolean; share: number; unverifiedShare: number; minAgeDays: number } | null;
   /** Every season, for admins. */
   seasons?: AdminSeasons | null;
@@ -185,14 +184,16 @@ export function gb(bytes: number): string {
 /** The Scout Enterprise team the account is in: the providers it runs through the server, and the ones on this PC it allows. */
 export type Team = { name: string; role: string; providers: string[]; acp: string[] };
 
-/** One message in the Code agent's chat. "started" is a Code Agent it started: `chat` is its id. */
-export type CodeAgentMsg = { id: number; role: 'user' | 'agent' | 'started' | 'notice' | 'error'; text: string; chat?: string; at: number };
+/** Folder, model and prompt on a Code Agent confirmation. `state` is pending until Approve or Cancel. */
+export type CodeLaunch = { folder: string; key: string; provider: string; label: string; prompt: string; state: 'pending' | 'approved' | 'cancelled' | string };
+/** One message in the Code agent's chat. "started" is a Code Agent it started: `chat` is its id. "confirm" is one waiting for Approve. */
+export type CodeAgentMsg = { id: number; role: 'user' | 'agent' | 'started' | 'confirm' | 'notice' | 'error'; text: string; chat?: string; at: number; launch?: CodeLaunch };
 
 export type View = {
   cfg: {
-    loginNeeded: boolean; team: Team | null; hasKey: boolean; guest: boolean; browserSignIn: boolean; username: string | null; baseUrl: string; openrouterKeys: { name: string; masked: string }[];
+    loginNeeded: boolean; team: Team | null; hasKey: boolean; guest: boolean; username: string | null; baseUrl: string; openrouterKeys: { name: string; masked: string }[];
     nvidiaKey: string | null; kiloKey: string | null; kilo: boolean; copilot: boolean; copilotUser: string | null; devin: boolean; kiro: boolean; antigravity: boolean; vibe: boolean; codex: boolean; claude: boolean; opencode: boolean; opencodeSignedIn: boolean; grokSignedIn: boolean; grokKey: string | null; hermesSignedIn: boolean; hermesKey: string | null;
-    additional: { id: string; masked: string | null }[]; customProviders: CustomProvider[]; agentAccounts: Record<AccountProvider, AgentAccounts>; notifyFlash: boolean | null; notifyToast: boolean | null; notifyAgents: boolean; discordPresence: boolean; discordProject: boolean; autoUpdate: boolean; usageAnalytics: boolean; confirmClose: boolean; autoCompactTokens: number; agentRouters: AgentRouter[]; experimentalImages: boolean; image: { provider: string; model: string | null; key: string | null }; explore: Explore; games: Games; music: Music; local: LocalSettings;
+    additional: { id: string; masked: string | null }[]; customProviders: CustomProvider[]; agentAccounts: Record<AccountProvider, AgentAccounts>; notifyFlash: boolean | null; notifyToast: boolean | null; notifyAgents: boolean; discordPresence: boolean; discordProject: boolean; autoUpdate: boolean; usageAnalytics: boolean; confirmClose: boolean; autoCompactTokens: number; agentRouters: AgentRouter[]; explore: Explore; games: Games; music: Music; local: LocalSettings;
   };
   local: LocalView;
   review: ReviewView;

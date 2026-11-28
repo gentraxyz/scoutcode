@@ -21,7 +21,7 @@ import { MeetAgent } from './agent/MeetAgent';
 import { markCodeSetupDone, markCodeSetupPending } from './CodeSetupPrompt';
 import { closeGame } from './Games';
 import { closeMusic } from './Music';
-import { BrowserEntry, logo, providerStatus, ScoutKeyEntry } from './Accounts';
+import { BrowserEntry, logo, providerStatus } from './Accounts';
 import { isFull, replyLanguageFor, setUiLanguage, useTranslation, SUPPORTED_LANGUAGES, type TranslationKey } from './i18n';
 import { ScoutLogo, LOGOS, logoSvg } from './logo';
 import { isProviderTab, ModelMenuPreview, RailIcon, useTabAccess } from './ModelMenu';
@@ -352,7 +352,7 @@ function ScoutLoginStep({ onBack, onNext, required, onGuest }: { onBack?: () => 
             <ScoutLogo size={32} />
             <div className="stack tight grow min0">
               <b className="strong">{cfg.username ? t('scout_signed_in_as', { name: cfg.username }) : t('scout_signed_in')}</b>
-              <span className="tiny dim">{cfg.browserSignIn ? t('scout_credit_ready') : t('scout_api_key_ready')}</span>
+              <span className="tiny dim">{t('scout_credit_ready')}</span>
             </div>
             <button type="button" className="button compact" onClick={() => act('signOut')}>{t('btn_sign_out')}</button>
           </div>
@@ -376,10 +376,6 @@ function ScoutLoginStep({ onBack, onNext, required, onGuest }: { onBack?: () => 
             </ul>
             <div className="ob-choice-action stack">
               <BrowserEntry />
-              <details className="ob-key">
-                <summary className="small dim"><Icon name="key" size={13} />{t('scout_api_key_toggle')}</summary>
-                <ScoutKeyEntry />
-              </details>
             </div>
           </div>
           {!required && <div className="ob-choice">

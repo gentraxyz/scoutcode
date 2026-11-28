@@ -3,7 +3,7 @@
 // keeps Code's controls: the folder, the model and the permission mode are for the Code Agents it starts, not for it.
 // The Code Agents are on the right: pressing one opens its full chat, with a way back here.
 import { memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as KE } from 'react';
-import { act, type CodeAgentMsg } from '../api';
+import { act, invoke, type CodeAgentMsg } from '../api';
 import { ComposerSettings } from '../Composer';
 import { ModelChip } from '../ModelMenu';
 import { CodeSection } from '../Sidebar';
@@ -12,16 +12,11 @@ import { WorkingOn } from '../WorkingOn';
 import { ui, useView } from '../store';
 import { Icon, IconButton } from '../widgets';
 import { Avatar } from './Avatar';
-import { SentAt } from './SentAt';
+import { CodeAgentCard } from './CodeAgentCard';
+import { CodeConfirmForm } from './CodeConfirm';
 import './agent.css';
 
 export const CODE_AGENT_COLOR = '#141414';
-
-const when = (ms: number) => {
-  const d = new Date(ms);
-  const today = new Date().toDateString() === d.toDateString();
-  return today ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : d.toLocaleDateString([], { month: 'short', day: 'numeric' });
-};
 
 /** Opens a Code Agent's full chat (the Code view), which has a button back here. */
 export function openCodeAgent(id: string) {
@@ -34,8 +29,9 @@ export function CodeAgentItem({ on }: { on: boolean }) {
   const { busy, status, messages } = useView('codeAgent');
   const sessions = useView('sessions');
   const working = sessions.filter((s) => s.running).length;
-  const last = messages.filter((m) => m.role === 'agent' || m.role === 'started').at(-1);
-  const sub = busy ? status || 'Thinking…' : working ? `${working} Code Agent${working === 1 ? '' : 's'} working` : last ? (last.role === 'started' ? `Started: ${last.text}` : last.text) : 'Starts Code Agents for you';
+  const last = messages.filter((m) => m.role === 'agent' || m.role === 'started' || m.role === 'confirm').at(-1);
+  const waiting = last?.role === 'confirm' && last.launch?.state === 'pending';
+  const sub = busy ? status || 'Thinking…' : waiting ? 'Waiting for you to confirm a Code Agent' : working ? `${working} Code Agent${working === 1 ? '' : 's'} working` : last ? (last.role === 'started' || last.launch?.state === 'approved' ? `Started: ${last.text}` : last.text) : 'Starts Code Agents after you confirm';
   return (
     <button type="button" className={`agent-item code-agent-item ${on ? 'on' : ''}`} onClick={() => ui.set({ page: 'code' })}>
       <Avatar shape="code" color={CODE_AGENT_COLOR} status={busy ? 'thinking' : working ? 'working' : 'idle'} kind="code" size={32} />
@@ -51,6 +47,8 @@ export function CodeAgentPage() {
   const { hasKey } = useView('cfg');
   // The first time it's opened, it says what it does and that the chats already here are its Code Agents.
   useEffect(() => act('codeWelcome'), []);
+  // Its folder, model and effort set up the next Code Agent: one that's working moves behind, so a pick here can't switch it.
+  useEffect(() => act('codeDraft'), []);
   return (
     <div className="main-body agent-page code-agent-page">
       <section className="agent-main">
@@ -79,7 +77,7 @@ function CodeAgentChat({ signedIn }: { signedIn: boolean }) {
         <div className="agent-head-text">
           <b>Code</b>
           <span className="tiny dim ellipsis">
-            Starts Code Agents for you
+            Starts Code Agents after you confirm
             {busy && status && <> · <span className="st-working">{status}</span></>}
           </span>
         </div>
@@ -99,7 +97,7 @@ function CodeAgentChat({ signedIn }: { signedIn: boolean }) {
             <div className="agent-hero">
               <Avatar shape="code" color={CODE_AGENT_COLOR} status="idle" kind="code" size={96} />
               <b>Code</b>
-              <span className="dim">Tell me what to build or fix. I’ll start Code Agents to do it, in the folder and with the model you pick below.</span>
+              <span className="dim">Tell me what to build or fix. I’ll set up a Code Agent, and you confirm the folder, model and prompt before it starts.</span>
             </div>
           )}
           {messages.map((m, i) => (
@@ -124,42 +122,77 @@ const CodeMsg = memo(function CodeMsg({ m, first }: { m: CodeAgentMsg; first: bo
     return (
       <div className="agent-msg user">
         <div className="agent-bubble-user">{m.text}</div>
-        <SentAt at={m.at} />
       </div>
     );
   }
+  if (m.role === 'confirm' && m.launch) return <ConfirmWidget m={m} />;
   if (m.role === 'started' && m.chat) return <StartedWidget m={m} />;
   if (m.role === 'error' || m.role === 'notice') {
     return (
       <div className={`agent-activity ${m.role === 'error' ? 'code-agent-error' : ''}`}>
         <Icon name={m.role === 'error' ? 'close' : 'sparkle'} size={12} />
         <span>{m.text}</span>
-        <SentAt at={m.at} />
       </div>
     );
   }
   return (
     <div className={`agent-msg agent ${first ? 'first' : ''}`}>
       <div className="agent-bubble"><Markdown text={m.text} /></div>
-      <SentAt at={m.at} />
     </div>
   );
 });
 
+const errText = (e: unknown) => (typeof e === 'string' ? e : e instanceof Error ? e.message : String(e));
+
+/** The widget before a Code Agent starts. Approve is the only thing that starts it. */
+function ConfirmWidget({ m }: { m: CodeAgentMsg }) {
+  const launch = m.launch!;
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const lock = useRef(false);
+  const decide = async (approve: boolean, v?: { folder: string; key: string; provider: string; prompt: string }) => {
+    if (lock.current) return;
+    lock.current = true;
+    setBusy(true);
+    setErr(null);
+    try {
+      await invoke('act', { action: { type: 'codeDecide', id: m.id, approve, folder: v?.folder ?? '', key: v?.key ?? '', provider: v?.provider ?? '', prompt: v?.prompt ?? '' } });
+    } catch (e) {
+      lock.current = false;
+      setErr(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (launch.state === 'cancelled') {
+    return (
+      <div className="code-confirm cancelled">
+        <Icon name="close" size={14} />
+        <span>Cancelled. Nothing started.</span>
+      </div>
+    );
+  }
+  if (launch.state === 'approved' && m.chat) return <StartedWidget m={m} />;
+  return (
+    <div className="code-confirm pending">
+      <div className="agent-card-head">
+        <Icon name="code" size={14} />
+        <span>Confirm before it starts</span>
+      </div>
+      <CodeConfirmForm
+        initial={{ folder: launch.folder, key: launch.key, provider: launch.provider, label: launch.label, prompt: launch.prompt }}
+        busy={busy}
+        error={err}
+        onApprove={(v) => void decide(true, v)}
+        onCancel={() => void decide(false)}
+      />
+    </div>
+  );
+}
+
 /** A Code Agent it started, in its chat: how it's doing, and a press opens it. */
 function StartedWidget({ m }: { m: CodeAgentMsg }) {
-  const s = useView('sessions').find((x) => x.id === m.chat);
-  const state = !s ? 'Started' : s.waiting ? 'Needs your answer' : s.running ? 'Working…' : s.errored ? 'Ended with an error' : 'Done';
-  return (
-    <button type="button" className={`code-agent-widget ${s?.running ? 'working' : ''} ${s?.waiting ? 'asking' : ''}`} title={when(m.at)} onClick={() => openCodeAgent(m.chat!)}>
-      <Icon name="code" size={14} />
-      <span className="code-agent-widget-text">
-        <span className="ellipsis">{s?.title || m.text}</span>
-        <span className="tiny dim">Code Agent · {state}</span>
-      </span>
-      <Icon name="chevronRight" size={13} />
-    </button>
-  );
+  return <CodeAgentCard chat={m.chat!} title={m.text} folder={m.launch?.folder} onOpen={() => openCodeAgent(m.chat!)} />;
 }
 
 function CodeComposer({ signedIn, busy }: { signedIn: boolean; busy: boolean }) {

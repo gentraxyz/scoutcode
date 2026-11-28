@@ -11,8 +11,6 @@ pub const MODES: [&str; 4] = ["plan", "acceptEdits", "auto", "yolo"];
 pub const DEFAULT_MODE: &str = "acceptEdits";
 pub const EFFORTS: [&str; 4] = ["none", "low", "medium", "high"];
 pub const OPENROUTER_URL: &str = "https://openrouter.ai/api/v1";
-/// Where generate_image can run, on the user's own key.
-pub const IMAGE_PROVIDERS: [&str; 2] = ["openrouter", "openai"];
 pub const NVIDIA_URL: &str = "https://integrate.api.nvidia.com/v1";
 pub const HERMES_URL: &str = "https://inference-api.nousresearch.com/v1";
 pub const KILO_URL: &str = "https://ai-gateway.kilo.ai/api/v1";
@@ -350,14 +348,6 @@ pub struct Config {
     /// Desktop app only: the user's Agent Routers, each an ordered route across providers with optional Jev
     /// difficulty routing. One is chosen like a model: provider "router", model its id.
     pub agent_routers: Vec<AgentRouter>,
-    /// The agent gets a generate_image tool, which makes images on the user's own key. Off until turned on.
-    pub experimental_images: bool,
-    /// Whose key and API generate_image uses: "openrouter" (the saved OpenRouter key) or "openai" (`image_key`).
-    pub image_provider: String,
-    /// That provider's image model. None for its default.
-    pub image_model: Option<String>,
-    /// The OpenAI key for image generation.
-    pub image_key: Option<String>,
     /// Explore: read-only research on a free model, for Scout's sub-agents and as a tool in Claude Code and Codex. Off
     /// until turned on.
     pub explore: crate::explore::Settings,
@@ -685,7 +675,8 @@ pub fn load_config() -> Config {
     set_custom(&custom_providers);
     let mut cfg = Config {
         custom_providers,
-        api_key: s.get("apiKey").and_then(Value::as_str).filter(|k| !k.is_empty()).map(String::from),
+        // Only a browser sign-in: pasted ScoutCode API keys aren't taken any more, so one saved before signs out.
+        api_key: s.get("apiKey").and_then(Value::as_str).filter(|k| is_sign_in(Some(k))).map(String::from),
         guest: s.get("desktopGuest").and_then(Value::as_bool).unwrap_or(false),
         openrouter_keys: saved_openrouter_keys(&s),
         nvidia_key: s.get("nvidiaKey").and_then(Value::as_str).filter(|k| !k.is_empty()).map(String::from),
@@ -737,10 +728,6 @@ pub fn load_config() -> Config {
         auto_update: s.get("desktopAutoUpdate").and_then(Value::as_bool).unwrap_or(true),
         last_version: s.get("desktopLastVersion").and_then(Value::as_str).map(str::to_string),
         agent_routers: saved_agent_routers(&s),
-        experimental_images: s.get("experimentalImages").and_then(Value::as_bool).unwrap_or(false),
-        image_provider: Some(str_("imageProvider", "openrouter")).filter(|p| IMAGE_PROVIDERS.contains(&p.as_str())).unwrap_or_else(|| "openrouter".into()),
-        image_model: s.get("imageModel").and_then(Value::as_str).filter(|m| !m.is_empty()).map(String::from),
-        image_key: s.get("imageKey").and_then(Value::as_str).filter(|k| !k.is_empty()).map(String::from),
         explore: s.get("explore").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default(),
         games: s.get("games").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default(),
         music: s.get("music").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default(),
@@ -890,10 +877,6 @@ impl Config {
         self.additional = other.additional.clone();
         self.custom_providers = other.custom_providers.clone();
         self.agent_routers = other.agent_routers.clone();
-        self.experimental_images = other.experimental_images;
-        self.image_provider = other.image_provider.clone();
-        self.image_model = other.image_model.clone();
-        self.image_key = other.image_key.clone();
         self.explore = other.explore.clone();
         self.games = other.games.clone();
         self.music = other.music.clone();

@@ -4,7 +4,9 @@
 // too: it glances gently while working, breathes while thinking, blinks now and then while idle, closes its eyes while
 // asleep, goes x x when stuck, plus a small dot in the corner when it needs you (waiting) or is stuck (blocked / error).
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
-import type { Shape, Status } from './store';
+import { flushSync } from 'react-dom';
+import { createRoot } from 'react-dom/client';
+import type { IconFace, Shape, Status } from './store';
 
 type Eye = 'dot' | 'oval' | 'happy' | 'wide' | 'small' | 'closed' | 'x';
 type Face = readonly [Eye, Eye];
@@ -16,8 +18,17 @@ const FACES = {
   wide: ['wide', 'wide'],
   small: ['small', 'small'],
   wink: ['dot', 'happy'],
-} as const satisfies Record<string, Face>;
+} as const satisfies Record<IconFace, Face>;
 type FaceId = keyof typeof FACES;
+
+export const ICON_FACES: { id: IconFace; name: string }[] = [
+  { id: 'dot', name: 'Plain' },
+  { id: 'oval', name: 'Oval eyes' },
+  { id: 'happy', name: 'Happy' },
+  { id: 'wide', name: 'Wide eyes' },
+  { id: 'small', name: 'Small eyes' },
+  { id: 'wink', name: 'Wink' },
+];
 
 /** The faces an agent cycles through, by what it's doing. */
 const MOODS: Partial<Record<Status, FaceId[]>> = {
@@ -64,9 +75,9 @@ function ink(hex: string): string {
 }
 
 /** One eye centred on x, in the avatar's 100×100 box. */
-function eye(kind: Eye, x: number): ReactNode {
+function eye(kind: Eye, x: number, stroke = 'var(--agent-ink)'): ReactNode {
   const y = 47;
-  const line = { fill: 'none', stroke: 'var(--agent-ink)', strokeWidth: 6, strokeLinecap: 'round' as const };
+  const line = { fill: 'none', stroke, strokeWidth: 6, strokeLinecap: 'round' as const };
   switch (kind) {
     case 'oval': return <ellipse cx={x} cy={y} rx={6.5} ry={10} />;
     case 'wide': return <circle cx={x} cy={y} r={10} />;
@@ -128,6 +139,32 @@ export function Avatar({ shape, color, status = 'idle', size = 40, title }: { sh
       {status === 'sleeping' && <span className="agent-z">z</span>}
     </span>
   );
+}
+
+export function AvatarStill({ shape, color, face = 'dot', size = 40 }: { shape: Shape; color: string; face?: IconFace; size?: number }) {
+  const b = BODIES[shape] ?? BODIES.circle;
+  const [left, right] = (FACES as Record<string, Face>)[face] ?? FACES.dot;
+  const inkColor = ink(color);
+  return (
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width={size} height={size} aria-hidden="true">
+      <g fill={color} stroke={color} strokeWidth="0">{b.body}</g>
+      <g transform={`translate(50 ${b.y}) scale(${b.s}) translate(-50 -47)`} fill={inkColor}>
+        {eye(left, 37, inkColor)}
+        {eye(right, 63, inkColor)}
+      </g>
+    </svg>
+  );
+}
+
+/** The avatar as a still SVG document: its body and the picked face, with the colours filled in (for the app's icon).
+ *  Call it outside a render: it renders on its own. */
+export function avatarSvg(shape: Shape, color: string, face: IconFace = 'dot', px = 256): string {
+  const div = document.createElement('div');
+  const root = createRoot(div);
+  flushSync(() => root.render(<AvatarStill shape={shape} color={color} face={face} size={px} />));
+  const svg = div.innerHTML;
+  root.unmount();
+  return svg;
 }
 
 export const AGENT_SHAPES: Shape[] = ['circle', 'blob', 'square', 'triangle', 'hexagon', 'star', 'diamond', 'ghost'];

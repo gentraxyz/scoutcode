@@ -1,6 +1,6 @@
 [package]
 name = "scout-desktop"
-version = "0.3.1"
+version = "0.3.2"
 edition = "2024"
 description = "Scout: a desktop coding agent for ScoutCode (scoutcode.dev)"
 license = "MIT"
@@ -22,6 +22,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 regex = "1.13"
 rfd = "0.17"
+# Pasting reads the clipboard natively: Linux's webview doesn't reliably paste on its own.
+arboard = { version = "3.7", features = ["wayland-data-control"] }
 sha2 = "0.10"
 # Checks that an update was signed by ScoutCode before it's installed.
 ed25519-dalek = { version = "2", default-features = false, features = ["std"] }
@@ -49,13 +51,15 @@ brotli-decompressor = "5"
 webview2-com = "0.39"
 # For toast notifications and dynamic taskbar icon. UI Automation, input and process names: the Claude connector setup
 # working the browser itself (claude_native.rs). The PC's memory: how much of it llama.cpp may keep prompts in (local.rs).
-# The registry also says how much memory the GPU has: which local model fits (local.rs).
+# The registry also says how much memory the GPU has: which local model fits (local.rs). The TPM, to verify the account
+# (tpm.rs), and starting its elevated helper.
 windows = { version = "0.62", features = [
     "Data_Xml_Dom",
     "UI_Notifications",
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
     "Win32_Security",
+    "Win32_Security_Cryptography",
     "Win32_System_Com",
     "Win32_System_JobObjects",
     "Win32_System_LibraryLoader",
@@ -65,6 +69,7 @@ windows = { version = "0.62", features = [
     "Win32_System_Variant",
     "Win32_UI_Accessibility",
     "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
 

@@ -15,8 +15,12 @@ import { act, invoke } from '../api';
 import { createStore, ui, useUi, useView } from '../store';
 
 /** 'code' is the built-in Code agent's own shape: it's not in AGENT_SHAPES, so no other agent can pick it. */
+import type { GithubView, ReviewChoices, Template, Trigger } from './templates';
+export type { GithubView, ReviewChoices, Template, Trigger };
+
 export type Shape = 'blob' | 'circle' | 'square' | 'triangle' | 'hexagon' | 'star' | 'diamond' | 'ghost' | 'code';
 export type Status = 'idle' | 'thinking' | 'working' | 'waiting' | 'sleeping' | 'blocked' | 'error';
+export type IconFace = 'dot' | 'oval' | 'happy' | 'wide' | 'small' | 'wink';
 
 export type Agent = {
   id: string;
@@ -34,6 +38,12 @@ export type Agent = {
   schedules?: number;
   unread: number;
   last: { role: string; text: string; at: string } | null;
+  /** The template it was made from, if any. */
+  template?: string | null;
+  /** Action agents: what starts it by itself, and its settings. */
+  trigger?: Trigger | null;
+  /** Action agents: when it starts, in words ("A pull request opens"). */
+  startsOn?: string | null;
   createdAt: string;
 };
 
@@ -60,6 +70,8 @@ export type Card =
   | { kind: 'auth'; name: string; url: string; answer?: string }
   | { kind: 'open'; url: string }
   | { kind: 'notice' }
+  /** A Code Agent on this PC. Nothing starts until Approve. `chat` is set once it has started. */
+  | { kind: 'code'; folder: string; model: string; prompt: string; key?: string; provider?: string; chat?: string; answer?: 'approve' | 'deny' }
   /** Something the agent did with ScoutCode (its text says what). Shown between the messages, not as a card. */
   | { kind: 'activity'; tool?: string };
 
@@ -75,8 +87,9 @@ export type Message = {
 
 export type AgentFile = { id: string; name: string; type: string; size: number; created_at?: string };
 /** null: not chosen yet (the first command asks). 'ask': every command. 'auto': only the ones the agent marks risky. */
-export type CommandMode = 'ask' | 'auto' | null;
-export type Prefs = { localAccess: boolean; commandMode?: CommandMode; pcMode?: CommandMode; timezone?: string | null };
+export type CommandMode = 'ask' | 'auto' | 'full' | null;
+/** `primaryAgent`: the agent the user picked to stand for Scout (the app's icon, see primary.tsx). */
+export type Prefs = { localAccess: boolean; commandMode?: CommandMode; pcMode?: CommandMode; timezone?: string | null; primaryAgent?: string | null; iconFace?: IconFace };
 
 export type Schedule = {
   id: string;
@@ -115,8 +128,13 @@ type Chat = { messages: Message[]; files: AgentFile[]; error?: string | null; mo
 
 export const agentStore = createStore({
   list: null as Agent[] | null,
+  /** The list (and prefs) came from the site since this account was picked, not only from what this PC kept. */
+  synced: false,
   error: null as string | null,
   max: 10,
+  /** Ready-made agents for the New agent window. */
+  templates: [] as Template[],
+  review: { strictness: [], efforts: [] } as ReviewChoices,
   prefs: { localAccess: false, commandMode: null, pcMode: null } as Prefs,
   /** The schedules panel is open for this agent. */
   schedulesFor: null as string | null,
@@ -200,7 +218,7 @@ function hydrate(username: string | null) {
   if (owner === username) return;
   owner = username;
   notified = null;
-  agentStore.set({ list: null, chats: {}, selected: null, error: null, viewed: {} });
+  agentStore.set({ list: null, synced: false, chats: {}, selected: null, error: null, viewed: {} });
   if (!username) return;
   try {
     const c = JSON.parse(localStorage.getItem(cacheKey()) ?? 'null');
@@ -238,7 +256,7 @@ agentStore.subscribe(saveSoon);
 
 // ---------------------------------------------------------------- loading
 
-type ListAnswer = { agents: Agent[]; rev?: number; max: number; prefs: Prefs; model: string | null; openrouter: boolean; apps?: App[] };
+type ListAnswer = { agents: Agent[]; rev?: number; max: number; prefs: Prefs; model: string | null; openrouter: boolean; templates?: Template[]; review?: ReviewChoices; apps?: App[] };
 type ChatAnswer = { agent: Agent; messages: Message[]; files?: AgentFile[]; rev?: number; more?: boolean };
 
 function applyList(r: ListAnswer) {
@@ -254,7 +272,8 @@ function applyList(r: ListAnswer) {
     }),
   );
   const selected = s.selected && agents.some((a) => a.id === s.selected) ? s.selected : agents[0]?.id ?? null;
-  agentStore.set({ list: agents, max: r.max, prefs: r.prefs, model: r.model, openrouter: r.openrouter, apps: r.apps ?? [], error: null, selected });
+  if (r.templates) agentStore.set({ templates: r.templates, review: r.review ?? agentStore.get().review });
+  agentStore.set({ list: agents, synced: true, max: r.max, prefs: r.prefs, model: r.model, openrouter: r.openrouter, apps: r.apps ?? [], error: null, selected });
   const first = !notified;
   for (const a of agents) if (a.last) consider(a, a.last, first);
 }
@@ -389,6 +408,29 @@ export async function answerCard(id: string, msg: number, choice: 'approve' | 'd
   void loadChat(id, true);
 }
 
+export type CodeAnswer = { folder: string; model: string; prompt: string; key?: string; provider?: string; chat?: string };
+
+/** Approve or cancel a Code Agent card. Approve includes the edited folder, model and prompt, and the chat id once it has started. */
+export async function answerCode(id: string, msg: number, choice: 'approve' | 'deny', launch: CodeAnswer) {
+  await post('answer', { id, message: msg, answer: choice, launch });
+  const answer = choice === 'deny' ? 'deny' : 'approve';
+  setChat(id, (c) => ({
+    ...c,
+    messages: c.messages.map((m) => (m.id === msg && m.data && 'kind' in m.data && m.data.kind === 'code' ? { ...m, data: { ...m.data, ...launch, answer } } : m)),
+  }));
+  void loadChat(id, true);
+}
+
+/** The desktop app started a Code Agent the user had already approved (usually from the website). */
+export async function noteCodeChat(id: string, msg: number, launch: CodeAnswer & { chat: string }) {
+  await post('code_chat', { id, message: msg, ...launch });
+  setChat(id, (c) => ({
+    ...c,
+    messages: c.messages.map((m) => (m.id === msg && m.data && 'kind' in m.data && m.data.kind === 'code' ? { ...m, data: { ...m.data, ...launch, answer: 'approve' as const } } : m)),
+  }));
+  void loadChat(id, true);
+}
+
 /** The values of a secret card: they go to the site, which keeps them on the app's connection, not in the chat. */
 export async function answerSecret(id: string, msg: number, values: Record<string, string>) {
   await post('secret', { id, message: msg, values });
@@ -430,22 +472,30 @@ export const addSchedule = (id: string, schedule: NewSchedule) => post<{ schedul
 export const removeSchedule = (id: string, schedule: string) => post('unschedule', { id, schedule });
 export const pauseSchedule = (id: string, schedule: string, paused: boolean) => post<{ schedule: Schedule }>('pause_schedule', { id, schedule, paused }).then((r) => r.schedule);
 
-export async function createAgent(look: Look): Promise<void> {
-  const r = await post<{ agent: Agent }>('create', look);
+export async function createAgent(look: Look, from?: { template?: string; trigger?: Trigger }): Promise<Agent> {
+  const r = await post<{ agent: Agent }>('create', { ...look, ...from });
   agentStore.set({ selected: r.agent.id, list: byActivity([...(agentStore.get().list ?? []), r.agent]) });
   void loadAgents();
+  return r.agent;
 }
 
-export async function updateAgent(id: string, look: Look): Promise<void> {
-  await post('update', { id, ...look });
-  patchListed(id, (a) => ({ ...a, ...look }));
+export async function updateAgent(id: string, look: Look, trigger?: Trigger): Promise<void> {
+  await post('update', { id, ...look, ...(trigger && { trigger }) });
+  patchListed(id, (a) => ({ ...a, ...look, ...(trigger && { trigger }) }));
 }
+
+/** A Code Review agent's GitHub side: linked accounts, repositories, latest reviews. */
+export const loadGithub = (id: string | null) => call<GithubView>('GET', id ? `${PATH}?agent=${id}&github=1` : `${PATH}?github=1`);
+/** Unlink a GitHub account from ScoutCode (the app stays installed on GitHub). */
+export const unlinkGithub = (installation: number) => post('github_unlink', { installation });
 
 export async function deleteAgent(id: string): Promise<void> {
   await post('delete', { id });
   const { [id]: _gone, ...chats } = agentStore.get().chats;
   const list = agentStore.get().list?.filter((a) => a.id !== id) ?? null;
-  agentStore.set({ chats, list, selected: list?.[0]?.id ?? null });
+  // The site clears it too.
+  const prefs = agentStore.get().prefs;
+  agentStore.set({ chats, list, selected: list?.[0]?.id ?? null, prefs: prefs.primaryAgent === id ? { ...prefs, primaryAgent: null } : prefs });
 }
 
 export async function stopAgent(id: string): Promise<void> {
@@ -453,12 +503,17 @@ export async function stopAgent(id: string): Promise<void> {
   await post('stop', { id });
 }
 
+/** Picks the primary agent (null: none), kept on the account. */
+export const setPrimaryAgent = (id: string | null) => setPrefs({ primaryAgent: id });
+
 export async function setPrefs(p: Partial<Prefs>): Promise<void> {
   const before = agentStore.get().prefs;
   agentStore.set({ prefs: { ...before, ...p } });
   try {
     const r = await post<{ prefs: Prefs }>('prefs', p);
     agentStore.set({ prefs: r.prefs });
+    if (p.primaryAgent && !r.prefs.primaryAgent) throw new Error("The site doesn't know primary agents yet: it needs the latest deploy.");
+    if (p.iconFace && r.prefs.iconFace !== p.iconFace) throw new Error("The site doesn't know icon faces yet: it needs the latest deploy.");
   } catch (e) {
     agentStore.set({ prefs: before });
     throw e;

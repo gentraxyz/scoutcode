@@ -6,6 +6,7 @@ import { Markdown } from './Transcript';
 import { ui, useCore, useUi, useView } from './store';
 import { CodeBlock, Icon, IconButton, Popover, ShowDisplay, Spinner, TodoList } from './widgets';
 import { WorkingOn } from './WorkingOn';
+import { CODE_MAX_PROMPT_CHARS, lengthNote } from './limits';
 
 /** How far a ScoutCode model on Modal has got starting, from the status line api::modal_status_line writes, or null. */
 const modalProgress = (status: string): number | null => {
@@ -300,6 +301,7 @@ function InputBox() {
   const send = async (steer: boolean, typed = input) => {
     const text = typed.trim();
     if (!text && attachments.length === 0) return;
+    if (text.length > CODE_MAX_PROMPT_CHARS) return;
     const taken = await invoke<boolean>('send', { text, files: attachments, steer });
     if (!taken) return;
     if (text && history[history.length - 1] !== text) history.push(text);
@@ -376,7 +378,8 @@ function InputBox() {
     }
   };
 
-  const ready = !!input.trim() || attachments.length > 0;
+  const note = lengthNote(input.trim().length, CODE_MAX_PROMPT_CHARS);
+  const ready = (!!input.trim() || attachments.length > 0) && !note?.over;
   return (
     <div className={`input-box ${running ? 'working' : ''} ${tall ? 'tall' : ''}`}>
       {attachments.length > 0 && (
@@ -402,6 +405,7 @@ function InputBox() {
         onKeyUp={(e) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End') updateMention(); }}
         onBlur={() => setTimeout(() => setMention(null), 150)}
       />
+      {note && <div className={`tiny pad-x prompt-limit ${note.over ? 'red' : 'dim'}`} role={note.over ? 'alert' : undefined}>{note.text}</div>}
       {commands.length > 0 && (
         <div className="mention-menu">
           {commands.map((c, i) => (

@@ -48,8 +48,7 @@ computer are Rust, and the window is React in the system's WebView2.
    ([ARM64](https://scoutcode.dev/download/windows?arch=arm64)).
 2. Run it. It installs to `%LOCALAPPDATA%\Programs\Scout`, adds a Start menu entry, and appears under Settings > Apps,
    where you can uninstall it.
-3. Sign in with your browser, paste a ScoutCode API key, or choose **Continue without an account** to use the free
-   models at the guest limits.
+3. Sign in with your browser, or choose **Continue without an account** to use the free models at the guest limits.
 
 Windows SmartScreen warns about the installer the first time because the exe isn't code-signed yet. Choose
 **More info > Run anyway**.

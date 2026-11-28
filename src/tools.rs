@@ -23,8 +23,6 @@ pub enum Display {
     /// One patch that changed several files: a Diff for each.
     Diffs(Vec<Display>),
     Todos(Vec<Todo>),
-    /// An image a tool made: where it was saved, and a small copy as a data: URL to show.
-    Image { path: String, preview: String },
     /// What a sub-agent did, step by step, and the answer it gave.
     Agent { steps: Vec<AgentStep>, answer: String },
 }
@@ -321,8 +319,6 @@ fn infer_from_value(v: &Value, reasoning: &str, allowed: &HashSet<&str>) -> Opti
         "ask_questions"
     } else if has_str("memory") && has_str("action") && only_keys(&["memory", "action", "section", "text", "old_text"]) {
         "update_memory"
-    } else if has_str("prompt") && has_str("path") && only_keys(&["prompt", "path", "aspect_ratio"]) {
-        "generate_image"
     } else {
         return None;
     };
@@ -410,22 +406,12 @@ pub fn recover_calls(content: &str, reasoning: &str, tools: &[Value]) -> Option<
 }
 
 pub fn known(name: &str) -> bool {
-    matches!(name, "view" | "write_file" | "edit_file" | "multi_edit" | "apply_patch" | "list_dir" | "glob" | "grep" | "bash" | "shell_output" | "kill_shell" | "web_fetch" | "web_search" | "todo_write" | "task" | "present_plan" | "ask_questions" | "update_memory" | "generate_image")
-}
-
-/// Only offered when Settings > Image generation turns it on: makes an image on the user's own key.
-pub fn image_spec() -> Value {
-    json!({"type":"function","function":{"name":"generate_image","description":"Make an image from a text description and save it in the project, e.g. an icon, illustration, mockup or placeholder art. Describe the subject, style, colors and composition in detail. Each call makes one image and costs money, so make what's asked for, not variations nobody requested. It can't edit an existing image or write exact text reliably.",
-        "parameters":{"type":"object","properties":{
-            "prompt":{"type":"string","description":"What the image shows, in detail"},
-            "path":{"type":"string","description":"Where to save it, a new file in the project, e.g. assets/hero.png. .png, .jpg or .webp"},
-            "aspect_ratio":{"type":"string","enum":["1:1","2:3","3:2","3:4","4:3","4:5","5:4","9:16","16:9","21:9"],"description":"Default 1:1"}
-        },"required":["prompt","path"]}}})
+    matches!(name, "view" | "write_file" | "edit_file" | "multi_edit" | "apply_patch" | "list_dir" | "glob" | "grep" | "bash" | "shell_output" | "kill_shell" | "web_fetch" | "web_search" | "todo_write" | "task" | "present_plan" | "ask_questions" | "update_memory")
 }
 
 pub fn permission(name: &str) -> Permission {
     match name {
-        "write_file" | "edit_file" | "multi_edit" | "apply_patch" | "update_memory" | "generate_image" => Permission::Edit,
+        "write_file" | "edit_file" | "multi_edit" | "apply_patch" | "update_memory" => Permission::Edit,
         "bash" => Permission::Exec,
         // Anything could be behind one, so it's asked about like a command.
         n if is_mcp(n) => Permission::Exec,
@@ -467,7 +453,6 @@ pub fn label(name: &str, a: &Value) -> String {
         "shell_output" | "kill_shell" => s(a, "id").into(),
         "web_fetch" => s(a, "url").into(),
         "web_search" => s(a, "query").into(),
-        "generate_image" => s(a, "path").into(),
         "todo_write" => format!("{} items", a.get("todos").and_then(Value::as_array).map_or(0, Vec::len)),
         "task" => s(a, "description").into(),
         "present_plan" => "plan".into(),
@@ -541,7 +526,6 @@ pub fn preview(name: &str, a: &Value, ctx: &Ctx) -> Option<Display> {
         }
         "apply_patch" => Some(crate::patch::preview(a, ctx)),
         "update_memory" => Some(crate::memory::preview(a, ctx)),
-        "generate_image" => Some(Display::Text(format!("Make an image (this costs money) and save it to {}:\n\n{}", s(a, "path"), s(a, "prompt")))),
         _ => None,
     }
 }
@@ -1730,88 +1714,6 @@ fn server_search(cfg: &crate::config::Config, a: &Value, query: &str) -> Result<
     Ok((out, results.len()))
 }
 
-/// Asks the user's image provider for one image, on their own key, and returns its bytes with anything the model said.
-fn request_image(cfg: &crate::config::Config, prompt: &str, aspect: Option<&str>) -> Result<(Vec<u8>, Option<String>), String> {
-    use base64::Engine;
-    let decode = |b64: &str| base64::engine::general_purpose::STANDARD.decode(b64.trim()).map_err(|e| format!("The provider sent an unreadable image: {e}"));
-    let failed = |e: crate::api::ApiError| format!("Image generation failed: {e}");
-    if cfg.image_provider == "openai" {
-        let key = cfg.image_key.as_deref().ok_or("Image generation needs an OpenAI key. The user can add one in Settings > Image generation.")?;
-        // Its sizes are fixed: square, wide or tall.
-        let size = match aspect.and_then(|r| r.split_once(':')).and_then(|(w, h)| Some((w.trim().parse::<f64>().ok()?, h.trim().parse::<f64>().ok()?))) {
-            Some((w, h)) if w > h => "1536x1024",
-            Some((w, h)) if h > w => "1024x1536",
-            _ => "1024x1024",
-        };
-        let body = json!({"model": cfg.image_model.as_deref().unwrap_or("gpt-image-1"), "prompt": prompt, "n": 1, "size": size});
-        let res = crate::api::image_request(&format!("{}/images/generations", crate::api::OPENAI_URL), key, &body).map_err(failed)?;
-        if let Some(b64) = res.pointer("/data/0/b64_json").and_then(Value::as_str) {
-            return Ok((decode(b64)?, None));
-        }
-        let url = res.pointer("/data/0/url").and_then(Value::as_str).ok_or("OpenAI sent no image.")?;
-        return Ok((crate::api::image_bytes(url).map_err(failed)?, None));
-    }
-    let key = cfg.openrouter_keys.first().map(|k| k.key.as_str()).ok_or("Image generation needs an OpenRouter key. The user can add one in Settings > Image generation.")?;
-    let mut body = json!({
-        "model": cfg.image_model.as_deref().unwrap_or("google/gemini-2.5-flash-image"),
-        "messages": [{"role": "user", "content": prompt}],
-        "modalities": ["image", "text"],
-    });
-    if let Some(r) = aspect {
-        body["image_config"] = json!({"aspect_ratio": r});
-    }
-    let res = crate::api::image_request(&format!("{}/chat/completions", crate::config::OPENROUTER_URL), key, &body).map_err(failed)?;
-    let said = res.pointer("/choices/0/message/content").and_then(Value::as_str).map(String::from);
-    let url = res.pointer("/choices/0/message/images/0/image_url/url").and_then(Value::as_str).ok_or("OpenRouter sent no image. The model picked in Settings > Image generation may not make images.")?;
-    match url.split_once("base64,") {
-        Some((_, b64)) => Ok((decode(b64)?, said)),
-        None => Ok((crate::api::image_bytes(url).map_err(failed)?, said)),
-    }
-}
-
-/// Makes an image on the user's own key (see `request_image`) and saves it at `path`, which must be a new file: undo can
-/// only put back text, so an image never replaces one. Like web_search, the agent runs it, since it needs the settings.
-pub fn generate_image(cfg: &crate::config::Config, a: &Value, cwd: &str) -> R {
-    use base64::Engine;
-    let prompt = s(a, "prompt").trim();
-    if prompt.is_empty() {
-        return Err("prompt is required.".into());
-    }
-    let file = resolve(cwd, s(a, "path"))?;
-    if file.exists() {
-        return Err(format!("{} already exists. Save the image as a new file.", rel(cwd, &file)));
-    }
-    let ext = file.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
-    let format = match ext.as_str() {
-        "png" => image::ImageFormat::Png,
-        "jpg" | "jpeg" => image::ImageFormat::Jpeg,
-        "webp" => image::ImageFormat::WebP,
-        _ => return Err("path must end in .png, .jpg or .webp.".into()),
-    };
-    let (bytes, said) = request_image(cfg, prompt, a.get("aspect_ratio").and_then(Value::as_str).filter(|r| !r.is_empty()))?;
-    let img = image::load_from_memory(&bytes).map_err(|e| format!("The provider sent an unreadable image: {e}"))?;
-    // Saved in the format the path asks for. JPEG has no transparency, so it goes on white.
-    let mut out = std::io::Cursor::new(Vec::new());
-    let saved = if format == image::ImageFormat::Jpeg { image::DynamicImage::ImageRgb8(img.to_rgb8()) } else { img.clone() };
-    saved.write_to(&mut out, format).map_err(|e| format!("Could not encode the image: {e}"))?;
-    if let Some(dir) = file.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    }
-    std::fs::write(&file, out.into_inner()).map_err(|e| e.to_string())?;
-    let mut thumb = std::io::Cursor::new(Vec::new());
-    image::DynamicImage::ImageRgb8(img.thumbnail(512, 512).to_rgb8()).write_to(&mut thumb, image::ImageFormat::Jpeg).map_err(|e| e.to_string())?;
-    let preview = format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(thumb.into_inner()));
-    let path = rel(cwd, &file);
-    let (w, h) = (img.width(), img.height());
-    let said = said.filter(|t| !t.trim().is_empty()).map(|t| format!("\nThe image model said: {}", t.trim())).unwrap_or_default();
-    Ok(ToolResult {
-        output: format!("Saved a {w}x{h} image to {path}.{said}"),
-        is_error: false,
-        summary: Some(format!("{w}x{h}")),
-        display: Some(Display::Image { path, preview }),
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1842,23 +1744,6 @@ mod tests {
         let home = PathBuf::from(std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap());
         assert_eq!(canon(&resolve(&cwd, "~/scout-nothing.txt").unwrap()), canon(&home.join("scout-nothing.txt")));
         std::fs::remove_dir_all(&dir).ok();
-    }
-
-    #[test]
-    fn generate_image_never_replaces_a_file_and_needs_an_image_extension() {
-        let dir = std::env::temp_dir().join(format!("scout-image-{}", crate::session::now_ms()));
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("logo.png"), b"old").unwrap();
-        let cwd = dir.to_string_lossy().to_string();
-        // Settings that point nowhere: both calls must fail before any request.
-        let mut cfg = crate::config::load_config();
-        cfg.base_url = "http://127.0.0.1:9".into();
-        let e = generate_image(&cfg, &json!({"prompt": "a fox", "path": "logo.png"}), &cwd).unwrap_err();
-        assert!(e.contains("already exists"), "{e}");
-        let e = generate_image(&cfg, &json!({"prompt": "a fox", "path": "fox.gif"}), &cwd).unwrap_err();
-        assert!(e.contains(".png"), "{e}");
-        assert_eq!(std::fs::read(dir.join("logo.png")).unwrap(), b"old");
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

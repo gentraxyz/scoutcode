@@ -19,7 +19,7 @@ const UNLOGGED: &[&str] = &[
     "snapshot", "provider_icon", "window_ready", "background_shells", "display_path", "mention_search", "search_chats", "folder_list",
     "usage_log", "dir_read", "file_read", "file_mtime", "files_list", "files_search", "terminal_suggestions", "terminal_list",
     "terminal_write", "terminal_resize", "browser_bounds", "browser_status", "browser_find", "claude_setup_status", "changes_load",
-    "changes_diff", "delta_local_list", "delta_local_read", "music_list", "log_ui", "logs_list", "logs_read",
+    "changes_diff", "music_list", "log_ui", "logs_list", "logs_read", "clipboard_read",
 ];
 
 /// What the window asked for, in the log. Only the command's name, and an action's type: their arguments can hold
@@ -63,6 +63,9 @@ fn generated<R: Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sy
         background_shells,
         stop_background_shell,
         paste_image,
+        crate::transfer::save_download,
+        crate::transfer::read_dropped,
+        crate::transfer::clipboard_read,
         display_path,
         add_project,
         detect_external_chats,
@@ -75,10 +78,10 @@ fn generated<R: Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sy
         open_url,
         set_material,
         set_app_icon,
+        set_shortcut_icon,
         set_badge,
         reveal,
         usage_log,
-        image_models,
         language_load,
         language_save,
         memory_load,
@@ -89,6 +92,8 @@ fn generated<R: Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sy
         skill_install,
         mcp_save,
         uncensored_accept,
+        tpm_status,
+        tpm_verify,
         mcp_show_file,
         claude_setup_extension,
         claude_setup_start,
@@ -111,13 +116,9 @@ fn generated<R: Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sy
         terminal_write,
         terminal_resize,
         terminal_stop,
-        delta_local_list,
-        delta_local_read,
-        delta_local_write,
-        delta_local_delete,
-        delta_cloud,
         epsilon_cloud,
         agent_cloud,
+        code_launch,
         music_list,
         music_upload,
         music_remove,
@@ -188,6 +189,10 @@ enum Action {
     CodeStop,
     CodeClear,
     CodeWelcome,
+    /// The Code agent's page opened: a working Code Agent moves behind so its message box can't switch that one's model.
+    CodeDraft,
+    /// The user answered a Code Agent confirmation (folder, model, prompt). Cancel starts nothing.
+    CodeDecide { id: u64, approve: bool, folder: String, key: String, provider: String, prompt: String },
     DeleteChat { id: String },
     SetDone { id: String, done: bool },
     /// The chats in one list (Recent or Done) in the order they now show, top first.
@@ -211,7 +216,6 @@ enum Action {
     SetWorktree { on: bool },
     CycleMode,
     BrowserLogin,
-    SaveApiKey { key: String },
     SignOut,
     SetGuest { on: bool },
     AddOpenrouterKey { name: String, key: String },
@@ -243,8 +247,6 @@ enum Action {
     /// A new message from an agent, seen by the UI's polling.
     AgentAlert { title: String, body: String },
     SetDiscord { presence: bool, project: bool },
-    SetImages { on: bool, provider: Option<String>, model: Option<String> },
-    SaveImageKey { key: Option<String> },
     SetExplore { on: bool, models: Vec<ModelRef> },
     /// Code Review in the chat's side panel: `task` is what to review and how, `label` its name in the list.
     ReviewStart { label: String, task: String, models: Vec<ModelRef> },
@@ -313,7 +315,7 @@ fn act_inner(core: Shared, action: Action) -> Result<(), String> {
     if let Some(t) = c.team() {
         let own = match &action {
             Action::AddOpenrouterKey { .. } | Action::SaveKilo { .. } | Action::LinkAdditional { .. } | Action::SaveCustomProvider { .. } | Action::SetGuest { on: true } | Action::LocalInstall { .. } | Action::LocalDownload { .. } | Action::LocalDownloadHf { .. } | Action::LocalSetup { .. } => true,
-            Action::SaveNvidiaKey { key } | Action::SaveGrokKey { key } | Action::SaveHermesKey { key } | Action::SaveImageKey { key } => key.is_some(),
+            Action::SaveNvidiaKey { key } | Action::SaveGrokKey { key } | Action::SaveHermesKey { key } => key.is_some(),
             Action::SetOpencode { on, .. } => *on && !t.acp.iter().any(|a| a == "opencode"),
             Action::SignIn { which } | Action::AddAccount { which } => !t.acp.iter().any(|a| a == which),
             _ => false,
@@ -333,6 +335,8 @@ fn act_inner(core: Shared, action: Action) -> Result<(), String> {
         Action::CodeStop => c.code_stop(),
         Action::CodeClear => c.code_clear(),
         Action::CodeWelcome => c.code_welcome(),
+        Action::CodeDraft => c.code_draft(),
+        Action::CodeDecide { id, approve, folder, key, provider, prompt } => c.code_decide(id, approve, folder, key, provider, prompt)?,
         Action::DeleteChat { id } => c.delete_chat(&id),
         Action::SetDone { id, done } => c.set_done(&id, done),
         Action::ReorderChats { ids } => c.reorder_chats(&ids),
@@ -358,7 +362,6 @@ fn act_inner(core: Shared, action: Action) -> Result<(), String> {
         Action::SetWorktree { on } => c.set_worktree(on),
         Action::CycleMode => c.cycle_mode(),
         Action::BrowserLogin => c.browser_login(),
-        Action::SaveApiKey { key } => c.save_api_key(key),
         Action::SignOut => c.sign_out(),
         Action::SetGuest { on } => c.set_guest(on),
         Action::AddOpenrouterKey { name, key } => c.add_openrouter_key(name, key),
@@ -405,8 +408,6 @@ fn act_inner(core: Shared, action: Action) -> Result<(), String> {
         Action::SetAgentNotify { on } => c.set_agent_notify(on),
         Action::AgentAlert { title, body } => c.agent_alert(&title, &body),
         Action::SetDiscord { presence, project } => c.set_discord(presence, project),
-        Action::SetImages { on, provider, model } => c.set_images(on, provider, model),
-        Action::SaveImageKey { key } => c.save_image_key(key),
         Action::SetExplore { on, models } => c.set_explore(on, models),
         Action::ReviewStart { label, task, models } => c.review_start(label, task, models)?,
         Action::ReviewStop => crate::review::stop(&c.review_chat()),
@@ -847,6 +848,13 @@ fn set_app_icon<R: Runtime>(window: tauri::WebviewWindow<R>, rgba: Vec<u8>, size
     window.set_icon(tauri::image::Image::new_owned(rgba, size, size)).map_err(|e| e.to_string())
 }
 
+/// Scout's shortcuts (Start menu, desktop, pinned to the taskbar) get the primary agent's face, a PNG drawn by the UI,
+/// or Scout's own icon back with none. PowerShell does the shortcuts, so it runs off the UI's thread.
+#[tauri::command]
+async fn set_shortcut_icon(png: Option<Vec<u8>>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || crate::shortcut_icon::apply(png.as_deref())).await.map_err(|e| e.to_string())?
+}
+
 /// The badge in the corner of the taskbar button: `size`×`size` RGBA drawn by the UI, or none.
 #[tauri::command]
 fn set_badge<R: Runtime>(window: tauri::WebviewWindow<R>, rgba: Option<Vec<u8>>, size: u32) -> Result<(), String> {
@@ -894,34 +902,7 @@ fn reveal_path(path: &Path) {
     let _ = c.spawn();
 }
 
-// ---------- Delta ----------
-
-#[tauri::command(async)]
-fn delta_local_list() -> Vec<Value> {
-    crate::delta::list()
-}
-
-#[tauri::command(async)]
-fn delta_local_read(id: String) -> Result<Option<String>, String> {
-    crate::delta::read(&id)
-}
-
-#[tauri::command(async)]
-fn delta_local_write(id: String, text: String) -> Result<(), String> {
-    crate::delta::write(&id, &text)
-}
-
-#[tauri::command(async)]
-fn delta_local_delete(id: String) -> Result<(), String> {
-    crate::delta::delete(&id)
-}
-
-/// The lock is let go before the request, which can take a while.
-#[tauri::command(async)]
-fn delta_cloud(core: Shared<'_>, method: String, path: String, body: Option<Value>) -> Result<Value, String> {
-    let cfg = core.lock().unwrap().scout_cfg();
-    crate::delta::cloud(&cfg, &method, &path, body)
-}
+// ---------- ScoutCode site ----------
 
 /// Epsilon through the ScoutCode site (/api/epsilon/…): the account's cloud computers and the short-lived
 /// tokens the framed computer page asks for. The key stays here; the window only sees the answers.
@@ -933,7 +914,17 @@ fn epsilon_cloud(core: Shared<'_>, method: String, path: String, body: Option<Va
     }
     let cfg = core.lock().unwrap().scout_cfg();
     // Signing an agent in on the server can first download it there, and saving a computer as it stops takes a while.
-    crate::delta::site_request(&cfg, &method, &path, body, 600, "Sign in to your ScoutCode account to use Epsilon.")
+    crate::site::site_request(&cfg, &method, &path, body, 600, "Sign in to your ScoutCode account to use Epsilon.")
+}
+
+/// Starts a Code Agent with the folder, model and prompt the user confirmed. Returns its chat id. Cancel never calls this.
+#[tauri::command]
+fn code_launch(core: Shared, folder: String, key: String, provider: String, prompt: String) -> Result<String, String> {
+    let mut core = core.lock().unwrap();
+    let chat = core.launch_code_agent(&folder, &key, &provider, &prompt)?;
+    // The Code agent's model and effort now set up the next Code Agent, not this one.
+    core.code_draft();
+    Ok(chat)
 }
 
 /// Agent, the home page: persistent agents kept on the ScoutCode site (src/pages/api/account/agents.ts).
@@ -945,7 +936,7 @@ async fn agent_cloud(core: Shared<'_>, method: String, path: String, body: Optio
     }
     let cfg = core.lock().unwrap().scout_cfg();
     // Off the main thread: attachments can take a while to upload.
-    tauri::async_runtime::spawn_blocking(move || crate::delta::site_request(&cfg, &method, &path, body, 120, "Sign in to your ScoutCode account to use Agent."))
+    tauri::async_runtime::spawn_blocking(move || crate::site::site_request(&cfg, &method, &path, body, 120, "Sign in to your ScoutCode account to use Agent."))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -962,13 +953,6 @@ fn usage_log() -> Value {
         "days": crate::usage::last_days(&log, 30).into_iter().map(|(day, d)| json!({ "day": day, "tokens": d.tokens, "cost": d.cost, "requests": d.requests })).collect::<Vec<_>>(),
         "seededOn": seeded,
     })
-}
-
-/// A provider's image models, for Settings > Image generation.
-#[tauri::command(async)]
-fn image_models(provider: String) -> Result<Value, String> {
-    let models = crate::api::image_models(&provider).map_err(|e| e.to_string())?;
-    Ok(Value::Array(models.into_iter().map(|(id, name, cost)| json!({ "id": id, "name": name, "cost": cost })).collect()))
 }
 
 #[tauri::command]
@@ -1120,6 +1104,31 @@ async fn uncensored_accept(core: Shared<'_>, version: String) -> Result<(), Stri
         .map_err(|e| e.to_string())?
         .map_err(|e| e.message)?;
     core.lock().unwrap().wake();
+    Ok(())
+}
+
+/// Whether this PC's TPM can verify the signed-in account (tpm.rs): null when there's no TPM Scout can use, otherwise
+/// `{ used, mine }`, whether it verified an account already and whether that's this one. Off the main thread.
+#[tauri::command]
+async fn tpm_status(core: Shared<'_>) -> Result<Value, String> {
+    let cfg = core.lock().unwrap().scout_cfg();
+    tauri::async_runtime::spawn_blocking(move || {
+        let Ok(device) = crate::tpm::device_id() else { return Ok(Value::Null) };
+        crate::api::usage_post(&cfg, &json!({ "action": "tpm-status", "device": device }))
+            .map(|v| v.get("tpm").cloned().unwrap_or(Value::Null))
+            .map_err(|e| e.message)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Verifies the signed-in account with this PC's TPM, which has Windows ask for administrator rights once.
+#[tauri::command]
+async fn tpm_verify(core: Shared<'_>) -> Result<(), String> {
+    let core = core.inner().clone();
+    let cfg = core.lock().unwrap().scout_cfg();
+    let info = tauri::async_runtime::spawn_blocking(move || crate::tpm::verify(&cfg)).await.map_err(|e| e.to_string())??;
+    core.lock().unwrap().usage_changed(info, "This PC verified your account. You get your full credit now.");
     Ok(())
 }
 

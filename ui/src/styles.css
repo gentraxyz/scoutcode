@@ -194,35 +194,7 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline: non
 .brand { font-size: 14.5px; font-weight: 650; letter-spacing: -0.01em; color: var(--strong); }
 .new-chat { display: flex; align-items: center; gap: 9px; height: 34px; padding: 0 11px; border-radius: 10px; background: var(--surface); border: 1px solid var(--border-hi); font-size: 13px; color: var(--strong); flex: none; margin-top: 4px; }
 .new-chat .icon { color: var(--muted); }
-/* Delta and Epsilon, side by side under New chat */
 .new-chat:hover:not(:disabled) { background: var(--hover); }
-.side-tab { background: transparent; border-color: transparent; color: var(--text); margin-top: 8px; }
-.side-tab .d-mark { color: #ffffff; }
-.side-tab.selected { background: var(--surface); border-color: var(--border-hi); color: var(--strong); }
-.delta-host { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; border-top: 1px solid var(--border); }
-.delta-host > .delta { flex: 1 1 0; }
-
-/* Delta Top Bar & Tabs */
-.delta-top-bar { padding-left: 10px; gap: 4px; }
-.delta-top-brand { display: flex; align-items: center; gap: 7px; padding: 0 6px 0 2px; flex: none; user-select: none; }
-.delta-top-brand .d-mark { color: #ffffff; }
-.delta-tabs-container { display: flex; align-items: center; gap: 4px; max-width: calc(100% - 210px); min-width: 0; flex: 0 1 auto; }
-.delta-tabs-bar { display: flex; align-items: center; gap: 3px; overflow-x: auto; scrollbar-width: none; min-width: 0; padding: 2px 0; }
-.delta-tabs-bar::-webkit-scrollbar { display: none; }
-.delta-tab { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 6px 0 10px; border-radius: 7px; background: transparent; border: 1px solid transparent; color: var(--dim); font-size: 12px; cursor: pointer; user-select: none; max-width: 190px; min-width: 80px; transition: background .12s, color .12s, border-color .12s; flex: 0 1 auto; }
-.delta-tab:hover { background: var(--hover); color: var(--text); }
-.delta-tab.active { background: var(--surface); border-color: var(--border-hi); color: var(--strong); font-weight: 500; box-shadow: 0 1px 2px rgb(0 0 0 / 12%); }
-.delta-tab-icon { display: flex; align-items: center; flex: none; opacity: 0.75; }
-.delta-tab.active .delta-tab-icon { opacity: 1; color: var(--strong); }
-.delta-tab-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 0; min-width: 0; }
-.delta-tab-close { display: flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 4px; color: var(--dim); background: transparent; border: 0; padding: 0; margin-left: 2px; flex: none; opacity: 0; transition: opacity .12s, background .12s, color .12s; cursor: pointer; }
-.delta-tab:hover .delta-tab-close, .delta-tab.active .delta-tab-close { opacity: 0.7; }
-.delta-tab-close:hover { opacity: 1 !important; background: var(--menu-hover); color: var(--strong); }
-.delta-tab-add { display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 6px; color: var(--dim); background: transparent; border: 0; flex: none; cursor: pointer; transition: background .12s, color .12s; margin-left: 1px; }
-.delta-tab-add:hover { background: var(--hover); color: var(--strong); }
-
-html[data-material="glass"] .delta-tab.active { background: var(--surface-hi); }
-html[data-material="glass"] .delta-tab { border-radius: 10px; }
 .side-search { display: flex; align-items: center; gap: 7px; height: 34px; margin-top: 8px; animation: drop-in var(--med) var(--ease-out); padding: 0 4px 0 11px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; color: var(--dim); flex: none; }
 .side-search input { flex: 1 1 0; min-width: 0; background: none; border: 0; outline: 0; font-size: 13px; user-select: text; }
 .side-label { height: 22px; margin: 14px 4px 4px 10px; flex: none; }
@@ -501,6 +473,7 @@ html[data-material="glass"] .delta-tab { border-radius: 10px; }
 .badge { font-size: 10px; line-height: 16px; padding: 0 5px; border-radius: 4px; color: var(--green); background: color-mix(in srgb, var(--green) 13%, transparent); }
 .badge.warn { color: #e0a33a; background: color-mix(in srgb, #e0a33a 15%, transparent); }
 .uncensored-dialog { max-width: 480px; }
+.tpm-dialog { max-width: 460px; }
 .uncensored-terms { max-height: 280px; overflow-y: auto; padding-right: 4px; }
 .uncensored-terms p { margin: 0 0 8px; }
 .uncensored-agree { align-items: flex-start; gap: 8px; }
@@ -628,10 +601,6 @@ html[data-material="glass"] .delta-tab { border-radius: 10px; }
 .ob-perk b { color: var(--strong); font-weight: 500; }
 .ob-perk .icon { color: var(--strong); flex: none; }
 .ob-perks.quiet .ob-perk .icon { color: var(--dim); }
-.ob-key summary { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; list-style: none; padding: 2px 0; }
-.ob-key summary::-webkit-details-marker { display: none; }
-.ob-key summary:hover { color: var(--strong); }
-.ob-key[open] summary { margin-bottom: 8px; }
 .button.selected { border-color: color-mix(in srgb, var(--green) 50%, var(--border-hi)); color: var(--green); }
 .ob-fineprint { width: min(820px, 100%); display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; }
 /* Sign-in required for the agent: one card, centered, and a way out to ScoutCode as a guest. */
@@ -1887,3 +1856,6 @@ html[data-material="glass"] ::-webkit-scrollbar-thumb { background: rgb(255 255 
 /* Tooltips (Tooltip.ts): the window's own bubble for a title, in place of the system's plain one. */
 .app-tip { position: fixed; top: 0; left: 0; z-index: 10000; max-width: 280px; padding: 6px 10px; border-radius: 8px; background: var(--surface-hi); border: 1px solid var(--border-hi); box-shadow: var(--shadow-pop); color: var(--strong); font-size: 12px; line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere; pointer-events: none; opacity: 0; transform: translateY(3px) scale(0.97); transform-origin: top center; transition: opacity var(--fast) var(--ease), transform var(--med) var(--ease-out); }
 .app-tip.show { opacity: 1; transform: none; }
+
+/* Length warning under a composer (limits.ts). */
+.prompt-limit { padding-top: 2px; }

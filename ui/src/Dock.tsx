@@ -11,6 +11,7 @@ import { HighlightStyle, LanguageDescription, syntaxHighlighting } from '@codemi
 import { languages } from '@codemirror/language-data';
 import { tags } from '@lezer/highlight';
 import { invoke, type DiffLines } from './api';
+import { readClipboardText } from './clipboard';
 import { GamesTab } from './Games';
 import { ReviewTab } from './ReviewTab';
 import { closeDockTab, DockTabStrip, isDockKey, isNewTab, isShellTab, isTaskTab, isTermTab, NewTabPage, setTermFolder, ShellTab, TaskTab } from './DockTabs';
@@ -364,7 +365,7 @@ export function TerminalSession({ id, cwd, visible, onExit, onFolder }: { id: nu
       }
       if (e.key === 'v') {
         e.preventDefault();
-        navigator.clipboard.readText().then((t) => xterm.paste(t));
+        void readClipboardText().then((t) => t && xterm.paste(t));
         return false;
       }
       // Ctrl+` belongs to the window.

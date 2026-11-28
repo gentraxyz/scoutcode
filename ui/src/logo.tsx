@@ -20,7 +20,8 @@ export type LogoVariant = {
 };
 
 export const LOGOS: LogoVariant[] = [
-  { id: 'classic', name: 'Classic', tile: ['#f5a623'], ink: '#ffffff' },
+  // The app's own icon (assets/icon.svg: the agents' yellow hexagon, winking); drawn from icon.png, not from these.
+  { id: 'classic', name: 'Classic', tile: ['#f5c518'], ink: '#ffffff' },
   { id: 'theme', name: 'Theme', tile: ['primary'], ink: 'primary-ink' },
   { id: 'graphite', name: 'Graphite', tile: ['#3a3a3a', '#1c1c1c'], ink: '#f5a623' },
   { id: 'paper', name: 'Paper', tile: ['#f7f7f4', '#e4e3dc'], ink: '#26251e' },
@@ -50,7 +51,7 @@ ${v.sheen ? '<rect x="1" y="1" width="30" height="15" rx="7" fill="url(#s)"/>' :
 </svg>`;
 }
 
-const dataUrl = (svg: string) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+export const dataUrl = (svg: string) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 
 /** Scout's logo as the user picked it, or a specific variant when `id` is given. */
 export function ScoutLogo({ size, className, drag, id }: { size: number; className?: string; drag?: boolean; id?: string }) {
@@ -62,6 +63,13 @@ export function ScoutLogo({ size, className, drag, id }: { size: number; classNa
 }
 
 let drawn = '';
+/** The primary agent's face (primary.tsx), which stands in for the logo while there is one. */
+let agentIcon: string | null = null;
+
+export function setAgentIcon(svg: string | null) {
+  agentIcon = svg;
+  updateAppIcon(getTheme().logo);
+}
 
 // The taskbar icon follows the pick (and, for Theme, the button color), from the start.
 queueMicrotask(() => updateAppIcon(getTheme().logo));
@@ -70,7 +78,7 @@ subscribeTheme(() => updateAppIcon(getTheme().logo));
 /** Makes the taskbar icon match the logo. Only redraws when it would look different. */
 export function updateAppIcon(id: string) {
   const v = logoById(id);
-  const src = v.id === 'classic' ? classic : dataUrl(logoSvg(v));
+  const src = agentIcon ? dataUrl(agentIcon) : v.id === 'classic' ? classic : dataUrl(logoSvg(v));
   if (src === drawn) return;
   drawn = src;
   const size = 64;

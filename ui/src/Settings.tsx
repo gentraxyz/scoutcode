@@ -4,7 +4,7 @@ import { closeGame } from './Games';
 import { closeMusic } from './Music';
 import { AgentRouterPanel, ModelList } from './ModelMenu';
 import { ProviderQuotas } from './Quota';
-import { AdditionalKey, CUSTOM_NEW, CUSTOM_NOTE, CustomProviderDetails, CustomProviderForm, BrowserEntry, CLAUDE_NOTE, CODEX_NOTE, COPILOT_NOTE, DEVIN_NOTE, GROK_NOTE, GUEST_NOTE, GrokEntry, GuestEntry, GrokKeyEntry, HERMES_NOTE, HermesEntry, HermesKeyEntry, KIRO_NOTE, ANTIGRAVITY_NOTE, VIBE_NOTE, KeyField, NvidiaEntry, logo, OPENCODE_NOTE, OpencodeEntry, providerStatus, ScoutKeyEntry, SignInEntry } from './Accounts';
+import { AdditionalKey, CUSTOM_NEW, CUSTOM_NOTE, CustomProviderDetails, CustomProviderForm, BrowserEntry, CLAUDE_NOTE, CODEX_NOTE, COPILOT_NOTE, DEVIN_NOTE, GROK_NOTE, GUEST_NOTE, GrokEntry, GuestEntry, GrokKeyEntry, HERMES_NOTE, HermesEntry, HermesKeyEntry, KIRO_NOTE, ANTIGRAVITY_NOTE, VIBE_NOTE, KeyField, NvidiaEntry, logo, OPENCODE_NOTE, OpencodeEntry, providerStatus, SignInEntry } from './Accounts';
 import { ui, useCore, useUi, useView, type SettingsTab } from './store';
 import { BACKGROUNDS, ELEMENTS, MATERIALS, getMaterialError, setTheme, useTheme } from './theme';
 import { LOGOS, ScoutLogo, logoSvg } from './logo';
@@ -15,15 +15,14 @@ import { HIDEABLE, showAllUi, showUi, useHidden } from './Hideable';
 import { isFull, setUiLanguage, useUiLanguage, useTranslation, SUPPORTED_LANGUAGES } from './i18n';
 import { CodeBlock, CopyButton, Icon, Link, SectionLabel, Select, Spinner, Toggle } from './widgets';
 import { ErrorBoundary } from './ErrorBoundary';
+import { useTpm, verifyWithTpm } from './TpmPrompt';
 
 const TABS: { id: SettingsTab; title: string; icon: string; group: string; keywords: string }[] = [
   { id: 'appearance', title: 'Appearance', icon: 'palette', group: 'General', keywords: 'appearance theme themes colors colours background dark black midnight forest mocha plum buttons look style language interface translation logo material glass mica hidden games game 2048 chess flappy bird scout dash runner play fun waiting music mp3 soundcloud audio song player' },
   { id: 'preferences', title: 'Preferences', icon: 'sliders', group: 'General', keywords: 'preferences notifications alerts taskbar flash toast windows attention discord rich presence profile status share activity explore explorer sub-agent subagent search research free qwen save plan tokens limits cheaper scoutmote remote control browser web phone away online computer pc privacy analytics telemetry usage data tracking posthog statistics opt out close closing quit exit confirm ask language reply replies responses russian english' },
   { id: 'agents', title: 'Agents', icon: 'chat', group: 'General', keywords: 'agents agent local access commands pc computer auto accept approve ask browser openrouter key memory epsilon' },
-  { id: 'memory', title: 'Memory', icon: 'memory', group: 'General', keywords: 'memory remember project user profile facts context' },
   { id: 'providers', title: 'Providers', icon: 'layers', group: 'Models', keywords: 'providers link unlink connect sign in sign out key claude code codex chatgpt anthropic openai copilot github openrouter nvidia opencode grok xai hermes nous devin kiro antigravity google gemini mistral vibe devstral kilo models local llama llama.cpp gguf gpu offload offline ollama tools small model' },
   { id: 'router', title: 'Custom agents', icon: 'route', group: 'Models', keywords: 'custom agents agent router routing route fallback fallbacks backup fails failed error retry jev rate limit 429 provider models intelligence tier' },
-  { id: 'images', title: 'Image generation', icon: 'sparkle', group: 'Models', keywords: 'image images generation generate generator pictures art icons illustrations openrouter openai key byok gpt image gemini' },
   { id: 'skills', title: 'Skills', icon: 'file', group: 'Tools', keywords: 'skills upload directory skills.sh install instructions @ mention' },
   { id: 'mcp', title: 'MCP servers', icon: 'terminal', group: 'Tools', keywords: 'mcp servers custom tools connect add command url http stdio integrations' },
   { id: 'chatbots', title: 'Chatbots', icon: 'chat', group: 'Tools', keywords: 'chatbots mcp connector link claude chatgpt cursor tools server' },
@@ -73,45 +72,6 @@ function ReplyLanguage() {
           {languages.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
         </Select>
       </SettingRow>
-      <Message m={message} />
-    </>
-  );
-}
-
-function Memory() {
-  const { cwd } = useView('chat');
-  const [paths, setPaths] = useState(['', '']);
-  const [saved, setSaved] = useState(['', '']);
-  const [drafts, setDrafts] = useState(['', '']);
-  const [message, setMessage] = useState<[boolean, string] | null>(null);
-  const load = () => invoke<{ path: string; text: string }[]>('memory_load', { cwd }).then((m) => {
-    setPaths(m.map((x) => x.path));
-    setSaved(m.map((x) => x.text));
-    setDrafts(m.map((x) => x.text));
-    setMessage(null);
-  });
-  useEffect(() => { load(); }, [cwd]); // eslint-disable-line
-  const about = [
-    ['This project', 'Facts about this repo. You can commit this file to share it with your team, so keep it free of anything personal.', 'For example: ## Commands\n- cargo test -p core'],
-    ['You', 'Facts about you, for every project on this computer. Never committed.', 'For example: ## Style\n- Short answers, code first'],
-  ];
-  const dirty = saved[0] !== drafts[0] || saved[1] !== drafts[1];
-  return (
-    <>
-      <Heading title="Memory" sub="What Scout has learned, included in every chat. Scout keeps these up to date itself, asking first as your permission mode says. You can edit them here too." />
-      {about.map(([title, note, hint], i) => (
-        <div key={title} className="stack">
-          <SectionLabel>{title}</SectionLabel>
-          <p className="tiny dim">{paths[i]}</p>
-          <p className="small dim">{note}</p>
-          <textarea className="input mono" rows={10} placeholder={hint} value={drafts[i]} onChange={(e) => setDrafts(drafts.map((d, k) => (k === i ? e.target.value : d)))} />
-        </div>
-      ))}
-      <div className="row save-row">
-        <button type="button" className="button primary" disabled={!dirty} onClick={() => invoke('memory_save', { cwd, saved, drafts }).then(() => { setSaved(drafts); setMessage([true, SAVED]); }, (e) => setMessage([false, String(e)]))}>Save memory</button>
-        <button type="button" className="button" onClick={load}>Reload saved</button>
-        {dirty && <span className="small dim">Unsaved changes</span>}
-      </div>
       <Message m={message} />
     </>
   );
@@ -318,71 +278,6 @@ function ExplorePage() {
 }
 
 
-type ImageModel = { id: string; name: string; cost: string };
-const IMAGE_PROVIDERS: [string, string][] = [['openrouter', 'OpenRouter'], ['openai', 'OpenAI']];
-
-/** Image generation, on the user's own key with a provider that makes images. */
-function Images() {
-  const cfg = useView('cfg');
-  const on = cfg.experimentalImages;
-  const { provider, model, key } = cfg.image;
-  const [models, setModels] = useState<ImageModel[] | null>(null);
-  const [error, setError] = useState('');
-  useEffect(() => {
-    setModels(null);
-    invoke<ImageModel[]>('image_models', { provider }).then((m) => { setModels(m); setError(''); }, (e) => setError(String(e)));
-  }, [provider]);
-  const set = (next: { on?: boolean; provider?: string; model?: string | null }) => act('setImages', { on, provider, model, ...next });
-  const picked = model ?? '';
-  const openrouterKey = cfg.openrouterKeys[0];
-  const hasKey = provider === 'openai' ? !!key : !!openrouterKey;
-  return (
-    <>
-      <Heading title="Image generation" sub="Scout can make images, such as icons, illustrations and placeholder art, and save them in your project. They're made on your own key with the provider you pick here, which bills you for each one. Scout asks before making one unless you've allowed edits." />
-      <SettingRow title="Image generation" sub={on && !hasKey ? 'Add a key below before Scout can make images.' : 'Gives Scout a tool for making images. Applies from your next message.'}>
-        <Toggle label="Image generation" on={on} onChange={(v) => set({ on: v })} />
-      </SettingRow>
-      <SettingRow title="Provider" sub="Whose key and image models to use.">
-        <Select className="input select" value={provider} onChange={(e) => set({ provider: e.target.value, model: null })}>
-          {IMAGE_PROVIDERS.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-        </Select>
-      </SettingRow>
-      {provider === 'openai' ? (
-        key ? (
-          <SettingRow title="OpenAI key" sub={<span className="mono">{key}</span>}>
-            <button type="button" className="button" onClick={() => act('saveImageKey', { key: null })}>Remove</button>
-          </SettingRow>
-        ) : (
-          <div className="stack">
-            <div className="setting-title">OpenAI key</div>
-            <div className="small dim">Saved on this PC and only used for images. <Link href="https://platform.openai.com/api-keys">Make a key on platform.openai.com</Link></div>
-            <KeyField hint="sk-…" button="Save OpenAI key" onSave={(k) => act('saveImageKey', { key: k })} />
-          </div>
-        )
-      ) : openrouterKey ? (
-        <SettingRow title="OpenRouter key" sub={<>Uses your saved OpenRouter key <span className="mono">{openrouterKey.masked}</span>. Change it in Providers.</>}>
-          <button type="button" className="button" onClick={() => ui.set({ settings: 'providers' })}>Providers</button>
-        </SettingRow>
-      ) : (
-        <div className="stack">
-          <div className="setting-title">OpenRouter key</div>
-          <div className="small dim">Saved on this PC. It also adds OpenRouter's models to the model menu. <Link href="https://openrouter.ai/settings/keys">Make a key on openrouter.ai</Link></div>
-          <KeyField hint="sk-or-…" button="Save OpenRouter key" onSave={(k) => act('addOpenrouterKey', { name: 'OpenRouter', key: k })} />
-        </div>
-      )}
-      <SettingRow title="Image model" sub={error ? `Could not load the image models: ${error}` : 'Which of the provider’s image models makes them.'}>
-        {models === null && !error ? <Spinner /> : (
-          <Select className="input select" value={picked} onChange={(e) => set({ model: e.target.value || null })}>
-            <option value="">Default ({provider === 'openai' ? 'GPT Image 1' : 'Gemini 2.5 Flash Image'})</option>
-            {models?.map((m) => <option key={m.id} value={m.id}>{m.name}{m.cost ? ` · ${m.cost}` : ''}</option>)}
-            {picked && models && !models.some((m) => m.id === picked) && <option value={picked}>{picked}</option>}
-          </Select>
-        )}
-      </SettingRow>
-    </>
-  );
-}
-
 /** Games and music: extras for while Scout works, set with how the window looks. */
 function Extras() {
   const cfg = useView('cfg');
@@ -568,6 +463,7 @@ function RewardsSection({ info, busy }: { info: UsageInfo; busy: boolean }) {
   const dl = info.discordLink;
   const season = info.season;
   const ver = info.verification;
+  const tpm = useTpm();
   if (!dr && !ref && !dl && !season && !ver) return null;
   const site = baseUrl.replace(/\/v1\/?$/, '');
   const redeem = () => {
@@ -587,6 +483,14 @@ function RewardsSection({ info, busy }: { info: UsageInfo; busy: boolean }) {
           sub={`Until you verify, you get ${Math.round(ver.unverifiedShare * 100)}% of the weekly desktop credit and free-model requests. Link a Discord, Google or GitHub account (Discord and GitHub at least ${ver.minAgeDays} days old), or run /link in our Discord server.`}
         >
           <button type="button" className="button primary" onClick={() => openExternal(`${site}/account#verify`)}>Verify in browser</button>
+        </SettingRow>
+      )}
+      {ver && !ver.verified && tpm.available && (
+        <SettingRow
+          title="Verify with this PC"
+          sub={tpm.error ?? "This PC's TPM (its security chip) hasn't verified an account yet, so it can verify yours. Windows asks for administrator rights for a moment. Each PC verifies one account."}
+        >
+          <button type="button" className="button" disabled={tpm.busy} onClick={verifyWithTpm}>{tpm.busy ? 'Verifying…' : 'Verify with this PC'}</button>
         </SettingRow>
       )}
       {season && (
@@ -907,15 +811,13 @@ function Account() {
           <SettingRow title="Without an account" sub={GUEST_NOTE}><button type="button" className="button" onClick={() => { act('setGuest', { on: false }); ui.set({ settings: null }); }}>Stop</button></SettingRow>
           <div className="field-420 stack">
             <BrowserEntry />
-            <div className="small dim">Or use an API key:</div>
-            <ScoutKeyEntry />
           </div>
         </>
       ) : (
         <>
           <SettingRow title="Signed in as" sub={name} />
           {cfg.team && <SettingRow title="Team" sub={`${cfg.team.name}, Scout Enterprise (${cfg.team.role === 'admin' ? 'admin' : 'member'}). Code review is free.`} />}
-          <SettingRow title={cfg.browserSignIn ? 'Browser sign-in' : 'API key'} sub={cfg.browserSignIn ? 'Uses your weekly desktop credit, then any banked money and balance.' : "Pays from your account's money."} />
+          <SettingRow title="Browser sign-in" sub="Uses your weekly desktop credit, then any banked money and balance." />
           <SettingRow title="Account page" sub="Keys, balance and billing on scoutcode.dev."><button type="button" className="button" onClick={account}>Open</button></SettingRow>
           {info && <RewardsSection info={info} busy={busy} />}
           {message && <div className={`small ${message[0] ? 'green' : 'red'}`}>{message[1]}</div>}
@@ -1045,8 +947,6 @@ function Providers() {
             <div className="field-420 stack">
               <BrowserEntry />
               <GuestEntry />
-              <div className="small dim">Or use an API key:</div>
-              <ScoutKeyEntry />
             </div>
           )}
         </>
@@ -1404,7 +1304,6 @@ function Chatbots() {
 function ScoutMote() {
   const sm = useView('scoutMote');
   const cfg = useView('cfg');
-  const site = cfg.baseUrl.replace(/\/v1\/?$/, '');
   const status = !cfg.hasKey ? 'ScoutMote goes through your ScoutCode account, so sign in first.' : sm.status || (sm.on ? 'Connecting…' : 'Off.');
   return (
     <>
@@ -1413,7 +1312,6 @@ function ScoutMote() {
         <Toggle label="Control this PC from the web" on={sm.on} onChange={(on) => act('setScoutMote', { on })} />
       </SettingRow>
       <SettingRow title="Shows up as" sub={sm.name} />
-      {sm.on && cfg.hasKey && <SettingRow title="Open ScoutMote" sub={`Sign in at ${site} with the same account.`}><button type="button" className="button" onClick={() => openExternal(site)}>Open</button></SettingRow>}
       <p className="small dim">Prompts from the web run in this chat's permission mode, like ones typed here. What the mode doesn't allow waits for an OK, which you can give here or in the browser. Only your projects can be opened, and nothing else on your account can reach this PC.</p>
     </>
   );
@@ -1628,10 +1526,8 @@ export function Settings() {
             {tab === 'appearance' && <Appearance />}
             {tab === 'preferences' && <Preferences />}
             {tab === 'agents' && <AgentsPage />}
-            {tab === 'memory' && <Memory />}
             {tab === 'providers' && <Providers />}
             {tab === 'router' && <AgentRouterPage />}
-            {tab === 'images' && <Images />}
             {tab === 'skills' && <Skills />}
             {tab === 'mcp' && <Mcp />}
             {tab === 'chatbots' && <Chatbots />}

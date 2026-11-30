@@ -1,12 +1,14 @@
 import { invoke } from '@tauri-apps/api/core';
 import { useEffect, useState } from 'react';
 import type { SetupStatus } from './ClaudeSetup';
+import { useTranslation } from './i18n';
 
 /**
  * Scout's bar over the browser while it adds the Claude or Gemini connector itself (claude_native.rs): what it's doing, and
  * Pause. Paused, it says why and offers Resume and Stop. It's its own always-on-top window, `setup-bar`.
  */
 export function SetupBar() {
+  const { t } = useTranslation();
   const [s, setS] = useState<SetupStatus>({ state: 'running' });
 
   useEffect(() => {
@@ -23,18 +25,20 @@ export function SetupBar() {
   const stop = () => invoke<SetupStatus>('claude_setup_stop').then(setS, () => {});
 
   const what =
-    s.state === 'done' ? (/completely ready/i.test(s.label ?? '') ? 'All set. Gemini is completely ready: ask it to work on your project.' : /^already/i.test(s.label ?? '') ? 'Already added.' : /^Added to (Claude|Gemini)$/.test(s.label ?? '') ? 'Added. Finish in the ScoutCode window: sign in if it asks, then Link.' : 'Added. Click Connect next to Scout to finish.')
-    : s.state === 'failed' ? s.error || 'The setup stopped.'
-    : s.state === 'stopped' ? 'Stopped.'
-    : s.paused ? s.note || 'Paused.'
-    : s.label || 'Starting…';
+    s.state === 'done' ? (/completely ready/i.test(s.label ?? '') ? t('SetupBar.all_set_gemini') : /^already/i.test(s.label ?? '') ? t('SetupBar.already_added') : /^Added to (Claude|Gemini)$/.test(s.label ?? '') ? t('SetupBar.added_finish') : t('SetupBar.added_connect'))
+    : s.state === 'failed' ? s.error || t('SetupBar.setup_stopped')
+    : s.state === 'stopped' ? t('SetupBar.stopped')
+    : s.paused ? s.note || t('SetupBar.paused')
+    : s.label || t('SetupBar.starting');
   const dot = s.state === 'failed' ? 'red' : s.state === 'done' ? 'green' : s.paused ? 'amber' : 'live';
+  const site = s.bot === 'gemini' ? 'Gemini' : 'Claude';
+  const adding = s.paused ? t('SetupBar.adding_to_paused', { site }) : s.state === 'running' ? t('SetupBar.adding_to_esc', { site }) : t('SetupBar.adding_to', { site });
 
   return (
     <div className="setup-bar">
       <span className={`setup-dot ${dot}`} />
       <div className="setup-what">
-        <span>Scout · Adding to {s.bot === 'gemini' ? 'Gemini' : 'Claude'}{s.paused ? ' · Paused' : s.state === 'running' ? ' · Esc to take over' : ''}</span>
+        <span>{adding}</span>
         <b title={what}>{what}</b>
       </div>
       {s.state === 'running' && (s.paused

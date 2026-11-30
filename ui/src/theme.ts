@@ -3,6 +3,11 @@
 // is applied before the first render.
 import { useSyncExternalStore } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { tOr } from './i18n';
+
+/** A background, element color or material's name, and a material's note, in the interface language. */
+export const themeName = (x: { id: string; name: string }) => tOr(`Theme.${x.id}`, x.name);
+export const themeNote = (x: { id: string; note: string }) => tOr(`Theme.${x.id}_note`, x.note);
 
 type Vars = Record<string, string>;
 
@@ -83,7 +88,7 @@ function apply() {
       .then(() => { materialError = null; })
       .catch((e) => {
         // Without the effect, translucent colors would show black: back to solid, and say why.
-        materialError = `${material.name} isn't available on this version of Windows. ${String(e)}`.trim();
+        materialError = tOr('Theme.material_error', `${material.name} isn't available on this version of Windows. ${String(e)}`, { name: themeName(material), error: String(e) }).trim();
         theme = { ...theme, material: 'solid' };
         appliedMaterial = '';
         apply();

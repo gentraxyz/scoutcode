@@ -48,10 +48,12 @@ import { TpmPrompt } from './TpmPrompt';
 import { PrimaryPrompt, usePrimaryIcon } from './agent/primary';
 import { dropToAgent } from './agent/drop';
 import { Icon, IconButton, Modal, Spinner } from './widgets';
+import { useTranslation, type TranslationKey } from './i18n';
 
 const appWindow = getCurrentWindow();
 
 function WindowButtons() {
+  const { t } = useTranslation();
   const [maximized, setMaximized] = useState(true);
   useEffect(() => {
     const check = () => appWindow.isMaximized().then(setMaximized);
@@ -61,9 +63,9 @@ function WindowButtons() {
   }, []);
   return (
     <div className="window-buttons">
-      <button type="button" aria-label="Minimize" onClick={() => appWindow.minimize()}><Icon name="minimize" size={14} /></button>
-      <button type="button" aria-label={maximized ? 'Restore' : 'Maximize'} onClick={() => appWindow.toggleMaximize()}><Icon name={maximized ? 'restore' : 'maximize'} size={14} /></button>
-      <button type="button" className="close" aria-label="Close" onClick={() => appWindow.close()}><Icon name="close" size={14} /></button>
+      <button type="button" aria-label={t('App.minimize')} onClick={() => appWindow.minimize()}><Icon name="minimize" size={14} /></button>
+      <button type="button" aria-label={maximized ? t('App.restore') : t('App.maximize')} onClick={() => appWindow.toggleMaximize()}><Icon name={maximized ? 'restore' : 'maximize'} size={14} /></button>
+      <button type="button" className="close" aria-label={t('App.close')} onClick={() => appWindow.close()}><Icon name="close" size={14} /></button>
     </div>
   );
 }
@@ -81,6 +83,7 @@ function useCloseGuard() {
 }
 
 function CloseDialog() {
+  const { t } = useTranslation();
   const open = useUi((u) => u.confirmingClose);
   const { anyRunning } = useView('run');
   const dirty = useUi((u) => u.editorDirty);
@@ -112,25 +115,25 @@ function CloseDialog() {
   return (
     <Modal onClose={cancel} className="close-dialog">
       <div className="stack close-copy">
-        <b className="strong">Close Scout?</b>
-        {!warn && <span className="small dim">Your chats are saved and will be here when you're back.</span>}
-        {warn && <span className="small dim">Some work won't survive closing.</span>}
+        <b className="strong">{t('App.close_scout_q')}</b>
+        {!warn && <span className="small dim">{t('App.close_saved')}</span>}
+        {warn && <span className="small dim">{t('App.close_warn')}</span>}
       </div>
       {warn && (
         <ul className="close-warnings small">
-          {anyRunning && <li>A chat is still running, and closing stops it.</li>}
-          {dirty && <li>The file open in the panel has unsaved edits.</li>}
+          {anyRunning && <li>{t('App.close_running')}</li>}
+          {dirty && <li>{t('App.close_dirty')}</li>}
         </ul>
       )}
       <div className="close-foot">
-        <label className="close-check small" title="You can turn this back on in Settings > Preferences">
+        <label className="close-check small" title={t('App.close_setting_title')}>
           <input type="checkbox" checked={dontAsk} onChange={(e) => setDontAsk(e.target.checked)} />
           <span className="close-box"><Icon name="check" size={11} /></span>
-          <span>Don't ask again</span>
+          <span>{t('App.dont_ask')}</span>
         </label>
-        <button type="button" className="button ghost" onClick={cancel}>Cancel</button>
+        <button type="button" className="button ghost" onClick={cancel}>{t('App.cancel')}</button>
         <button type="button" className={`button ${warn ? 'danger' : 'primary'} close-go`} autoFocus disabled={closing} onClick={confirm}>
-          Close Scout
+          {t('App.close_scout')}
           <kbd className="enter-kbd" aria-label="Enter"><Icon name="enter" size={12} /></kbd>
         </button>
       </div>
@@ -160,12 +163,13 @@ function togglePanel() {
 
 /** The panel's button: what used to be a button per page is now the New Tab page inside it. */
 function PanelButton() {
+  const { t } = useTranslation();
   const dockOpen = useUi((u) => u.dockOpen);
   const running = useTasks().some((t) => !t.result);
   return (
     <span className="panel-button">
-      <IconButton icon="panel" tip={dockOpen ? 'Close the panel' : 'Open the panel: terminal, files and more'} active={dockOpen} onClick={togglePanel} />
-      {running && !dockOpen && <span className="panel-button-dot" title="A sub-agent is working" />}
+      <IconButton icon="panel" tip={dockOpen ? t('App.close_panel') : t('App.open_panel')} active={dockOpen} onClick={togglePanel} />
+      {running && !dockOpen && <span className="panel-button-dot" title={t('App.sub_agent_working')} />}
     </span>
   );
 }
@@ -180,6 +184,7 @@ function restartNow() {
 }
 
 function UpdatePill() {
+  const { t } = useTranslation();
   const { status } = useView('updater');
   const { anyRunning } = useView('run');
   const dirty = useUi((u) => u.editorDirty);
@@ -187,12 +192,13 @@ function UpdatePill() {
   const blocker = restartBlocker(anyRunning, dirty);
   const summary = status.summary.trim() ? `\n${status.summary.trim()}` : '';
   return (
-    <button type="button" className="button primary pill" disabled={!!blocker} title={blocker ?? `Scout ${status.version} is ready. Your chat reopens after the restart.${summary}`} onClick={restartNow}>Restart to update</button>
+    <button type="button" className="button primary pill" disabled={!!blocker} title={blocker ?? t('App.update_ready_tip', { version: status.version, summary })} onClick={restartNow}>{t('App.restart_to_update')}</button>
   );
 }
 
 /** A card in the corner while an update downloads and once it's ready, with what's in it and a restart button. */
 function UpdateCard() {
+  const { t } = useTranslation();
   const { status } = useView('updater');
   const { anyRunning } = useView('run');
   const dirty = useUi((u) => u.editorDirty);
@@ -204,8 +210,8 @@ function UpdateCard() {
       <div className="update-restarting" role="status">
         <div className="update-restarting-card">
           <Spinner size={18} />
-          <b className="strong">Installing Scout {version}</b>
-          <span className="small dim">Scout reopens on its own in a few seconds, right where you left off.</span>
+          <b className="strong">{t('App.installing_version', { version })}</b>
+          <span className="small dim">{t('App.reopens')}</span>
         </div>
       </div>
     );
@@ -220,17 +226,17 @@ function UpdateCard() {
       <div className="update-card-head">
         <span className="update-card-icon"><Icon name="download" size={15} /></span>
         <div className="stack grow" style={{ minWidth: 0, gap: 2 }}>
-          <b className="strong">{status.state === 'ready' ? `Scout ${version} is ready` : `Downloading Scout ${version}`}</b>
-          <span className="tiny dim">{status.state === 'ready' ? 'Restart to install it. Your chats reopen as they were.' : pct != null ? `${pct}%` : 'Starting…'}</span>
+          <b className="strong">{status.state === 'ready' ? t('App.version_ready', { version }) : t('App.downloading_version', { version })}</b>
+          <span className="tiny dim">{status.state === 'ready' ? t('App.restart_to_install') : pct != null ? `${pct}%` : t('App.starting')}</span>
         </div>
-        <IconButton icon="close" tip="Later" size={24} onClick={later} />
+        <IconButton icon="close" tip={t('App.later')} size={24} onClick={later} />
       </div>
       {status.state === 'downloading' && <div className="update-card-bar"><span style={{ width: `${pct ?? 4}%` }} /></div>}
       {summary && <p className="small muted update-card-summary">{summary}</p>}
       {status.state === 'ready' && (
         <div className="row end" style={{ gap: 8 }}>
-          <button type="button" className="button ghost compact" onClick={later}>Later</button>
-          <button type="button" className="button primary compact" disabled={!!blocker} title={blocker ?? undefined} onClick={restartNow}>Restart now</button>
+          <button type="button" className="button ghost compact" onClick={later}>{t('App.later')}</button>
+          <button type="button" className="button primary compact" disabled={!!blocker} title={blocker ?? undefined} onClick={restartNow}>{t('App.restart_now')}</button>
         </div>
       )}
       {status.state === 'ready' && blocker && <span className="tiny dim">{blocker}</span>}
@@ -240,6 +246,7 @@ function UpdateCard() {
 
 /** Shown once after Scout updates itself: what changed since the version that ran before. */
 function WhatsNew() {
+  const { t } = useTranslation();
   const releases = useView('whatsNew');
   if (!releases.length) return null;
   const close = () => act('dismissWhatsNew');
@@ -248,8 +255,8 @@ function WhatsNew() {
       <div className="whats-new-head">
         <span className="whats-new-badge"><Icon name="check" size={16} /></span>
         <div className="stack" style={{ gap: 2 }}>
-          <b className="strong big">You're on Scout {releases[0].version}</b>
-          <span className="small dim">{releases.length > 1 ? `${releases.length} updates since you last opened Scout` : "Here's what's new"}</span>
+          <b className="strong big">{t('App.on_version', { version: releases[0].version })}</b>
+          <span className="small dim">{releases.length > 1 ? t('App.updates_since', { n: releases.length }) : t('App.heres_new')}</span>
         </div>
       </div>
       <div className="whats-new-list stack-wide">
@@ -261,30 +268,32 @@ function WhatsNew() {
           </div>
         ))}
       </div>
-      <div className="row end"><button type="button" className="button primary" onClick={close}>Got it</button></div>
+      <div className="row end"><button type="button" className="button primary" onClick={close}>{t('App.got_it')}</button></div>
     </Modal>
   );
 }
 
 /** Marks the open chat Done, which files it under Done in the sidebar until it gets new activity. */
 function DoneButton() {
+  const { t } = useTranslation();
   const chat = useView('chat');
   const s = useView('sessions').find((x) => x.id === chat.id);
   // A new chat isn't saved until its first message, so there's nothing to mark yet.
   if (!s) return null;
   const busy = s.running || s.waiting;
   return s.done ? (
-    <button type="button" className="chip top-done on" title="Done. Click to move it back to Recent" onClick={() => act('setDone', { id: s.id, done: false })}>
-      <Icon name="check" size={14} />Done
+    <button type="button" className="chip top-done on" title={t('App.done_back')} onClick={() => act('setDone', { id: s.id, done: false })}>
+      <Icon name="check" size={14} />{t('App.done')}
     </button>
   ) : (
-    <button type="button" className="chip top-done" disabled={busy} title={busy ? 'Scout is still working on this chat' : 'Mark this chat as done'} onClick={() => act('setDone', { id: s.id, done: true })}>
-      <Icon name="check" size={14} />Done
+    <button type="button" className="chip top-done" disabled={busy} title={busy ? t('App.still_working') : t('App.mark_done')} onClick={() => act('setDone', { id: s.id, done: true })}>
+      <Icon name="check" size={14} />{t('App.done')}
     </button>
   );
 }
 
 function TopBar() {
+  const { t } = useTranslation();
   const chat = useView('chat');
   const page = useUi((u) => u.page);
   if (page === 'agent' || page === 'code') {
@@ -300,11 +309,11 @@ function TopBar() {
   if (page === 'social') {
     return (
       <header className="top-bar" data-tauri-drag-region>
-        <button type="button" className="button compact back-to-code" title="Back" onClick={() => ui.set({ page: ui.get().socialFrom })}>
-          <Icon name="back" size={13} />Back
+        <button type="button" className="button compact back-to-code" title={t('App.back')} onClick={() => ui.set({ page: ui.get().socialFrom })}>
+          <Icon name="back" size={13} />{t('App.back')}
         </button>
         <Icon name="social" size={15} />
-        <b className="chat-title inbox-title" data-tauri-drag-region>Social</b>
+        <b className="chat-title inbox-title" data-tauri-drag-region>{t('App.page_social')}</b>
         <span className="grow" data-tauri-drag-region />
         <AccountMenu />
         <UpdatePill />
@@ -316,12 +325,12 @@ function TopBar() {
     return (
       <header className="top-bar" data-tauri-drag-region>
         <Icon name="mission" size={15} />
-        <b className="chat-title inbox-title" data-tauri-drag-region>IDE</b>
+        <b className="chat-title inbox-title" data-tauri-drag-region>{t('App.page_ide')}</b>
         <span className="tiny dim ellipsis" data-tauri-drag-region>{chat.project}</span>
         <span className="grow" data-tauri-drag-region />
         <AccountMenu />
         <UpdatePill />
-        <button type="button" className="button compact" onClick={() => ui.set({ page: 'agent' })}>Back to Agents</button>
+        <button type="button" className="button compact" onClick={() => ui.set({ page: 'agent' })}>{t('App.back_to_agents')}</button>
         <WindowButtons />
       </header>
     );
@@ -329,8 +338,8 @@ function TopBar() {
   return (
     <header className="top-bar" data-tauri-drag-region>
       {/* A Code Agent's chat: back to the Code agent, whose page lists them all. */}
-      <button type="button" className="button compact back-to-code" title="Back to the Code agent" onClick={() => ui.set({ page: 'code' })}>
-        <Icon name="back" size={13} />Code
+      <button type="button" className="button compact back-to-code" title={t('App.back_to_code_tip')} onClick={() => ui.set({ page: 'code' })}>
+        <Icon name="back" size={13} />{t('App.code')}
       </button>
       <b className="chat-title ellipsis" data-tauri-drag-region>{chat.title}</b>
       <span className="grow" data-tauri-drag-region />
@@ -343,6 +352,7 @@ function TopBar() {
 }
 
 function DeleteDialog() {
+  const { t } = useTranslation();
   const deleting = useUi((u) => u.deleting);
   useEffect(() => {
     if (!deleting) return;
@@ -362,12 +372,12 @@ function DeleteDialog() {
   const close = () => ui.set({ deleting: null });
   return (
     <Modal onClose={close}>
-      <b className="strong big">Delete this chat?</b>
+      <b className="strong big">{t('App.delete_q')}</b>
       <div className="ellipsis">{deleting.title}</div>
-      <p className="small dim">It's removed from this PC for good. Files Scout changed stay as they are.</p>
+      <p className="small dim">{t('App.delete_body')}</p>
       <div className="row end">
-        <button type="button" className="button" onClick={close}>Cancel</button>
-        <button type="button" className="button danger" onClick={() => { act('deleteChat', { id: deleting.id }); close(); }}>Delete</button>
+        <button type="button" className="button" onClick={close}>{t('App.cancel')}</button>
+        <button type="button" className="button danger" onClick={() => { act('deleteChat', { id: deleting.id }); close(); }}>{t('App.delete')}</button>
       </div>
     </Modal>
   );
@@ -394,6 +404,7 @@ function TermsText({ text }: { text: string }) {
  * (for the whole account, API keys included) and then picks the model.
  */
 function UncensoredDialog() {
+  const { t } = useTranslation();
   const pending = useUi((u) => u.uncensored);
   const terms = useView('uncensored');
   const login = useView('login');
@@ -413,11 +424,11 @@ function UncensoredDialog() {
   if (!terms?.signedIn) {
     return (
       <Modal onClose={close} className="uncensored-dialog">
-        <b className="strong big">Sign in to use {pending.name}</b>
-        <p className="small dim">{pending.name} is an uncensored model. Uncensored models need a ScoutCode account, and agreeing to their terms.</p>
+        <b className="strong big">{t('App.sign_in_to_use', { name: pending.name })}</b>
+        <p className="small dim">{t('App.uncensored_needs', { name: pending.name })}</p>
         <div className="row end">
-          <button type="button" className="button" onClick={close}>Cancel</button>
-          <button type="button" className="button primary" disabled={login.busy} onClick={() => act('browserLogin')}>{login.busy ? 'Signing in…' : 'Sign in with your browser'}</button>
+          <button type="button" className="button" onClick={close}>{t('App.cancel')}</button>
+          <button type="button" className="button primary" disabled={login.busy} onClick={() => act('browserLogin')}>{login.busy ? t('App.signing_in') : t('App.sign_in_browser')}</button>
         </div>
       </Modal>
     );
@@ -431,18 +442,18 @@ function UncensoredDialog() {
   };
   return (
     <Modal onClose={close} className="uncensored-dialog">
-      <b className="strong big">{pending.name} is uncensored</b>
+      <b className="strong big">{t('App.is_uncensored', { name: pending.name })}</b>
       <div className="uncensored-terms small">
-        {terms.text.map((t, i) => <TermsText key={i} text={t} />)}
+        {terms.text.map((tx, i) => <TermsText key={i} text={tx} />)}
       </div>
       <label className="row small uncensored-agree">
         <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
-        <span>I'm 18 or older and I agree to these terms. I won't use uncensored models for anything illegal.</span>
+        <span>{t('App.uncensored_agree')}</span>
       </label>
       {error && <div className="small red">{error}</div>}
       <div className="row end">
-        <button type="button" className="button" onClick={close}>Cancel</button>
-        <button type="button" className="button primary" disabled={!agreed || busy} onClick={agree}>{busy ? 'Saving…' : 'Agree and use it'}</button>
+        <button type="button" className="button" onClick={close}>{t('App.cancel')}</button>
+        <button type="button" className="button primary" disabled={!agreed || busy} onClick={agree}>{busy ? t('App.saving') : t('App.agree_use')}</button>
       </div>
     </Modal>
   );
@@ -450,12 +461,13 @@ function UncensoredDialog() {
 
 /** A linked chatbot's call that needs the user's OK. It can come while Scout is on something else. */
 function LinkPermission() {
+  const { t } = useTranslation();
   const { permission } = useView('link');
   if (!permission) return null;
   return (
     <Modal onClose={() => {}}>
-      <b className="strong big">A chatbot wants to use Scout</b>
-      <div className="muted">{permission.tool === 'bash' ? 'Run this command?' : 'Make this change?'}</div>
+      <b className="strong big">{t('App.chatbot_wants')}</b>
+      <div className="muted">{permission.tool === 'bash' ? t('App.run_command_q') : t('App.make_change_q')}</div>
       <PermissionBody p={permission} link onAnswer={(answer, feedback) => act('answerLink', { answer, feedback })} />
     </Modal>
   );
@@ -463,18 +475,19 @@ function LinkPermission() {
 
 /** An MCP server from mcp.json that hasn't been OK'd yet. Nothing starts until the user says yes. "Not now" hides it for this run. */
 function McpApproval() {
+  const { t } = useTranslation();
   const { servers } = useView('mcp');
   const [hidden, setHidden] = useState<string[]>([]);
   const s = servers.find((x) => x.state === 'approval' && !hidden.includes(x.name));
   if (!s) return null;
-  const what = s.form.remote ? `It connects to ${s.summary}.` : `It runs ${s.summary} on this computer, with your access to it.`;
+  const what = s.form.remote ? t('App.mcp_connects', { summary: s.summary }) : t('App.mcp_runs', { summary: s.summary });
   return (
     <Modal onClose={() => setHidden([...hidden, s.name])}>
-      <b className="strong big">Connect MCP server "{s.name}"?</b>
-      <div className="muted">Scout found this server in mcp.json and hasn't connected to it yet. {what} Only allow servers you trust.</div>
+      <b className="strong big">{t('App.connect_mcp', { name: s.name })}</b>
+      <div className="muted">{t('App.mcp_found', { what })}</div>
       <div className="row end">
-        <button type="button" className="button" onClick={() => setHidden([...hidden, s.name])}>Not now</button>
-        <button type="button" className="button primary" onClick={() => act('mcpAllow', { name: s.name })}>Allow</button>
+        <button type="button" className="button" onClick={() => setHidden([...hidden, s.name])}>{t('App.not_now')}</button>
+        <button type="button" className="button primary" onClick={() => act('mcpAllow', { name: s.name })}>{t('App.allow')}</button>
       </div>
     </Modal>
   );
@@ -497,7 +510,13 @@ function PageLoading() {
   return <div className="page-loading"><Spinner size={18} /></div>;
 }
 
-const PAGE_NAMES: Record<string, string> = { agent: 'Agent', code: 'The Code agent', chat: 'This Code Agent', mission: 'IDE', social: 'Social' };
+const PAGE_NAMES: Record<string, TranslationKey> = {
+  agent: 'App.page_agent' as TranslationKey,
+  code: 'App.page_code' as TranslationKey,
+  chat: 'App.page_chat' as TranslationKey,
+  mission: 'App.page_ide' as TranslationKey,
+  social: 'App.page_social' as TranslationKey,
+};
 
 /** The window's own shortcuts. The terminal and the editor want most keys for themselves. */
 function useShortcuts() {
@@ -551,6 +570,7 @@ function useShortcuts() {
 }
 
 export function App() {
+  const { t } = useTranslation();
   const { loginNeeded, team } = useView('cfg');
   const page = useUi((u) => u.page);
   const dropping = useUi((u) => u.dropping);
@@ -627,32 +647,32 @@ export function App() {
   if (!team && (loginNeeded || onboarding)) return <><Login onDone={() => ui.set({ onboarding: false, onboardingMode: 'full' })} /><CloseDialog /></>;
   return (
     <div className="app">
-      {(page === 'chat' || page === 'agent' || page === 'code') && <ErrorBoundary what="The chats list"><AgentSidebar /></ErrorBoundary>}
+      {(page === 'chat' || page === 'agent' || page === 'code') && <ErrorBoundary what={t('App.what_chats')}><AgentSidebar /></ErrorBoundary>}
       <div className="main">
         <TopBar />
         {/* Kept mounted once opened, so its tabs' shells and edits survive a trip back to the agents. */}
         {(missionUsed || page === 'mission') && <div className="main-body" style={{ display: page === 'mission' ? undefined : 'none' }}><ErrorBoundary what="Mission Control"><Suspense fallback={<PageLoading />}><MissionControl /></Suspense></ErrorBoundary></div>}
         {/* Each page has its own boundary (keyed by page), so one that breaks shows its error and the rest of the
             window keeps working: the rail still gets you to another page. */}
-        <ErrorBoundary key={page} what={PAGE_NAMES[page] ?? 'This page'}>
+        <ErrorBoundary key={page} what={t(PAGE_NAMES[page] ?? ('App.what_page' as TranslationKey))}>
           <Suspense fallback={<PageLoading />}>
           {page === 'mission' ? null : page === 'social' ? <SocialPage /> : page === 'agent' ? <AgentPage /> : page === 'code' ? <CodeAgentPage /> : (
             <div className="main-body">
               <div className={`chat ${fresh ? 'fresh' : ''}`}>
                 {fresh && <AsciiBackdrop />}
                 <CodeSetupPrompt />
-                <ErrorBoundary what="The chat"><Transcript /></ErrorBoundary>
-                <ErrorBoundary what="The message box"><Composer /></ErrorBoundary>
-                <button type="button" className="switch-ide" onClick={() => ui.set({ page: 'mission' })}>Switch to IDE</button>
+                <ErrorBoundary what={t('App.what_chat')}><Transcript /></ErrorBoundary>
+                <ErrorBoundary what={t('App.what_message_box')}><Composer /></ErrorBoundary>
+                <button type="button" className="switch-ide" onClick={() => ui.set({ page: 'mission' })}>{t('App.switch_ide')}</button>
               </div>
-              {(dockUsed || dockOpen) && <ErrorBoundary what="The panel"><Suspense fallback={null}><Dock /></Suspense></ErrorBoundary>}
+              {(dockUsed || dockOpen) && <ErrorBoundary what={t('App.what_panel')}><Suspense fallback={null}><Dock /></Suspense></ErrorBoundary>}
             </div>
           )}
           </Suspense>
         </ErrorBoundary>
       </div>
-      {(gameUsed || gameOpen) && <ErrorBoundary what="The game"><Suspense fallback={null}><FloatingGame /></Suspense></ErrorBoundary>}
-      {(musicUsed || musicOpen) && <ErrorBoundary what="The music player"><Suspense fallback={null}><FloatingMusic /></Suspense></ErrorBoundary>}
+      {(gameUsed || gameOpen) && <ErrorBoundary what={t('App.what_game')}><Suspense fallback={null}><FloatingGame /></Suspense></ErrorBoundary>}
+      {(musicUsed || musicOpen) && <ErrorBoundary what={t('App.what_music')}><Suspense fallback={null}><FloatingMusic /></Suspense></ErrorBoundary>}
       {(settingsUsed || settingsOpen) && <Suspense fallback={null}><Settings /></Suspense>}
       {usageOpen && <Suspense fallback={null}><UsagePopup /></Suspense>}
       {seasonOpen && <Suspense fallback={null}><SeasonPopup /></Suspense>}
@@ -668,7 +688,7 @@ export function App() {
       <PrimaryPrompt />
       <UpdateCard />
       <div className="corner-alerts"><UsageAlert /><VerifyAlert /></div>
-      {dropping && <div className="drop-overlay"><div><Icon name="paperclip" /> Drop files to attach them</div></div>}
+      {dropping && <div className="drop-overlay"><div><Icon name="paperclip" /> {t('App.drop_files')}</div></div>}
     </div>
   );
 }

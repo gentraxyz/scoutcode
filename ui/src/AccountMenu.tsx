@@ -1,5 +1,6 @@
 // The account: your avatar (in the top bar, or at the foot of the Agents sidebar) opens a menu with Usage, Settings, updates and the account page.
 import { act, openExternal } from './api';
+import { useTranslation } from './i18n';
 import { ui, useCore, useView } from './store';
 import { Icon, MenuItem, Popover } from './widgets';
 import { useUsageShare } from './Quota';
@@ -22,14 +23,16 @@ export function UsageGauge({ frac, low }: { frac: number; low: boolean }) {
 
 /** Who's signed in, as the account menu names them. */
 function useAccountName() {
+  const { t } = useTranslation();
   const cfg = useView('cfg');
   const { additionalProviders } = useCore((s) => s.statics);
   const linked = additionalProviders.find((a) => a.id === cfg.additional[0]?.id)?.name;
-  return cfg.username ?? (cfg.hasKey ? 'Signed in' : cfg.openrouterKeys.length ? 'OpenRouter key' : cfg.nvidiaKey ? 'NVIDIA key' : cfg.claude ? 'Claude Code' : cfg.codex ? 'Codex' : cfg.opencode ? 'OpenCode' : cfg.grokSignedIn || cfg.grokKey ? 'Grok Build' : cfg.hermesSignedIn || cfg.hermesKey ? 'Hermes' : linked ?? (cfg.guest ? 'No account' : 'Kilo Code'));
+  return cfg.username ?? (cfg.hasKey ? t('AccountMenu.signed_in') : cfg.openrouterKeys.length ? t('AccountMenu.openrouter_key') : cfg.nvidiaKey ? t('AccountMenu.nvidia_key') : cfg.claude ? 'Claude Code' : cfg.codex ? 'Codex' : cfg.opencode ? 'OpenCode' : cfg.grokSignedIn || cfg.grokKey ? 'Grok Build' : cfg.hermesSignedIn || cfg.hermesKey ? 'Hermes' : linked ?? (cfg.guest ? t('AccountMenu.no_account') : 'Kilo Code'));
 }
 
 /** `sidebar`: at the foot of the Agents sidebar, with the name next to the avatar, opening upwards. */
 export function AccountMenu({ placement = 'top' }: { placement?: 'top' | 'in-side' }) {
+  const { t } = useTranslation();
   const cfg = useView('cfg');
   const name = useAccountName();
   const { frac, low, tip } = useUsageShare();
@@ -37,9 +40,9 @@ export function AccountMenu({ placement = 'top' }: { placement?: 'top' | 'in-sid
   const season = useView('usage').info?.season;
   return (
     <Popover align={placement === 'in-side' ? 'start' : 'end'} side={placement === 'in-side' ? 'top' : 'auto'} width={232} anchorClassName={placement === 'in-side' ? 'account-anchor' : ''} trigger={(open, toggle) => (
-      <button type="button" className={`account-btn ${placement} ${open ? 'open' : ''}`} title={name} aria-label="Account menu" aria-expanded={open} onClick={toggle}>
+      <button type="button" className={`account-btn ${placement} ${open ? 'open' : ''}`} title={name} aria-label={t('AccountMenu.aria_label')} aria-expanded={open} onClick={toggle}>
         <span className="avatar">{name.charAt(0).toUpperCase()}</span>
-        {placement === 'in-side' && <span className="account-btn-text"><span className="account-btn-name ellipsis">{name}</span><span className="account-btn-sub">Account and settings</span></span>}
+        {placement === 'in-side' && <span className="account-btn-text"><span className="account-btn-name ellipsis">{name}</span><span className="account-btn-sub">{t('AccountMenu.account_and_settings')}</span></span>}
       </button>
     )}>
       {(close) => (
@@ -49,22 +52,22 @@ export function AccountMenu({ placement = 'top' }: { placement?: 'top' | 'in-sid
             <span className="grow ellipsis strong">{name}</span>
           </div>
           <hr />
-          <button type="button" className="menu-item" onClick={() => { close(); ui.set({ usageOpen: true }); }} title={tip ? `${tip} · ${pct}% used` : `${pct}% used`}>
+          <button type="button" className="menu-item" onClick={() => { close(); ui.set({ usageOpen: true }); }} title={tip ? t('AccountMenu.used_tip', { tip, pct }) : t('AccountMenu.used_pct', { pct })}>
             <UsageGauge frac={frac} low={low} />
-            <span className="grow ellipsis">Usage</span>
+            <span className="grow ellipsis">{t('AccountMenu.usage')}</span>
             <span className={`tiny ${low ? 'usage-low' : 'dim'}`}>{pct}%</span>
           </button>
           {cfg.hasKey && (
             <button type="button" className="menu-item" onClick={() => { close(); ui.set({ seasonOpen: true }); }}>
               <Icon name="star" />
-              <span className="grow ellipsis">Scout Season</span>
-              {season && <span className={`tiny ${season.claimable ? 'green' : 'dim'}`}>{season.claimable ? `${season.claimable} to claim` : season.season ? `Tier ${season.season.tier}` : `${season.total} pts`}</span>}
+              <span className="grow ellipsis">{t('AccountMenu.scout_season')}</span>
+              {season && <span className={`tiny ${season.claimable ? 'green' : 'dim'}`}>{season.claimable ? t('AccountMenu.to_claim', { n: season.claimable }) : season.season ? t('AccountMenu.tier', { n: season.season.tier }) : t('AccountMenu.points', { n: season.total })}</span>}
             </button>
           )}
           <hr />
-          <MenuItem icon="gear" onClick={() => { close(); ui.set({ settings: 'appearance' }); }}>Settings</MenuItem>
-          <MenuItem icon="download" onClick={() => { close(); ui.set({ settings: 'updates' }); act('checkUpdates'); }}>Check for updates</MenuItem>
-          <MenuItem icon="user" onClick={() => { close(); openExternal(`${cfg.baseUrl.replace(SLASH_V1, '')}/account`); }}>Account</MenuItem>
+          <MenuItem icon="gear" onClick={() => { close(); ui.set({ settings: 'appearance' }); }}>{t('AccountMenu.settings')}</MenuItem>
+          <MenuItem icon="download" onClick={() => { close(); ui.set({ settings: 'updates' }); act('checkUpdates'); }}>{t('AccountMenu.check_updates')}</MenuItem>
+          <MenuItem icon="user" onClick={() => { close(); openExternal(`${cfg.baseUrl.replace(SLASH_V1, '')}/account`); }}>{t('AccountMenu.account')}</MenuItem>
         </div>
       )}
     </Popover>

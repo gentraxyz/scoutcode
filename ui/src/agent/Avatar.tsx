@@ -7,6 +7,7 @@ import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import type { IconFace, Shape, Status } from './store';
+import type { TranslationKey } from '../i18n';
 
 type Eye = 'dot' | 'oval' | 'happy' | 'wide' | 'small' | 'closed' | 'x';
 type Face = readonly [Eye, Eye];
@@ -21,13 +22,13 @@ const FACES = {
 } as const satisfies Record<IconFace, Face>;
 type FaceId = keyof typeof FACES;
 
-export const ICON_FACES: { id: IconFace; name: string }[] = [
-  { id: 'dot', name: 'Plain' },
-  { id: 'oval', name: 'Oval eyes' },
-  { id: 'happy', name: 'Happy' },
-  { id: 'wide', name: 'Wide eyes' },
-  { id: 'small', name: 'Small eyes' },
-  { id: 'wink', name: 'Wink' },
+export const ICON_FACES: { id: IconFace; name: TranslationKey }[] = [
+  { id: 'dot', name: 'Avatar.face_plain' },
+  { id: 'oval', name: 'Avatar.face_oval' },
+  { id: 'happy', name: 'Avatar.face_happy' },
+  { id: 'wide', name: 'Avatar.face_wide' },
+  { id: 'small', name: 'Avatar.face_small' },
+  { id: 'wink', name: 'Avatar.face_wink' },
 ];
 
 /** The faces an agent cycles through, by what it's doing. */

@@ -568,3 +568,110 @@ pub fn search(root: &str, query: &str, case: bool, is_regex: bool, max: usize) -
     });
     Ok(out)
 }
+
+// ---------- Mission Control: files and folders ----------
+
+/// Makes a new empty file (or folder, with `dir`), with any folders it needs. Fails when something is already there.
+pub fn create_path(path: &str, dir: bool) -> Result<(), String> {
+    let p = Path::new(path);
+    if p.exists() {
+        return Err("Something with that name is already there.".into());
+    }
+    if dir {
+        return std::fs::create_dir_all(p).map_err(|e| format!("Could not make the folder: {e}"));
+    }
+    if let Some(parent) = p.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("Could not make the folder: {e}"))?;
+    }
+    std::fs::OpenOptions::new().write(true).create_new(true).open(p).map(|_| ()).map_err(|e| format!("Could not make the file: {e}"))
+}
+
+/// Renames or moves a file or folder. Never overwrites: fails when `to` is already there (a change of case alone is
+/// allowed, since on Windows that's the same name).
+pub fn rename_path(from: &str, to: &str) -> Result<(), String> {
+    let (a, b) = (Path::new(from), Path::new(to));
+    let same = from.eq_ignore_ascii_case(to) && cfg!(windows);
+    if b.exists() && !same {
+        return Err("Something with that name is already there.".into());
+    }
+    if let Some(parent) = b.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("Could not make the folder: {e}"))?;
+    }
+    std::fs::rename(a, b).map_err(|e| format!("Could not rename: {e}"))
+}
+
+/// Deletes a file or folder: to the Recycle Bin on Windows, so it can be brought back; for good elsewhere.
+pub fn delete_path(path: &str) -> Result<(), String> {
+    let p = Path::new(path);
+    if !p.exists() {
+        return Ok(());
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // The path goes in through the environment, never into the script's text.
+        let script = "Add-Type -AssemblyName Microsoft.VisualBasic; $p = $env:SCOUT_TRASH_PATH; \
+            if (Test-Path -LiteralPath $p -PathType Container) { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($p, 'OnlyErrorDialogs', 'SendToRecycleBin') } \
+            else { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($p, 'OnlyErrorDialogs', 'SendToRecycleBin') }";
+        let out = std::process::Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command", script])
+            .env("SCOUT_TRASH_PATH", path)
+            .creation_flags(0x0800_0000)
+            .output()
+            .map_err(|e| format!("Could not delete: {e}"))?;
+        if !p.exists() {
+            return Ok(());
+        }
+        let err = String::from_utf8_lossy(&out.stderr);
+        return Err(format!("Could not delete: {}", err.lines().find(|l| !l.trim().is_empty()).unwrap_or("it's still there")));
+    }
+    #[cfg(not(windows))]
+    {
+        let r = if p.is_dir() { std::fs::remove_dir_all(p) } else { std::fs::remove_file(p) };
+        r.map_err(|e| format!("Could not delete: {e}"))
+    }
+}
+
+/// What a replace across files did.
+#[derive(Serialize)]
+pub struct Replaced {
+    files: usize,
+    count: usize,
+}
+
+/// Replaces every match of `query` in the files `paths` (relative to `root`, as search gave them), line by line like
+/// the search, keeping each file's line endings. With `regex`, `$1` and the like in `with` are the groups.
+pub fn replace(root: &str, paths: &[String], query: &str, with: &str, case: bool, is_regex: bool) -> Result<Replaced, String> {
+    if query.is_empty() {
+        return Ok(Replaced { files: 0, count: 0 });
+    }
+    let pattern = if is_regex { query.to_string() } else { regex::escape(query) };
+    let re = regex::RegexBuilder::new(&pattern).case_insensitive(!case).build().map_err(|e| format!("Invalid regular expression: {e}"))?;
+    let base = Path::new(root);
+    let mut done = Replaced { files: 0, count: 0 };
+    for rel in paths {
+        let p = base.join(rel);
+        let Ok(text) = std::fs::read_to_string(&p) else { continue };
+        let mut out = String::with_capacity(text.len());
+        let mut n = 0;
+        for piece in text.split_inclusive('\n') {
+            let end = if piece.ends_with("\r\n") { "\r\n" } else if piece.ends_with('\n') { "\n" } else { "" };
+            let line = &piece[..piece.len() - end.len()];
+            let hits = re.find_iter(line).filter(|m| !m.as_str().is_empty()).count();
+            if hits == 0 {
+                out.push_str(piece);
+                continue;
+            }
+            n += hits;
+            if is_regex { out.push_str(&re.replace_all(line, with)) } else { out.push_str(&re.replace_all(line, regex::NoExpand(with))) }
+            out.push_str(end);
+        }
+        if n == 0 {
+            continue;
+        }
+        std::fs::write(&p, out).map_err(|e| format!("Could not save {rel}: {e}"))?;
+        done.files += 1;
+        done.count += n;
+    }
+    Ok(done)
+}

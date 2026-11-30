@@ -9,13 +9,14 @@ import { core, focusComposer, ui, useCore, useUi, useView } from './store';
 import { CodeBlock, CopyIconButton, Icon, IconButton, MenuItem, Modal, Popover, ShowDisplay, Spinner } from './widgets';
 import { ScoutLogo } from './logo';
 import { addProject } from './Sidebar';
+import { t, useTranslation, type TranslationKey } from './i18n';
 
 type ToolItem = Extract<Item, { kind: 'tool' }>;
 
 export function toolTitle(name: string): string {
   const titles: Record<string, string> = {
-    view: 'Read', write_file: 'Write', edit_file: 'Edit', multi_edit: 'Edit', apply_patch: 'Patch', list_dir: 'List', glob: 'Find', grep: 'Search', bash: 'Run',
-    shell_output: 'Output', kill_shell: 'Stop', web_fetch: 'Fetch', web_search: 'Web search', todo_write: 'Todos', task: 'Task', present_plan: 'Plan', ask_questions: 'Ask', update_memory: 'Memory',
+    view: t('Transcript.tool_read'), write_file: t('Transcript.tool_write'), edit_file: t('Transcript.tool_edit'), multi_edit: t('Transcript.tool_edit'), apply_patch: t('Transcript.tool_patch'), list_dir: t('Transcript.tool_list'), glob: t('Transcript.tool_find'), grep: t('Transcript.tool_search'), bash: t('Transcript.tool_run'),
+    shell_output: t('Transcript.tool_output'), kill_shell: t('Transcript.tool_stop'), web_fetch: t('Transcript.tool_fetch'), web_search: t('Transcript.tool_web_search'), todo_write: t('Transcript.tool_todos'), task: t('Transcript.tool_task'), present_plan: t('Transcript.tool_plan'), ask_questions: t('Transcript.tool_ask'), update_memory: t('Transcript.tool_memory'),
     claude: 'Claude Code', codex: 'Codex', kiro: 'Kiro', antigravity: 'Antigravity', vibe: 'Mistral Vibe', opencode: 'OpenCode', grok: 'Grok Build',
   };
   return titles[name] ?? name.replace(/^mcp__/, '');
@@ -62,8 +63,9 @@ export function openFileAt(target: { path: string; line: number | null }) {
 }
 
 function FileLink({ target, title, children }: { target: { path: string; line: number | null }; title: string; children: ReactNode }) {
+  const { t } = useTranslation();
   return (
-    <a className="link file-link" href="#" title={`Open ${title}`} onClick={(e) => { e.preventDefault(); openFileAt(target); }}>
+    <a className="link file-link" href="#" title={t('Transcript.open_tip', { title })} onClick={(e) => { e.preventDefault(); openFileAt(target); }}>
       {children}
     </a>
   );
@@ -116,6 +118,7 @@ function FileChip({ path }: { path: string }) {
 }
 
 function UserMessage({ item, at, editable, onRetry }: { item: Extract<Item, { kind: 'user' }>; at: number; editable: boolean; onRetry: () => void }) {
+  const { t } = useTranslation();
   const [draft, setDraft] = useState<string | null>(null);
   if (draft !== null) {
     const send = () => {
@@ -135,9 +138,9 @@ function UserMessage({ item, at, editable, onRetry }: { item: Extract<Item, { ki
           }
         }} />
         <div className="row end">
-          <span className="small dim grow">The chat goes back to before this message, and the files Scout changed since are put back.</span>
-          <button type="button" className="button ghost" onClick={() => setDraft(null)}>Cancel</button>
-          <button type="button" className="button primary" onClick={send}>Send</button>
+          <span className="small dim grow">{t('Transcript.edit_note')}</span>
+          <button type="button" className="button ghost" onClick={() => setDraft(null)}>{t('Transcript.cancel')}</button>
+          <button type="button" className="button primary" onClick={send}>{t('Transcript.send')}</button>
         </div>
       </div>
     );
@@ -148,8 +151,8 @@ function UserMessage({ item, at, editable, onRetry }: { item: Extract<Item, { ki
         {item.text && <CopyIconButton text={item.text} size={26} />}
         {editable && (
           <>
-            <IconButton icon="refresh" tip="Retry" size={26} onClick={onRetry} />
-            <IconButton icon="pencil" tip="Edit and send again" size={26} onClick={() => setDraft(item.text)} />
+            <IconButton icon="refresh" tip={t('Transcript.retry')} size={26} onClick={onRetry} />
+            <IconButton icon="pencil" tip={t('Transcript.edit_resend')} size={26} onClick={() => setDraft(item.text)} />
           </>
         )}
       </div>
@@ -168,6 +171,7 @@ let reasoningOpen = (() => { try { return localStorage.getItem(REASONING_KEY) ==
 /** What the model thought. While it's still thinking (and hasn't started its answer) the thoughts stream in open, the
  *  newest lines in view; afterwards they fold to a few lines, or stay open if that's how you last left them. */
 function Reasoning({ text, live }: { text: string; live: boolean }) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(reasoningOpen);
   const box = useRef<HTMLDivElement>(null);
   const toggle = () => {
@@ -184,8 +188,8 @@ function Reasoning({ text, live }: { text: string; live: boolean }) {
     <div className={`reasoning-block ${live ? 'live' : ''} ${open ? 'open' : ''}`}>
       <button type="button" className="reasoning-head" onClick={toggle} aria-expanded={open}>
         <Icon name={open ? 'chevronDown' : 'chevronRight'} />
-        <b className={live ? 'shimmer' : ''}>{live ? 'Thinking' : 'Reasoning'}</b>
-        {!open && !live && lines > 3 && <span className="tiny dim">{lines} lines</span>}
+        <b className={live ? 'shimmer' : ''}>{t(live ? 'Transcript.thinking' : 'Transcript.reasoning')}</b>
+        {!open && !live && lines > 3 && <span className="tiny dim">{t('Transcript.lines', { n: lines })}</span>}
       </button>
       <div ref={box} className={`reasoning pre-wrap ${open ? '' : live ? 'peek-live' : 'peek'}`} onClick={!open && !live ? toggle : undefined}>
         {text.trim()}
@@ -195,6 +199,7 @@ function Reasoning({ text, live }: { text: string; live: boolean }) {
 }
 
 function Assistant({ item, at, editable, showModel, onRetry }: { item: Extract<Item, { kind: 'assistant' }>; at: number; editable: boolean; showModel: boolean; onRetry: () => void }) {
+  const { t } = useTranslation();
   const { running } = useView('run');
   const isLast = useCore((s) => s.items[s.items.length - 1]?.id === item.id);
   const thinking = running && isLast && !item.text;
@@ -225,13 +230,13 @@ function Assistant({ item, at, editable, showModel, onRetry }: { item: Extract<I
           {item.text && (
             <div className="assistant-actions">
               {item.tps != null && item.tps > 0 && (
-                <span className="assistant-tps tiny dim" title="Average speed of this reply, from its first word to its last (about 4 characters a token)">
-                  {item.tps >= 100 ? Math.round(item.tps) : item.tps.toFixed(1)} tok/s
+                <span className="assistant-tps tiny dim" title={t('Transcript.speed_tip')}>
+                  {t('Transcript.tok_per_s', { n: item.tps >= 100 ? Math.round(item.tps) : item.tps.toFixed(1) })}
                 </span>
               )}
               <CopyIconButton text={item.text} size={24} />
               {editable && canRetry && (
-                <IconButton icon="refresh" tip="Retry" size={24} onClick={onRetry} />
+                <IconButton icon="refresh" tip={t('Transcript.retry')} size={24} onClick={onRetry} />
               )}
             </div>
           )}
@@ -242,6 +247,7 @@ function Assistant({ item, at, editable, showModel, onRetry }: { item: Extract<I
 }
 
 function ToolRow({ item }: { item: ToolItem }) {
+  const { t } = useTranslation();
   const [opened, setOpened] = useState<boolean | null>(null);
   const r = item.result;
   const steps = item.steps ?? [];
@@ -249,7 +255,7 @@ function ToolRow({ item }: { item: ToolItem }) {
   const live = !r && item.name === 'task' && steps.length > 0;
   const canOpen = !!r || live;
   const open = canOpen ? opened ?? (r ? OPEN_BY_DEFAULT.has(item.name) : false) : false;
-  const label = item.label || (item.name === 'bash' ? (r ? 'Command' : 'Terminal…') : '');
+  const label = item.label || (item.name === 'bash' ? (r ? t('Transcript.command') : t('Transcript.terminal')) : '');
   const latest = [...steps].reverse().find((s) => s.tool);
   const progress = live ? (latest ? `${toolTitle(latest.tool)} ${latest.label}`.trim() : '') : item.progress;
   return (
@@ -259,7 +265,7 @@ function ToolRow({ item }: { item: ToolItem }) {
         <b>{toolTitle(item.name)}</b>
         {label && <span className="mono muted ellipsis tool-label">{label.split('\n')[0].slice(0, 160)}</span>}
         {r?.summary && <span className={`tool-summary ellipsis ${r.isError ? 'red' : 'dim'}`}>· {r.summary}</span>}
-        {live && <span className="tool-summary ellipsis dim">· {steps.filter((s) => s.tool).length} steps</span>}
+        {live && <span className="tool-summary ellipsis dim">· {t('Transcript.n_steps', { n: steps.filter((s) => s.tool).length })}</span>}
         <span className="grow" />
         {canOpen && <span className="tool-chevron"><Icon name={open ? 'chevronDown' : 'chevronRight'} /></span>}
       </button>
@@ -277,6 +283,7 @@ function ToolRow({ item }: { item: ToolItem }) {
 
 /** What a sub-agent did: each tool call and note in order, then its answer. */
 function AgentView({ steps, answer }: { steps: AgentStep[]; answer: string }) {
+  const { t } = useTranslation();
   const [showAnswer, setShowAnswer] = useState(true);
   return (
     <div className="agent-view">
@@ -294,12 +301,12 @@ function AgentView({ steps, answer }: { steps: AgentStep[]; answer: string }) {
           ))}
         </ol>
       )}
-      {steps.length === 0 && !answer && <span className="small dim">No steps yet.</span>}
+      {steps.length === 0 && !answer && <span className="small dim">{t('Transcript.no_steps')}</span>}
       {answer && (
         <div className="agent-answer">
           <button type="button" className="reasoning-head" onClick={() => setShowAnswer(!showAnswer)}>
             <Icon name={showAnswer ? 'chevronDown' : 'chevronRight'} />
-            <b>Answer</b>
+            <b>{t('Transcript.answer')}</b>
           </button>
           {showAnswer && <div className="agent-answer-body"><Markdown text={answer} /></div>}
         </div>
@@ -310,12 +317,13 @@ function AgentView({ steps, answer }: { steps: AgentStep[]; answer: string }) {
 
 /** A memory Scout saved: one quiet line with what it now knows, rather than a file change. */
 function MemoryNote({ item }: { item: ToolItem }) {
+  const { t } = useTranslation();
   const r = item.result!;
   const full = r.display?.type === 'text' ? r.display.text : '';
   return (
     <div className="memory-note" title={full || undefined}>
       <Icon name="memory" size={13} />
-      <span className="memory-verb">{r.summary ?? 'Remembered'}</span>
+      <span className="memory-verb">{r.summary ?? t('Transcript.remembered')}</span>
       {full && <span className="ellipsis">{full.split('\n')[0]}</span>}
     </div>
   );
@@ -323,6 +331,7 @@ function MemoryNote({ item }: { item: ToolItem }) {
 
 /** The turn stopped because the account can't pay for its model. The choices last until something comes after it. */
 function OutOfCredit({ item }: { item: { id: number; text: string } }) {
+  const { t } = useTranslation();
   const { running } = useView('run');
   const last = useCore((s) => s.items[s.items.length - 1]?.id === item.id);
   const models = useCore((s) => s.models);
@@ -336,13 +345,13 @@ function OutOfCredit({ item }: { item: { id: number; text: string } }) {
         {last && !running && (
           <>
             <div className="credit-actions">
-              <button type="button" className="button primary" onClick={() => retry()}>Try again</button>
-              <ModelPicker label="Choose another model" onPick={retry} />
-              <button type="button" className="button" onClick={() => ui.set({ usageOpen: true })}>See usage</button>
+              <button type="button" className="button primary" onClick={() => retry()}>{t('Transcript.try_again')}</button>
+              <ModelPicker label={t('Transcript.choose_model')} onPick={retry} />
+              <button type="button" className="button" onClick={() => ui.set({ usageOpen: true })}>{t('Transcript.see_usage')}</button>
             </div>
             {free.length > 0 && (
               <div className="credit-actions">
-                <span className="small">Continue on a free model:</span>
+                <span className="small">{t('Transcript.continue_free')}</span>
                 {free.map((m) => <button key={m.id} type="button" className="button" onClick={() => retry(m.id, 'scoutcode')}>{m.label}</button>)}
               </div>
             )}
@@ -356,6 +365,7 @@ function OutOfCredit({ item }: { item: { id: number; text: string } }) {
 /** A model failed and there are no custom agents yet: the error, with an offer to make one that carries a turn on to
  *  the next model when one fails, or to try again on another model now. */
 function AgentSuggest({ item }: { item: Extract<Item, { kind: 'agentSuggest' }> }) {
+  const { t } = useTranslation();
   const { running } = useView('run');
   const routers = useView('cfg').agentRouters;
   const last = useCore((s) => s.items[s.items.length - 1]?.id === item.id);
@@ -370,13 +380,13 @@ function AgentSuggest({ item }: { item: Extract<Item, { kind: 'agentSuggest' }> 
           <>
             {!routers?.length && (
               <span className="small dim">
-                Make a custom agent: a route of models, starting with {name}, where the next one carries the turn on whenever one fails or hits a limit.
+                {t('Transcript.make_agent_hint', { name })}
               </span>
             )}
             <div className="credit-actions">
-              {!routers?.length && <button type="button" className="button primary" onClick={() => ui.set({ settings: 'router' })}>Make a custom agent</button>}
-              <button type="button" className={`button ${routers?.length ? 'primary' : ''}`} onClick={() => retry()}>Try again</button>
-              <ModelPicker label="Choose another model" onPick={retry} />
+              {!routers?.length && <button type="button" className="button primary" onClick={() => ui.set({ settings: 'router' })}>{t('Transcript.make_agent')}</button>}
+              <button type="button" className={`button ${routers?.length ? 'primary' : ''}`} onClick={() => retry()}>{t('Transcript.try_again')}</button>
+              <ModelPicker label={t('Transcript.choose_model')} onPick={retry} />
             </div>
           </>
         )}
@@ -415,10 +425,11 @@ const Row = memo(function Row({ item, at, editable, hit, showModel = false, onRe
 
 /** A run of two or more tool calls the model has moved on from, under one header. */
 function ToolGroup({ items, first, hit, onRetry }: { items: ToolItem[]; first: number; hit: number | null; onRetry: (at: number) => void }) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const counts = new Map<string, number>();
   for (const i of items) counts.set(toolTitle(i.name), (counts.get(toolTitle(i.name)) ?? 0) + 1);
-  const summary = [...counts].map(([t, n]) => `${t} ${n}`).join(', ');
+  const summary = [...counts].map(([name, n]) => `${name} ${n}`).join(', ');
   const failed = items.filter((i) => i.result?.isError).length;
   const inside = hit !== null && hit >= first && hit < first + items.length;
   const shown = open || inside;
@@ -427,10 +438,10 @@ function ToolGroup({ items, first, hit, onRetry }: { items: ToolItem[]; first: n
       <div className="item" data-at={shown ? undefined : first}>
         <button type="button" className="tool-row can-open" onClick={() => setOpen(!open)}>
           <span className="tool-status good"><Icon name="check" size={12} /></span>
-          <b>{items.length} tool calls</b>
+          <b>{t('Transcript.tool_calls', { n: items.length })}</b>
           <span className="tool-summary dim ellipsis">· {summary}</span>
           <span className="grow" />
-          {failed > 0 && <span className="tool-summary red">· {failed} failed</span>}
+          {failed > 0 && <span className="tool-summary red">· {t('Transcript.failed', { n: failed })}</span>}
           <span className="tool-chevron"><Icon name={shown ? 'chevronDown' : 'chevronRight'} /></span>
         </button>
       </div>
@@ -450,6 +461,7 @@ function itemText(i: Item): string {
 
 /** Ctrl+F: a search box over the conversation that steps through the messages containing the text. */
 function FindBar({ items, onHit }: { items: Item[]; onHit: (at: number | null) => void }) {
+  const { t } = useTranslation();
   const epoch = useUi((u) => u.findEpoch);
   const [query, setQuery] = useState('');
   const [pos, setPos] = useState(0);
@@ -474,28 +486,29 @@ function FindBar({ items, onHit }: { items: Item[]; onHit: (at: number | null) =
   return (
     <div className="find-bar">
       <Icon name="search" />
-      <input ref={input} placeholder="Find in chat" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => {
+      <input ref={input} placeholder={t('Transcript.find_placeholder')} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => {
         if (e.key === 'Enter') { e.preventDefault(); step(e.shiftKey ? -1 : 1); }
         if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
       }} />
-      <span className="small dim find-count">{!q ? '' : hits.length ? `${pos + 1} of ${hits.length}` : 'No matches'}</span>
-      <IconButton icon="chevronUp" tip="Previous (Shift+Enter)" size={24} onClick={() => step(-1)} />
-      <IconButton icon="chevronDown" tip="Next (Enter)" size={24} onClick={() => step(1)} />
-      <IconButton icon="close" tip="Close (Esc)" size={24} onClick={close} />
+      <span className="small dim find-count">{!q ? '' : hits.length ? t('Transcript.find_count', { pos: pos + 1, total: hits.length }) : t('Transcript.no_matches')}</span>
+      <IconButton icon="chevronUp" tip={t('Transcript.previous_tip')} size={24} onClick={() => step(-1)} />
+      <IconButton icon="chevronDown" tip={t('Transcript.next_tip')} size={24} onClick={() => step(1)} />
+      <IconButton icon="close" tip={t('Transcript.close_tip')} size={24} onClick={close} />
     </div>
   );
 }
 
-const SPLASH = ['Building in', 'Shipping from', 'Cooking in', 'Hacking on', 'Debugging', 'Vibing in', "What's next in", 'Tinkering with', 'Refactoring', 'Fixing bugs in', 'Polishing', 'Dreaming up features for'];
+const SPLASH: TranslationKey[] = ['Transcript.splash_building_in', 'Transcript.splash_shipping_from', 'Transcript.splash_cooking_in', 'Transcript.splash_hacking_on', 'Transcript.splash_debugging', 'Transcript.splash_vibing_in', 'Transcript.splash_whats_next_in', 'Transcript.splash_tinkering_with', 'Transcript.splash_refactoring', 'Transcript.splash_fixing_bugs_in', 'Transcript.splash_polishing', 'Transcript.splash_dreaming_up'];
 
 /** "< Building in project? >" types itself out; clicking the project's name switches project. */
 function EmptyState() {
+  const { t } = useTranslation();
   const chat = useView('chat');
   const projects = useView('projects');
   const { running } = useView('run');
   const phrase = useMemo(() => SPLASH[Math.floor(Math.random() * SPLASH.length)], [chat.epoch]); // eslint-disable-line
-  const parts: [string, string][] = [['<', 'accent'], [` ${phrase} `, 'strong'], [chat.project, 'name'], ['?', 'strong'], ['>', 'accent']];
-  const total = parts.reduce((n, [t]) => n + t.length, 0);
+  const parts: [string, string][] = [['<', 'accent'], [` ${t(phrase)} `, 'strong'], [chat.project, 'name'], ['?', 'strong'], ['>', 'accent']];
+  const total = parts.reduce((n, [s]) => n + s.length, 0);
   const [shown, setShown] = useState(0);
   useEffect(() => {
     setShown(0);
@@ -516,21 +529,21 @@ function EmptyState() {
       <ScoutLogo size={48} />
       <div className={`splash ${shown >= total ? 'typed' : ''}`}>
         {/* The full line holds the space, so that nothing moves while it types. */}
-        <span className="splash-size" aria-hidden>{parts.map(([t]) => t).join('')}</span>
+        <span className="splash-size" aria-hidden>{parts.map(([s]) => s).join('')}</span>
         <span className="splash-text">
-          {parts.map(([t, kind], i) => {
-            const part = t.slice(0, Math.max(0, left));
-            left -= t.length;
+          {parts.map(([s, kind], i) => {
+            const part = s.slice(0, Math.max(0, left));
+            left -= s.length;
             if (kind !== 'name') return <span key={i} className={kind}>{part}</span>;
             return (
-              <Popover key={i} width={240} trigger={(_, toggle) => <button type="button" className="splash-name" disabled={running} title="Switch project" onClick={toggle}>{part}</button>}>
+              <Popover key={i} width={240} trigger={(_, toggle) => <button type="button" className="splash-name" disabled={running} title={t('Transcript.switch_project')} onClick={toggle}>{part}</button>}>
                 {(close) => (
                   <>
                     {projects.map((p) => (
                       <MenuItem key={p.path} selected={p.path === chat.cwd} onClick={() => { close(); if (p.path !== chat.cwd) act('changeProject', { dir: p.path }); }}>{p.name}</MenuItem>
                     ))}
                     {projects.length > 0 && <hr />}
-                    <MenuItem icon="plus" onClick={() => { close(); addProject(); }}>New project</MenuItem>
+                    <MenuItem icon="plus" onClick={() => { close(); addProject(); }}>{t('Transcript.new_project')}</MenuItem>
                   </>
                 )}
               </Popover>
@@ -550,6 +563,7 @@ const markText = (it: Item | undefined) => (it?.kind === 'user' ? it.text || it.
 /** Stands in for the scrollbar: a tick for each message down the right edge, the one being read lit. Pointing at a tick
  *  shows the start of its message, and clicking goes to it. */
 const MessageRail = memo(function MessageRail({ items, scroller, reveal }: { items: Item[]; scroller: RefObject<HTMLDivElement | null>; reveal: (at: number, block: ScrollLogicalPosition) => void }) {
+  const { t } = useTranslation();
   const all: Mark[] = [];
   items.forEach((it, at) => {
     if (it.kind === 'user' || (it.kind === 'assistant' && it.text.trim())) all.push({ at, id: it.id, user: it.kind === 'user' });
@@ -602,7 +616,7 @@ const MessageRail = memo(function MessageRail({ items, scroller, reveal }: { ite
           key={m.id}
           type="button"
           className={`msg-tick ${m.user ? 'user' : ''} ${n === current ? 'on' : ''}`}
-          aria-label={`Go to ${m.user ? 'your message' : "Scout's reply"}: ${markText(items[m.at]).slice(0, 80)}`}
+          aria-label={t(m.user ? 'Transcript.go_to_your_message' : 'Transcript.go_to_reply', { text: markText(items[m.at]).slice(0, 80) })}
           onMouseEnter={(e) => setPeek({ mark: m, top: e.currentTarget.offsetTop + e.currentTarget.offsetHeight / 2 })}
           onFocus={(e) => setPeek({ mark: m, top: e.currentTarget.offsetTop + e.currentTarget.offsetHeight / 2 })}
           onBlur={() => setPeek(null)}
@@ -611,7 +625,7 @@ const MessageRail = memo(function MessageRail({ items, scroller, reveal }: { ite
       ))}
       {peek && (
         <div className="msg-peek" style={{ top: Math.max(0, Math.min(peek.top, (rail.current?.clientHeight ?? 0))) }}>
-          <div className="msg-peek-who small"><b className="strong">{peek.mark.user ? 'You' : 'Scout'}</b></div>
+          <div className="msg-peek-who small"><b className="strong">{peek.mark.user ? t('Transcript.you') : 'Scout'}</b></div>
           <div className="msg-peek-text">{markText(items[peek.mark.at]).trim().slice(0, 400)}</div>
         </div>
       )}
@@ -650,6 +664,7 @@ function modelMarks(items: Item[], running: boolean) {
 
 /** A line across the chat where a reply came from a different model than the one before it. */
 function ModelSwitch({ to }: { to: ModelRef }) {
+  const { t } = useTranslation();
   const name = useModelName(to);
   const provLogo = to.provider ? logo(to.provider) : '';
   return (
@@ -657,17 +672,17 @@ function ModelSwitch({ to }: { to: ModelRef }) {
       <span className="model-switch-line" />
       <span className="model-switch-label">
         {provLogo && <img className="logo" src={provLogo} width={12} height={12} alt="" />}
-        Switched to {name}
+        {t('Transcript.switched_to', { name })}
       </span>
       <span className="model-switch-line" />
     </div>
   );
 }
 
-const WORKING_VERBS = [
-  'Analyzing', 'Reasoning', 'Evaluating', 'Synthesizing', 'Processing', 'Inspecting', 'Computing', 'Resolving',
-  'Assessing', 'Correlating', 'Deliberating', 'Formulating', 'Interpreting', 'Mapping', 'Parsing', 'Structuring',
-  'Validating', 'Calibrating', 'Compiling', 'Indexing', 'Examining', 'Deducing', 'Tracing', 'Weighing',
+const WORKING_VERBS: TranslationKey[] = [
+  'Transcript.verb_analyzing', 'Transcript.verb_reasoning', 'Transcript.verb_evaluating', 'Transcript.verb_synthesizing', 'Transcript.verb_processing', 'Transcript.verb_inspecting', 'Transcript.verb_computing', 'Transcript.verb_resolving',
+  'Transcript.verb_assessing', 'Transcript.verb_correlating', 'Transcript.verb_deliberating', 'Transcript.verb_formulating', 'Transcript.verb_interpreting', 'Transcript.verb_mapping', 'Transcript.verb_parsing', 'Transcript.verb_structuring',
+  'Transcript.verb_validating', 'Transcript.verb_calibrating', 'Transcript.verb_compiling', 'Transcript.verb_indexing', 'Transcript.verb_examining', 'Transcript.verb_deducing', 'Transcript.verb_tracing', 'Transcript.verb_weighing',
 ];
 const VERB_MS = 3200;
 /** How many items a chat draws when opened, and how many more each time the reader scrolls near the top. */
@@ -688,6 +703,7 @@ function elapsed(ms: number) {
  *  in the tools' icon slot), so it sits in the same place whether or not any tool has run yet: a word that fades into
  *  the next, how long the turn has run, and the model it runs on. */
 function WorkingIndicator() {
+  const { t } = useTranslation();
   const { status } = useView('run');
   const permission = useView('permission');
   const plan = useView('plan');
@@ -703,7 +719,7 @@ function WorkingIndicator() {
     const words = window.setInterval(() => setVerb((v) => (v + 1 + Math.floor(Math.random() * (WORKING_VERBS.length - 1))) % WORKING_VERBS.length), VERB_MS);
     return () => { clearInterval(clock); clearInterval(words); };
   }, []);
-  const word = waiting ? 'Awaiting input' : WORKING_VERBS[verb];
+  const word = waiting ? t('Transcript.awaiting_input') : t(WORKING_VERBS[verb]);
   return (
     <div className="working-indicator" aria-live="polite">
       <SoftWord text={word} />
@@ -717,6 +733,7 @@ function WorkingIndicator() {
 }
 
 export function Transcript() {
+  const { t, lang } = useTranslation();
   const items = useCore((s) => s.items);
   const { running } = useView('run');
   const findOpen = useUi((u) => u.findOpen);
@@ -813,7 +830,7 @@ export function Transcript() {
   const { modelAt, switchAt } = useMemo(() => modelMarks(items, running), [items, running]);
   const rows = useMemo(() => {
     const out: ReactNode[] = [];
-    if (shownFrom > 0) out.push(<button key="older" type="button" className="button ghost small transcript-older" onClick={loadOlder}>Show earlier ({shownFrom} more)</button>);
+    if (shownFrom > 0) out.push(<button key="older" type="button" className="button ghost small transcript-older" onClick={loadOlder}>{t('Transcript.show_earlier', { n: shownFrom })}</button>);
     for (let i = shownFrom; i < items.length; ) {
       if (items[i].kind !== 'tool') {
         const sw = switchAt.get(i);
@@ -830,7 +847,7 @@ export function Transcript() {
       else out.push(<ToolGroup key={run[0].id} items={run} first={start} hit={hit} onRetry={handleRetry} />);
     }
     return out;
-  }, [items, running, hit, handleRetry, modelAt, switchAt, shownFrom]); // eslint-disable-line
+  }, [items, running, hit, handleRetry, modelAt, switchAt, shownFrom, lang]); // eslint-disable-line
 
   if (items.length === 0) return <div className="transcript"><EmptyState /></div>;
   return (
@@ -846,19 +863,19 @@ export function Transcript() {
       <MessageRail items={items} scroller={scroller} reveal={reveal} />
       {retryTarget && (
         <Modal onClose={() => setRetryTarget(null)}>
-          <b className="strong big">Retry from this message?</b>
+          <b className="strong big">{t('Transcript.retry_title')}</b>
           {retryTarget.text && (
             <div className="ellipsis muted small" style={{ maxWidth: '100%' }}>
               {retryTarget.text.split('\n')[0]}
             </div>
           )}
-          <p className="small dim">This will reset files back to where it was before this message and run it again.</p>
+          <p className="small dim">{t('Transcript.retry_body')}</p>
           <div className="row end">
-            <button type="button" className="button ghost" onClick={() => setRetryTarget(null)}>Cancel</button>
+            <button type="button" className="button ghost" onClick={() => setRetryTarget(null)}>{t('Transcript.cancel')}</button>
             <button type="button" className="button primary" onClick={() => {
               act('resend', { at: retryTarget.at, text: retryTarget.text });
               setRetryTarget(null);
-            }}>Retry</button>
+            }}>{t('Transcript.retry')}</button>
           </div>
         </Modal>
       )}

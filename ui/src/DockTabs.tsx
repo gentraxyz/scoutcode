@@ -5,17 +5,18 @@ import { invoke, type AgentStep, type Item } from './api';
 import { Markdown } from './Transcript';
 import { core, ui, useCore, useUi, useView, type DockTab } from './store';
 import { Icon, IconButton, Spinner } from './widgets';
+import { useTranslation, type TranslationKey } from './i18n';
 
 type ToolItem = Extract<Item, { kind: 'tool' }>;
 export type Shell = { id: string; command: string; running: boolean; exit: number | null; output: string };
 
 /** What a fixed tab shows: its icon, name and a line for the New Tab page. */
-const KINDS: { id: DockTab; icon: string; name: string; about: string; shortcut?: string }[] = [
-  { id: 'terminal', icon: 'terminal', name: 'Terminal', about: 'A new shell in the project folder', shortcut: 'Ctrl+`' },
-  { id: 'files', icon: 'files', name: 'Files', about: "The project's files, with an editor" },
-  { id: 'changes', icon: 'changes', name: 'Changes', about: 'What changed since the last commit' },
-  { id: 'review', icon: 'shield', name: 'Code Review', about: 'A second opinion from another model' },
-  { id: 'games', icon: 'game', name: 'Games', about: 'Something to play while Scout works' },
+const KINDS: { id: DockTab; icon: string; name: TranslationKey; about: TranslationKey; shortcut?: string }[] = [
+  { id: 'terminal', icon: 'terminal', name: 'DockTabs.terminal' as TranslationKey, about: 'DockTabs.terminal_about' as TranslationKey, shortcut: 'Ctrl+`' },
+  { id: 'files', icon: 'files', name: 'DockTabs.files' as TranslationKey, about: 'DockTabs.files_about' as TranslationKey },
+  { id: 'changes', icon: 'changes', name: 'DockTabs.changes' as TranslationKey, about: 'DockTabs.changes_about' as TranslationKey },
+  { id: 'review', icon: 'shield', name: 'DockTabs.code_review' as TranslationKey, about: 'DockTabs.code_review_about' as TranslationKey },
+  { id: 'games', icon: 'game', name: 'DockTabs.games' as TranslationKey, about: 'DockTabs.games_about' as TranslationKey },
 ];
 
 export const isTermTab = (t: string): t is 'terminal' | `terminal:${number}` => t === 'terminal' || t.startsWith('terminal:');
@@ -156,22 +157,27 @@ function navigate(from: DockTab, to: DockTab) {
 }
 
 function TabTitle({ tab }: { tab: DockTab }) {
+  const { t } = useTranslation();
   const tasks = useTasks();
   const folder = useUi((u) => u.termFolders[tab]);
   const cwd = useView('chat').cwd;
   if (isTermTab(tab)) return <><Icon name="terminal" size={13} /><span className="ellipsis">{folderName(folder || cwd)}</span></>;
-  if (isNewTab(tab)) return <><Icon name="plus" size={13} /><span className="ellipsis">New tab</span></>;
+  if (isNewTab(tab)) return <><Icon name="plus" size={13} /><span className="ellipsis">{t('DockTabs.new_tab')}</span></>;
   if (isTaskTab(tab)) {
-    const t = tasks.find((x) => x.id === Number(tab.slice(5)));
-    return <>{t && !t.result ? <Spinner size={11} /> : <Icon name="sparkle" size={13} />}<span className="ellipsis">{t?.label || 'Task'}</span></>;
+    const task = tasks.find((x) => x.id === Number(tab.slice(5)));
+    return <>{task && !task.result ? <Spinner size={11} /> : <Icon name="sparkle" size={13} />}<span className="ellipsis">{task?.label || t('DockTabs.task')}</span></>;
   }
   if (isShellTab(tab)) return <><Icon name="terminal" size={13} /><span className="ellipsis">{tab.slice(6)}</span></>;
   const k = KINDS.find((x) => x.id === tab);
-  return <><Icon name={k?.icon ?? 'panel'} size={13} /><span className="ellipsis">{k?.name ?? tab}</span></>;
+  return <><Icon name={k?.icon ?? 'panel'} size={13} /><span className="ellipsis">{k ? t(k.name) : tab}</span></>;
 }
 
 /** The strip across the top of the panel. Middle-click closes a tab, and dragging one moves it. */
 export function DockTabStrip() {
+  const { t } = useTranslation();
+  // Read here, not inside the map below, whose tab parameter is also called t.
+  const newTip = t('DockTabs.new_tab');
+  const closeTip = t('DockTabs.close_tab');
   const tabs = useUi((u) => u.dockTabs);
   const active = useUi((u) => u.dockTab);
   const drag = useRef<DockTab | null>(null);
@@ -197,13 +203,13 @@ export function DockTabStrip() {
           onDragEnd={() => { drag.current = null; }}
           onMouseDown={(e) => { if (e.button === 0) ui.set({ dockTab: t }); }}
           onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); closeDockTab(t); } }}
-          title={isNewTab(t) ? 'New tab' : undefined}
+          title={isNewTab(t) ? newTip : undefined}
         >
           <TabTitle tab={t} />
-          <button type="button" className="dtab-close" aria-label="Close tab" onMouseDown={(e) => e.stopPropagation()} onClick={() => closeDockTab(t)}><Icon name="close" size={10} /></button>
+          <button type="button" className="dtab-close" aria-label={closeTip} onMouseDown={(e) => e.stopPropagation()} onClick={() => closeDockTab(t)}><Icon name="close" size={10} /></button>
         </div>
       ))}
-      <IconButton icon="plus" tip="New tab" size={26} className="dtab-new" onClick={newDockTab} />
+      <IconButton icon="plus" tip={newTip} size={26} className="dtab-new" onClick={newDockTab} />
     </div>
   );
 }
@@ -229,6 +235,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 /** What a new tab shows: everything the panel can open, then the agent's background work. */
 export function NewTabPage({ tab }: { tab: DockTab }) {
+  const { t } = useTranslation();
   const { games, music } = useView('cfg');
   // ↑ and ↓ move between the choices; Enter opens one.
   const arrows = (e: React.KeyboardEvent) => {
@@ -246,44 +253,44 @@ export function NewTabPage({ tab }: { tab: DockTab }) {
   // Games lives in the Entertainment submenu, so it's left out of the grid.
   const kinds = KINDS.filter((k) => k.id !== 'games');
   const entertainment: { icon: string; name: string; about: string; run: () => void }[] = [
-    ...(games.on ? [{ icon: 'game', name: 'Games', about: 'Something to play while Scout works', run: () => (games.place === 'panel' ? navigate(tab, 'games') : void import('./Games').then((m) => m.openGame(games, true))) }] : []),
-    ...(music.on ? [{ icon: 'music', name: 'Music', about: 'The music player', run: () => void import('./Music').then((m) => m.openMusic()) }] : []),
-    { icon: 'social', name: 'Social', about: 'Posts from Bluesky, Dev.to and Mastodon', run: () => { const { page, socialFrom } = ui.get(); ui.set({ page: 'social', socialFrom: page === 'social' ? socialFrom : page }); } },
+    ...(games.on ? [{ icon: 'game', name: t('DockTabs.games'), about: t('DockTabs.games_about'), run: () => (games.place === 'panel' ? navigate(tab, 'games') : void import('./Games').then((m) => m.openGame(games, true))) }] : []),
+    ...(music.on ? [{ icon: 'music', name: t('DockTabs.music'), about: t('DockTabs.music_about'), run: () => void import('./Music').then((m) => m.openMusic()) }] : []),
+    { icon: 'social', name: t('DockTabs.social'), about: t('DockTabs.social_about'), run: () => { const { page, socialFrom } = ui.get(); ui.set({ page: 'social', socialFrom: page === 'social' ? socialFrom : page }); } },
   ];
   return (
     <div className="dock-page newtab" onKeyDown={arrows}>
       <div className="newtab-inner">
-        <b className="strong big newtab-head">What do you want to open?</b>
+        <b className="strong big newtab-head">{t('DockTabs.what_to_open')}</b>
         <div className="newtab-grid">
-          {kinds.map((k) => <Tile key={k.id} icon={k.icon} name={k.name} about={k.about} hint={k.shortcut} onClick={() => navigate(tab, k.id)} />)}
+          {kinds.map((k) => <Tile key={k.id} icon={k.icon} name={t(k.name)} about={t(k.about)} hint={k.shortcut} onClick={() => navigate(tab, k.id)} />)}
           {entertainment.length > 0 && (
             <button type="button" className="newtab-tile newtab-ent" aria-expanded={entOpen} aria-controls="newtab-ent-sub"
-              title="Games and music" onClick={() => setEntOpen(!entOpen)}>
+              title={t('DockTabs.games_and_music')} onClick={() => setEntOpen(!entOpen)}>
               <span className="newtab-icon"><Icon name="entertainment" size={17} /></span>
-              <b className="strong small ellipsis grow">Entertainment</b>
+              <b className="strong small ellipsis grow">{t('DockTabs.entertainment')}</b>
               <span className="newtab-ent-chev"><Icon name="chevronRight" size={13} /></span>
             </button>
           )}
         </div>
         {entOpen && entertainment.length > 0 && (
-          <div id="newtab-ent-sub" className="newtab-sub" role="group" aria-label="Entertainment">
+          <div id="newtab-ent-sub" className="newtab-sub" role="group" aria-label={t('DockTabs.entertainment')}>
             {entertainment.map((it) => <Tile key={it.name} icon={it.icon} name={it.name} about={it.about} onClick={it.run} />)}
           </div>
         )}
-        {(running.length > 0 || runningShells.length > 0) && <Section title="Background tasks">
+        {(running.length > 0 || runningShells.length > 0) && <Section title={t('DockTabs.background_tasks')}>
           <div className="newtab-list">
-            {[...running].reverse().map((t) => (
-              <button key={t.id} type="button" className="newtab-row" onClick={() => navigate(tab, `task:${t.id}`)}>
-                {!t.result ? <Spinner size={12} /> : <Icon name={t.result.isError ? 'close' : 'check'} size={13} />}
-                <span className="small strong ellipsis grow">{t.label || 'Task'}</span>
-                <span className="tiny dim nowrap">Sub-agent · {(t.steps ?? []).filter((s) => s.tool).length} steps</span>
+            {[...running].reverse().map((task) => (
+              <button key={task.id} type="button" className="newtab-row" onClick={() => navigate(tab, `task:${task.id}`)}>
+                {!task.result ? <Spinner size={12} /> : <Icon name={task.result.isError ? 'close' : 'check'} size={13} />}
+                <span className="small strong ellipsis grow">{task.label || t('DockTabs.task')}</span>
+                <span className="tiny dim nowrap">{t('DockTabs.sub_agent_steps', { n: (task.steps ?? []).filter((s) => s.tool).length })}</span>
               </button>
             ))}
             {[...runningShells].reverse().map((s) => (
               <button key={s.id} type="button" className="newtab-row" onClick={() => navigate(tab, `shell:${s.id}`)}>
                 {s.running ? <Spinner size={12} /> : <Icon name={s.exit === 0 ? 'check' : 'close'} size={13} />}
                 <code className="small ellipsis grow">{s.command}</code>
-                <span className="tiny dim nowrap">{s.running ? 'Running' : `Exited ${s.exit ?? ''}`}</span>
+                <span className="tiny dim nowrap">{s.running ? t('DockTabs.running') : t('DockTabs.exited', { code: s.exit ?? '' })}</span>
               </button>
             ))}
           </div>
@@ -306,23 +313,24 @@ function StepRow({ s }: { s: AgentStep }) {
 
 /** A sub-agent's work as it happens, and its report once it's done. */
 export function TaskTab({ id }: { id: number }) {
+  const { t } = useTranslation();
   const task = useTasks().find((t) => t.id === id);
   const end = useRef<HTMLDivElement>(null);
   const steps = task?.steps ?? (task?.result?.display.type === 'agent' ? task.result.display.steps : []);
   useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [steps.length]);
-  if (!task) return <div className="dock-page newtab-gone small dim">This task belongs to another chat, or the chat was cleared.</div>;
+  if (!task) return <div className="dock-page newtab-gone small dim">{t('DockTabs.task_other_chat')}</div>;
   const answer = task.result?.display.type === 'agent' ? task.result.display.answer : '';
   return (
     <div className="dock-page task-tab">
       <div className="dock-actions">
         {!task.result ? <Spinner size={11} /> : <Icon name={task.result.isError ? 'close' : 'check'} size={12} />}
-        <b className="ellipsis grow">{task.label || 'Task'}</b>
-        <span className="tiny dim nowrap">{!task.result ? 'Working…' : task.result.isError ? 'Failed' : 'Done'}</span>
+        <b className="ellipsis grow">{task.label || t('DockTabs.task')}</b>
+        <span className="tiny dim nowrap">{!task.result ? t('DockTabs.working') : task.result.isError ? t('DockTabs.failed') : t('DockTabs.done')}</span>
       </div>
       <div className="dock-scroll task-body">
         {steps.map((s, i) => <StepRow key={i} s={s} />)}
         {!task.result && task.progress && <div className="tiny dim task-progress">{task.progress}</div>}
-        {answer && <div className="task-answer"><div className="section-label">Report</div><Markdown text={answer} /></div>}
+        {answer && <div className="task-answer"><div className="section-label">{t('DockTabs.report')}</div><Markdown text={answer} /></div>}
         <div ref={end} />
       </div>
     </div>
@@ -331,21 +339,22 @@ export function TaskTab({ id }: { id: number }) {
 
 /** A background shell's output, live, with a Stop button while it runs. */
 export function ShellTab({ id }: { id: string }) {
+  const { t } = useTranslation();
   const shell = useShells(400, 1000).find((s) => s.id === id);
   const box = useRef<HTMLPreElement>(null);
   const stick = useRef(true);
   useEffect(() => { const el = box.current; if (el && stick.current) el.scrollTop = el.scrollHeight; }, [shell?.output]);
-  if (!shell) return <div className="dock-page newtab-gone small dim">Loading…</div>;
+  if (!shell) return <div className="dock-page newtab-gone small dim">{t('DockTabs.loading')}</div>;
   return (
     <div className="dock-page shell-tab">
       <div className="dock-actions">
         {shell.running ? <Spinner size={11} /> : <Icon name={shell.exit === 0 ? 'check' : 'close'} size={12} />}
         <code className="ellipsis grow small">{shell.command}</code>
         {shell.running
-          ? <button type="button" className="button ghost compact" onClick={() => invoke('stop_background_shell', { id })}>Stop</button>
-          : <span className="tiny dim nowrap">Exited {shell.exit ?? ''}</span>}
+          ? <button type="button" className="button ghost compact" onClick={() => invoke('stop_background_shell', { id })}>{t('DockTabs.stop')}</button>
+          : <span className="tiny dim nowrap">{t('DockTabs.exited', { code: shell.exit ?? '' })}</span>}
       </div>
-      <pre ref={box} className="shell-out" onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>{shell.output || 'No output yet.'}</pre>
+      <pre ref={box} className="shell-out" onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>{shell.output || t('DockTabs.no_output')}</pre>
     </div>
   );
 }

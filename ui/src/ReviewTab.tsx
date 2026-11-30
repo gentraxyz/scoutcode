@@ -5,6 +5,7 @@ import { ModelPicker, useModelName } from './ModelMenu';
 import { useCore, useView } from './store';
 import { fileTarget, openFileAt } from './Transcript';
 import { Icon, IconButton, SectionLabel, Select, Spinner, Toggle } from './widgets';
+import { t, useTranslation, type TranslationKey } from './i18n';
 
 type Scope = 'uncommitted' | 'branch' | 'lastCommit' | 'paths';
 type Strictness = 'serious' | 'balanced' | 'thorough';
@@ -28,18 +29,27 @@ const FOCUS: [FocusId, string, string][] = [
   ['readability', 'Readability', 'naming, dead code, duplication, simpler ways to write it'],
 ];
 
-const SCOPES: [Scope, string][] = [
-  ['uncommitted', 'Uncommitted changes'],
-  ['branch', 'Branch vs base'],
-  ['lastCommit', 'Last commit'],
-  ['paths', 'Some files'],
+const SCOPES: [Scope, TranslationKey][] = [
+  ['uncommitted', 'ReviewTab.scope_uncommitted'],
+  ['branch', 'ReviewTab.scope_branch'],
+  ['lastCommit', 'ReviewTab.scope_last_commit'],
+  ['paths', 'ReviewTab.scope_paths'],
 ];
 
-const STRICTNESS: [Strictness, string, string][] = [
-  ['serious', 'Serious only', 'Only problems it’s confident will cause real failures.'],
-  ['balanced', 'Balanced', 'Real problems plus clear improvements worth making.'],
-  ['thorough', 'Thorough', 'Everything it notices, small and uncertain points included.'],
+const STRICTNESS: [Strictness, TranslationKey, TranslationKey][] = [
+  ['serious', 'ReviewTab.strict_serious', 'ReviewTab.strict_serious_detail'],
+  ['balanced', 'ReviewTab.strict_balanced', 'ReviewTab.strict_balanced_detail'],
+  ['thorough', 'ReviewTab.strict_thorough', 'ReviewTab.strict_thorough_detail'],
 ];
+
+/** Display text for FOCUS, in the interface language. FOCUS itself stays English, since reviewTask sends it to the model. */
+const FOCUS_KEYS: Record<FocusId, [TranslationKey, TranslationKey]> = {
+  bugs: ['ReviewTab.focus_bugs', 'ReviewTab.focus_bugs_detail'],
+  security: ['ReviewTab.focus_security', 'ReviewTab.focus_security_detail'],
+  performance: ['ReviewTab.focus_performance', 'ReviewTab.focus_performance_detail'],
+  tests: ['ReviewTab.focus_tests', 'ReviewTab.focus_tests_detail'],
+  readability: ['ReviewTab.focus_readability', 'ReviewTab.focus_readability_detail'],
+};
 
 const DEFAULTS: ReviewSettings = {
   scope: 'uncommitted',
@@ -74,9 +84,9 @@ function save(chat: string, s: ReviewSettings) {
 }
 
 function scopeLabel(s: ReviewSettings): string {
-  if (s.scope === 'branch') return `Branch vs ${s.base.trim() || 'main'}`;
+  if (s.scope === 'branch') return t('ReviewTab.branch_vs', { base: s.base.trim() || 'main' });
   if (s.scope === 'paths') return s.paths.split(/[\n,]+/).map((p) => p.trim()).filter(Boolean).join(', ');
-  return SCOPES.find(([id]) => id === s.scope)![1];
+  return t(SCOPES.find(([id]) => id === s.scope)![1]);
 }
 
 /** What the review agent is asked to do. */
@@ -117,7 +127,9 @@ function Choice<T extends string>({ value, options, onChange }: { value: T; opti
 }
 
 function Setup({ s, set, onRun, error }: { s: ReviewSettings; set: (p: Partial<ReviewSettings>) => void; onRun: () => void; error: string }) {
+  const { t } = useTranslation();
   const { additionalProviders } = useCore((st) => st.statics);
+  const strictNow = STRICTNESS.find(([id]) => id === s.strictness);
   const reviewerName = useModelName(s.reviewer);
   const [skipped, setSkipped] = useState(false);
   const pick = (key: string, provider: string) => {
@@ -128,61 +140,66 @@ function Setup({ s, set, onRun, error }: { s: ReviewSettings; set: (p: Partial<R
   const ready = Object.values(s.focus).some(Boolean) && (s.scope !== 'paths' || !!s.paths.trim());
   return (
     <div className="stack review-setup">
-      <SectionLabel>What to review</SectionLabel>
-      <Choice value={s.scope} options={SCOPES} onChange={(scope) => set({ scope })} />
+      <SectionLabel>{t('ReviewTab.what_to_review')}</SectionLabel>
+      <Choice value={s.scope} options={SCOPES.map(([id, k]): [Scope, string] => [id, t(k)])} onChange={(scope) => set({ scope })} />
       {s.scope === 'branch' && (
-        <label className="review-field"><span className="small dim">Base branch</span>
+        <label className="review-field"><span className="small dim">{t('ReviewTab.base_branch')}</span>
           <input className="input" value={s.base} placeholder="main" onChange={(e) => set({ base: e.target.value })} />
         </label>
       )}
       {s.scope === 'paths' && (
-        <label className="review-field"><span className="small dim">Files or folders, one per line or separated by commas</span>
+        <label className="review-field"><span className="small dim">{t('ReviewTab.files_hint')}</span>
           <textarea className="input" rows={3} value={s.paths} placeholder={'src/api.ts\nsrc/lib/'} onChange={(e) => set({ paths: e.target.value })} />
         </label>
       )}
 
-      <SectionLabel>Reviewer</SectionLabel>
+      <SectionLabel>{t('ReviewTab.reviewer')}</SectionLabel>
       <div className="review-reviewer">
         <div className="row tight grow min0 setting-title">
           {s.reviewer && logo(s.reviewer.provider) && <img className="logo row-logo" src={logo(s.reviewer.provider)} width={13} height={13} alt="" />}
-          <span className="ellipsis">{s.reviewer ? reviewerName : 'Free models (Qwen 3.8 27B first)'}</span>
+          <span className="ellipsis">{s.reviewer ? reviewerName : t('ReviewTab.free_models')}</span>
         </div>
         <div className="row tight">
-          {s.reviewer && <button type="button" className="button ghost compact" onClick={() => set({ reviewer: null })}>Use free</button>}
-          <ModelPicker label={s.reviewer ? 'Change' : 'Pick a model'} onPick={pick} />
+          {s.reviewer && <button type="button" className="button ghost compact" onClick={() => set({ reviewer: null })}>{t('ReviewTab.use_free')}</button>}
+          <ModelPicker label={t(s.reviewer ? 'ReviewTab.change' : 'ReviewTab.pick_model')} onPick={pick} />
         </div>
       </div>
-      <div className="tiny dim">{skipped ? 'That model only runs inside another app’s agent (like Claude Code or Codex), so the reviewer can’t use it.' : 'Its own agent, apart from this chat: it reads the code and runs read-only git commands, and never changes files.'}</div>
+      <div className="tiny dim">{t(skipped ? 'ReviewTab.skipped_note' : 'ReviewTab.reviewer_note')}</div>
 
-      <SectionLabel>Look for</SectionLabel>
+      <SectionLabel>{t('ReviewTab.look_for')}</SectionLabel>
       <div className="stack">
-        {FOCUS.map(([id, title, detail]) => (
-          <div key={id} className="review-row">
-            <div className="grow min0"><div className="setting-title">{title}</div><div className="tiny dim">{detail}</div></div>
-            <Toggle label={title} on={s.focus[id]} onChange={(on) => set({ focus: { ...s.focus, [id]: on } })} />
-          </div>
-        ))}
+        {FOCUS.map(([id]) => {
+          const title = t(FOCUS_KEYS[id][0]);
+          const detail = t(FOCUS_KEYS[id][1]);
+          return (
+            <div key={id} className="review-row">
+              <div className="grow min0"><div className="setting-title">{title}</div><div className="tiny dim">{detail}</div></div>
+              <Toggle label={title} on={s.focus[id]} onChange={(on) => set({ focus: { ...s.focus, [id]: on } })} />
+            </div>
+          );
+        })}
       </div>
 
-      <SectionLabel>How strict</SectionLabel>
-      <Choice value={s.strictness} options={STRICTNESS.map(([id, label]) => [id, label])} onChange={(strictness) => set({ strictness })} />
-      <div className="tiny dim">{STRICTNESS.find(([id]) => id === s.strictness)?.[2]}</div>
+      <SectionLabel>{t('ReviewTab.how_strict')}</SectionLabel>
+      <Choice value={s.strictness} options={STRICTNESS.map(([id, k]): [Strictness, string] => [id, t(k)])} onChange={(strictness) => set({ strictness })} />
+      {strictNow && <div className="tiny dim">{t(strictNow[2])}</div>}
 
-      <label className="review-field"><span className="small dim">Anything it should know (optional)</span>
-        <textarea className="input" rows={2} value={s.extra} placeholder="e.g. This adds rate limiting to login; check the Redis keys expire." onChange={(e) => set({ extra: e.target.value })} />
+      <label className="review-field"><span className="small dim">{t('ReviewTab.extra_label')}</span>
+        <textarea className="input" rows={2} value={s.extra} placeholder={t('ReviewTab.extra_placeholder')} onChange={(e) => set({ extra: e.target.value })} />
       </label>
 
       {error && <div className="small red">{error}</div>}
       <div className="row review-actions">
-        <button type="button" className="button ghost" onClick={() => set({ ...DEFAULTS, reviewer: s.reviewer })}>Reset</button>
+        <button type="button" className="button ghost" onClick={() => set({ ...DEFAULTS, reviewer: s.reviewer })}>{t('ReviewTab.reset')}</button>
         <span className="grow" />
-        <button type="button" className="button primary" disabled={!ready} onClick={onRun}><Icon name="shield" size={14} />Run review</button>
+        <button type="button" className="button primary" disabled={!ready} onClick={onRun}><Icon name="shield" size={14} />{t('ReviewTab.run_review')}</button>
       </div>
     </div>
   );
 }
 
 function FindingCard({ f, review, cwd }: { f: ReviewFinding; review: Review; cwd: string }) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(f.severity === 'critical' || f.severity === 'high');
   const where = `${f.file}${f.line ? `:${f.line}` : ''}`;
   const target = fileTarget(where, cwd);
@@ -196,23 +213,23 @@ function FindingCard({ f, review, cwd }: { f: ReviewFinding; review: Review; cwd
       <div className="review-finding-head" onClick={() => setOpen(!open)}>
         <span className={`review-sev sev-${f.severity}`}>{f.severity}</span>
         <span className="grow min0 review-finding-title">{f.title}</span>
-        {f.status === 'sent' && <span className="tiny dim">sent</span>}
-        {f.status === 'dismissed' && <span className="tiny dim">dismissed</span>}
+        {f.status === 'sent' && <span className="tiny dim">{t('ReviewTab.sent')}</span>}
+        {f.status === 'dismissed' && <span className="tiny dim">{t('ReviewTab.dismissed')}</span>}
         <Icon name={open ? 'chevronUp' : 'chevronDown'} size={12} />
       </div>
-      <button type="button" className="link file-link review-where" onClick={() => target && openFileAt(target)} title={`Open ${where}`}>{where}</button>
+      <button type="button" className="link file-link review-where" onClick={() => target && openFileAt(target)} title={t('ReviewTab.open_tip', { where })}>{where}</button>
       {open && (
         <>
           {f.detail && <div className="small review-detail">{f.detail}</div>}
-          {f.fix && <div className="small review-fix"><b>Fix:</b> {f.fix}</div>}
+          {f.fix && <div className="small review-fix"><b>{t('ReviewTab.fix_label')}</b> {f.fix}</div>}
           <div className="row tight review-finding-actions">
             {f.status === 'open' ? (
               <>
-                <button type="button" className="button compact" onClick={fix} title="Send it to this chat's agent to fix"><Icon name="arrowRight" size={12} />Fix in chat</button>
-                <button type="button" className="button ghost compact" onClick={() => mark('dismissed')}>Dismiss</button>
+                <button type="button" className="button compact" onClick={fix} title={t('ReviewTab.fix_tip')}><Icon name="arrowRight" size={12} />{t('ReviewTab.fix_in_chat')}</button>
+                <button type="button" className="button ghost compact" onClick={() => mark('dismissed')}>{t('ReviewTab.dismiss')}</button>
               </>
             ) : (
-              <button type="button" className="button ghost compact" onClick={() => mark('open')}>Reopen</button>
+              <button type="button" className="button ghost compact" onClick={() => mark('open')}>{t('ReviewTab.reopen')}</button>
             )}
           </div>
         </>
@@ -222,6 +239,7 @@ function FindingCard({ f, review, cwd }: { f: ReviewFinding; review: Review; cwd
 }
 
 function ReviewResult({ review, cwd, running }: { review: Review; cwd: string; running: boolean }) {
+  const { t } = useTranslation();
   const isRunning = review.state === 'running';
   const open = review.findings.filter((f) => f.status === 'open');
   const sorted = [...review.findings].sort((a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity) || Number(a.status !== 'open') - Number(b.status !== 'open'));
@@ -236,33 +254,33 @@ function ReviewResult({ review, cwd, running }: { review: Review; cwd: string; r
       <div className="review-result-head">
         <div className="grow min0">
           <div className="setting-title ellipsis">{review.label}</div>
-          <div className="tiny dim">{review.model || 'starting'}{review.steps.length ? ` · ${review.steps.length} step${review.steps.length === 1 ? '' : 's'}` : ''}{review.tokens ? ` · ${Math.round(review.tokens / 1000)}K tokens` : ''}</div>
+          <div className="tiny dim">{review.model || t('ReviewTab.starting')}{review.steps.length ? ` · ${t(review.steps.length === 1 ? 'ReviewTab.step_one' : 'ReviewTab.step_many', { n: review.steps.length })}` : ''}{review.tokens ? ` · ${t('ReviewTab.k_tokens', { n: Math.round(review.tokens / 1000) })}` : ''}</div>
         </div>
         {isRunning
-          ? <button type="button" className="button ghost compact" onClick={() => act('reviewStop')}>Stop</button>
-          : <IconButton icon="close" tip="Remove this review" size={24} onClick={() => act('reviewRemove', { review: review.id })} />}
+          ? <button type="button" className="button ghost compact" onClick={() => act('reviewStop')}>{t('ReviewTab.stop')}</button>
+          : <IconButton icon="close" tip={t('ReviewTab.remove_tip')} size={24} onClick={() => act('reviewRemove', { review: review.id })} />}
       </div>
 
       {isRunning && (
         <div className="review-steps">
-          <div className="row tight small"><Spinner />Reviewing{review.findings.length ? ` · ${review.findings.length} found so far` : '…'}</div>
+          <div className="row tight small"><Spinner />{t('ReviewTab.reviewing')}{review.findings.length ? t('ReviewTab.found_so_far', { n: review.findings.length }) : '…'}</div>
           {lastSteps.map((s, i) => (
             <div key={review.steps.length - lastSteps.length + i} className={`tiny dim ellipsis review-step ${s.failed ? 'red' : ''}`}>{s.done ? '✓' : '…'} {s.tool} {s.label}</div>
           ))}
         </div>
       )}
-      {review.state === 'failed' && <div className="small red">The review stopped: {review.error}</div>}
-      {review.state === 'stopped' && <div className="small dim">Stopped before it finished.</div>}
+      {review.state === 'failed' && <div className="small red">{t('ReviewTab.stopped_error', { error: String(review.error ?? '') })}</div>}
+      {review.state === 'stopped' && <div className="small dim">{t('ReviewTab.stopped_before')}</div>}
       {review.verdict && <div className="small review-verdict">{review.verdict}</div>}
 
       {counts.length > 0 && (
         <div className="row tight review-counts">
           {counts.map(([sev, n]) => <span key={sev} className={`review-sev sev-${sev}`}>{n} {sev}</span>)}
           <span className="grow" />
-          {open.length > 0 && !isRunning && <button type="button" className="button compact" onClick={sendAll} title={running ? 'Queued for when this chat finishes' : 'Send every open finding to this chat’s agent'}><Icon name="arrowRight" size={12} />Fix {open.length} in chat</button>}
+          {open.length > 0 && !isRunning && <button type="button" className="button compact" onClick={sendAll} title={t(running ? 'ReviewTab.queued_for_finish' : 'ReviewTab.send_all_tip')}><Icon name="arrowRight" size={12} />{t('ReviewTab.fix_n_in_chat', { n: open.length })}</button>}
         </div>
       )}
-      {review.state === 'done' && review.findings.length === 0 && <div className="small dim">No problems found.</div>}
+      {review.state === 'done' && review.findings.length === 0 && <div className="small dim">{t('ReviewTab.no_problems')}</div>}
       {sorted.map((f) => <FindingCard key={f.id} f={f} review={review} cwd={cwd} />)}
     </div>
   );
@@ -270,6 +288,7 @@ function ReviewResult({ review, cwd, running }: { review: Review; cwd: string; r
 
 /** Code Review, a tab in the chat's side panel. A separate review agent looks over the code, and its findings stay here. */
 export function ReviewTab() {
+  const { t } = useTranslation();
   const chat = useView('chat');
   const { running: chatRunning } = useView('run');
   const view = useView('review');
@@ -303,25 +322,25 @@ export function ReviewTab() {
     <div className="review-tab">
       <div className="review-inner stack">
         <div className="row tight">
-          <p className="small dim grow">A second opinion on <b>{chat.project}</b> from a separate reviewer. Findings stay here, for this chat.</p>
+          <p className="small dim grow">{t('ReviewTab.intro_a')} <b>{chat.project}</b> {t('ReviewTab.intro_b')}</p>
         </div>
 
         {reviews.length > 0 && (
           <button type="button" className="review-toggle row tight" onClick={() => setSetupOpen(!setupOpen)}>
-            <Icon name={setupOpen ? 'chevronDown' : 'chevronRight'} size={12} /><span className="grow small">New review</span>
+            <Icon name={setupOpen ? 'chevronDown' : 'chevronRight'} size={12} /><span className="grow small">{t('ReviewTab.new_review')}</span>
           </button>
         )}
         {(setupOpen || reviews.length === 0) && !view?.running && <Setup s={s} set={set} onRun={run} error={error} />}
-        {view?.running && setupOpen && <div className="small dim">A review is running. Stop it or wait for it to start another.</div>}
+        {view?.running && setupOpen && <div className="small dim">{t('ReviewTab.review_running')}</div>}
 
         {shown && (
           <>
             {reviews.length > 1 && (
               <div className="row tight review-history">
                 <Select className="input select grow" value={shown.id} onChange={(e) => setPicked(Number(e.target.value))}>
-                  {reviews.map((r) => <option key={r.id} value={r.id}>{new Date(r.id).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })} · {r.label} · {r.findings.length} found</option>)}
+                  {reviews.map((r) => <option key={r.id} value={r.id}>{new Date(r.id).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })} · {r.label} · {t('ReviewTab.found', { n: r.findings.length })}</option>)}
                 </Select>
-                <button type="button" className="button ghost compact" disabled={view?.running} onClick={() => act('reviewRemove', {})}>Clear all</button>
+                <button type="button" className="button ghost compact" disabled={view?.running} onClick={() => act('reviewRemove', {})}>{t('ReviewTab.clear_all')}</button>
               </div>
             )}
             <ReviewResult review={shown} cwd={chat.cwd} running={chatRunning} />

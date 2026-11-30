@@ -1,6 +1,7 @@
 // Flappy Scout: tap to keep Scout's bird aloft through the gaps between editor panes, over a city of code at night.
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { crisp, FONT, loadNum, loop, noise, saveNum, SoundToggle, themeColors, tone, type Colors } from './arcade';
+import { t, useTranslation } from './i18n';
 
 const W = 280;
 const H = 360;
@@ -18,6 +19,9 @@ const LIP_H = 16;
 const SPACING = 165;
 const SAVE_KEY = 'scout.flappy';
 const MEDALS: [number, string][] = [[50, 'platinum'], [30, 'gold'], [20, 'silver'], [10, 'bronze']];
+const MEDAL_NAMES: Record<string, 'FlappyScout.medal_platinum' | 'FlappyScout.medal_gold' | 'FlappyScout.medal_silver' | 'FlappyScout.medal_bronze'> = {
+  platinum: 'FlappyScout.medal_platinum', gold: 'FlappyScout.medal_gold', silver: 'FlappyScout.medal_silver', bronze: 'FlappyScout.medal_bronze',
+};
 
 type Line = { indent: number; w: number; tone: number; w2: number; tone2: number };
 type Pane = { x: number; gapY: number; gap: number; passed: boolean; lines: Line[] };
@@ -66,6 +70,8 @@ const CITY = (() => {
 })();
 
 export function FlappyScout({ onEscape, autoFocus }: { onEscape: () => void; autoFocus: boolean }) {
+  // Re-renders on a language change; the canvas, drawn from an effect, reads the current `t` on each frame.
+  useTranslation();
   const host = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const state = useRef<State>(newState());
@@ -458,11 +464,11 @@ export function FlappyScout({ onEscape, autoFocus }: { onEscape: () => void; aut
       ctx.restore();
 
       if (s.phase === 'ready') {
-        shout('Flappy Scout', W / 2, 84, 26, C.accentHi);
+        shout(t('FlappyScout.title'), W / 2, 84, 26, C.accentHi);
         ctx.font = `600 12px ${FONT}`;
         ctx.fillStyle = C.dim;
         ctx.textAlign = 'center';
-        ctx.fillText('GET READY', W / 2, 106);
+        ctx.fillText(t('FlappyScout.get_ready'), W / 2, 106);
         // a pulsing tap ring beside the bird
         const k = (s.t * 1.2) % 1;
         ctx.strokeStyle = C.text;
@@ -478,7 +484,7 @@ export function FlappyScout({ onEscape, autoFocus }: { onEscape: () => void; aut
         ctx.fill();
         ctx.font = `600 12px ${FONT}`;
         ctx.fillStyle = C.dim;
-        ctx.fillText('Tap, click or Space', W / 2, FLOOR - 34);
+        ctx.fillText(t('FlappyScout.tap_hint'), W / 2, FLOOR - 34);
       } else if (s.phase === 'play' || s.phase === 'dying') {
         const since = s.t - s.popAt;
         const pop = s.popAt >= 0 && since < 0.18 ? 1 + Math.sin((since / 0.18) * Math.PI) * 0.28 : 1;
@@ -515,10 +521,10 @@ export function FlappyScout({ onEscape, autoFocus }: { onEscape: () => void; aut
 
   const medal = medalFor(score);
   return (
-    <div className="game-flappy" ref={host} tabIndex={0} onKeyDown={key} aria-label="Flappy Scout. Press Space to flap through the gaps.">
+    <div className="game-flappy" ref={host} tabIndex={0} onKeyDown={key} aria-label={t('FlappyScout.label')}>
       <div className="row game-scores">
-        <div className="game-score"><span>Score</span><b>{score}</b></div>
-        <div className="game-score"><span>Best</span><b key={best} className={newBest ? 'game-best' : ''}>{best}</b></div>
+        <div className="game-score"><span>{t('FlappyScout.score')}</span><b>{score}</b></div>
+        <div className="game-score"><span>{t('FlappyScout.best')}</span><b key={best} className={newBest ? 'game-best' : ''}>{best}</b></div>
         <span className="grow" />
         <SoundToggle />
       </div>
@@ -526,19 +532,19 @@ export function FlappyScout({ onEscape, autoFocus }: { onEscape: () => void; aut
         <canvas ref={canvas} />
         {phase === 'over' && (
           <div className="arcade-over">
-            <b className="arcade-title">Game over</b>
+            <b className="arcade-title">{t('FlappyScout.game_over')}</b>
             <div className="arcade-card">
-              <span className={`arcade-medal ${medal ?? 'none'}`} title={medal ? `${medal} medal` : 'Medals start at 10'}>{medal ? '' : '?'}</span>
+              <span className={`arcade-medal ${medal ?? 'none'}`} title={medal ? t('FlappyScout.medal_title', { medal: t(MEDAL_NAMES[medal]) }) : t('FlappyScout.medal_none')}>{medal ? '' : '?'}</span>
               <div className="arcade-nums">
-                <span>Score</span><b>{score}</b>
-                <span>Best {newBest && <i className="arcade-new">New</i>}</span><b>{best}</b>
+                <span>{t('FlappyScout.score')}</span><b>{score}</b>
+                <span>{t('FlappyScout.best')} {newBest && <i className="arcade-new">{t('FlappyScout.new')}</i>}</span><b>{best}</b>
               </div>
             </div>
-            <span className="small dim">Space or click to fly again</span>
+            <span className="small dim">{t('FlappyScout.fly_again')}</span>
           </div>
         )}
       </div>
-      <div className="small dim game-hint">Space, W, ↑ or a click to flap. Medals at 10, 20, 30 and 50.</div>
+      <div className="small dim game-hint">{t('FlappyScout.hint')}</div>
     </div>
   );
 }

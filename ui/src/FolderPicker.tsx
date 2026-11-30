@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from './api';
 import { focusComposer, ui, useUi, useView } from './store';
 import { Icon, IconButton, Modal, Spinner } from './widgets';
+import { t, useTranslation } from './i18n';
 
 type Place = { name: string; path: string; icon: string };
 type Places = { home: string; places: Place[]; drives: Place[] };
@@ -12,7 +13,7 @@ type Listing = { path: string; parent: string | null; folders: Folder[]; files: 
 type Mode = 'project' | 'files';
 
 const MAX_FILES = 500;
-const fileSize = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : n >= 1000 ? `${Math.round(n / 1000)} KB` : `${n} B`);
+const fileSize = (n: number) => (n >= 1e9 ? t('FolderPicker.size_gb', { n: (n / 1e9).toFixed(1) }) : n >= 1e6 ? t('FolderPicker.size_mb', { n: (n / 1e6).toFixed(1) }) : n >= 1000 ? t('FolderPicker.size_kb', { n: Math.round(n / 1000) }) : t('FolderPicker.size_b', { n }));
 
 const norm = (p: string) => p.replaceAll('\\', '/').replace(/\/+$/, '').toLowerCase();
 const same = (a: string, b: string) => norm(a) === norm(b);
@@ -41,6 +42,7 @@ function crumbs(path: string) {
 }
 
 function PathBar({ path, onGo }: { path: string; onGo: (p: string) => void }) {
+  const { t } = useTranslation();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(path);
   const list = useRef<HTMLDivElement>(null);
@@ -76,19 +78,20 @@ function PathBar({ path, onGo }: { path: string; onGo: (p: string) => void }) {
   }
   const parts = crumbs(path);
   return (
-    <div ref={list} className="fp-path" title="Click to type a path (Ctrl+L)" onClick={(e) => e.target === e.currentTarget && setEditing(true)} data-path-bar>
+    <div ref={list} className="fp-path" title={t('FolderPicker.type_path_tip')} onClick={(e) => e.target === e.currentTarget && setEditing(true)} data-path-bar>
       {parts.map((c, i) => (
         <span key={c.path} className="fp-crumb-wrap">
           {i > 0 && <span className="fp-sep"><Icon name="chevronRight" size={11} /></span>}
           <button type="button" className={`fp-crumb ${i === parts.length - 1 ? 'last' : ''}`} onClick={() => onGo(c.path)}>{c.name}</button>
         </span>
       ))}
-      <button type="button" className="fp-path-fill" aria-label="Type a path" onClick={() => setEditing(true)} />
+      <button type="button" className="fp-path-fill" aria-label={t('FolderPicker.type_path')} onClick={() => setEditing(true)} />
     </div>
   );
 }
 
 function Picker({ mode, onClose }: { mode: Mode; onClose: () => void }) {
+  const { t } = useTranslation();
   const files = mode === 'files';
   const chat = useView('chat');
   const projects = useView('projects');
@@ -232,7 +235,7 @@ function Picker({ mode, onClose }: { mode: Mode; onClose: () => void }) {
   return (
     <div className="fp" onKeyDown={onKey}>
       <aside className="fp-side">
-        <div className="fp-title">{files ? 'Attach files' : 'Add a project'}</div>
+        <div className="fp-title">{files ? t('FolderPicker.attach_files') : t('FolderPicker.add_project')}</div>
         {places && (
           <>
             <div className="fp-group">
@@ -244,7 +247,7 @@ function Picker({ mode, onClose }: { mode: Mode; onClose: () => void }) {
             </div>
             {places.drives.length > 0 && (
               <div className="fp-group">
-                <div className="fp-label">Drives</div>
+                <div className="fp-label">{t('FolderPicker.drives')}</div>
                 {places.drives.map((p) => (
                   <button key={p.path} type="button" className={`fp-place ${here(p.path) ? 'on' : ''}`} onClick={() => go(p.path)} title={p.path}>
                     <Icon name="drive" size={15} /><span className="ellipsis">{p.name}</span>
@@ -256,7 +259,7 @@ function Picker({ mode, onClose }: { mode: Mode; onClose: () => void }) {
         )}
         {projects.length > 0 && (
           <div className="fp-group">
-            <div className="fp-label">Projects</div>
+            <div className="fp-label">{t('FolderPicker.projects')}</div>
             {projects.map((p) => (
               <button key={p.path} type="button" className={`fp-place ${here(p.path) ? 'on' : ''}`} onClick={() => (files ? go(p.path) : go(parentOf(p.path) ?? p.path, p.path))} title={p.path}>
                 <Icon name="folder" size={15} /><span className="ellipsis">{p.name}</span>
@@ -268,27 +271,27 @@ function Picker({ mode, onClose }: { mode: Mode; onClose: () => void }) {
 
       <section className="fp-main">
         <header className="fp-bar">
-          <IconButton icon="back" tip="Back (Alt+←)" size={28} disabled={!history.back.length} onClick={back} />
-          <IconButton icon="forward" tip="Forward (Alt+→)" size={28} disabled={!history.forward.length} onClick={forward} />
-          <IconButton icon="arrowUp" tip="Up a folder (Backspace)" size={28} disabled={!parentPath} onClick={up} />
+          <IconButton icon="back" tip={t('FolderPicker.back_tip')} size={28} disabled={!history.back.length} onClick={back} />
+          <IconButton icon="forward" tip={t('FolderPicker.forward_tip')} size={28} disabled={!history.forward.length} onClick={forward} />
+          <IconButton icon="arrowUp" tip={t('FolderPicker.up_tip')} size={28} disabled={!parentPath} onClick={up} />
           {listing && <PathBar path={listing.path} onGo={(p) => go(p)} />}
-          <IconButton icon="close" tip="Cancel (Esc)" size={28} onClick={onClose} />
+          <IconButton icon="close" tip={t('FolderPicker.cancel_tip')} size={28} onClick={onClose} />
         </header>
 
         <div className="fp-tools">
           <label className="fp-filter">
             <Icon name="search" size={14} />
-            <input ref={filterRef} autoFocus placeholder={files ? 'Filter files and folders' : 'Filter folders'} spellCheck={false} value={filter} onChange={(e) => setFilter(e.target.value)} />
+            <input ref={filterRef} autoFocus placeholder={files ? t('FolderPicker.filter_files') : t('FolderPicker.filter_folders')} spellCheck={false} value={filter} onChange={(e) => setFilter(e.target.value)} />
             {loading && <Spinner size={11} />}
           </label>
           {hiddenCount > 0 && (
-            <button type="button" className={`fp-tool ${showHidden ? 'on' : ''}`} title={showHidden ? 'Hide hidden items' : 'Show hidden items'} onClick={() => setShowHidden(!showHidden)}>
-              <Icon name="eye" size={14} />{hiddenCount} hidden
+            <button type="button" className={`fp-tool ${showHidden ? 'on' : ''}`} title={showHidden ? t('FolderPicker.hide_hidden_tip') : t('FolderPicker.show_hidden_tip')} onClick={() => setShowHidden(!showHidden)}>
+              <Icon name="eye" size={14} />{t('FolderPicker.hidden_count', { n: hiddenCount })}
             </button>
           )}
           {!files && (
-            <button type="button" className="fp-tool" title="Make a folder here" disabled={!listing || !!listing.error} onClick={() => setCreating('')}>
-              <Icon name="folderPlus" size={14} />New folder
+            <button type="button" className="fp-tool" title={t('FolderPicker.new_folder_tip')} disabled={!listing || !!listing.error} onClick={() => setCreating('')}>
+              <Icon name="folderPlus" size={14} />{t('FolderPicker.new_folder')}
             </button>
           )}
         </div>
@@ -300,7 +303,7 @@ function Picker({ mode, onClose }: { mode: Mode; onClose: () => void }) {
               <input
                 autoFocus
                 className="grow"
-                placeholder="Folder name"
+                placeholder={t('FolderPicker.folder_name')}
                 spellCheck={false}
                 value={creating}
                 onChange={(e) => setCreating(e.target.value)}
@@ -316,7 +319,7 @@ function Picker({ mode, onClose }: { mode: Mode; onClose: () => void }) {
           {listing?.error ? (
             <div className="fp-empty">{listing.error}</div>
           ) : listing && !rows.length && creating === null ? (
-            <div className="fp-empty">{filter ? `Nothing matches “${filter}”.` : files ? 'Nothing in here.' : 'No folders in here. You can add this one.'}</div>
+            <div className="fp-empty">{filter ? t('FolderPicker.no_match', { filter }) : files ? t('FolderPicker.nothing_in_here') : t('FolderPicker.no_folders')}</div>
           ) : (
             shown.map((f) => (
               <button
@@ -330,7 +333,7 @@ function Picker({ mode, onClose }: { mode: Mode; onClose: () => void }) {
                 <Icon name="folder" size={16} />
                 <span className="grow ellipsis">{f.name}</span>
                 {f.repo && <span className="fp-badge">git</span>}
-                <span className="fp-enter" onClick={(e) => { e.stopPropagation(); go(f.path); }} title="Open this folder"><Icon name="chevronRight" size={13} /></span>
+                <span className="fp-enter" onClick={(e) => { e.stopPropagation(); go(f.path); }} title={t('FolderPicker.open_folder_tip')}><Icon name="chevronRight" size={13} /></span>
               </button>
             ))
           )}
@@ -353,31 +356,31 @@ function Picker({ mode, onClose }: { mode: Mode; onClose: () => void }) {
               </button>
             );
           })}
-          {matchedFiles.length > MAX_FILES && <div className="fp-more tiny dim">{matchedFiles.length - MAX_FILES} more files. Type to filter them.</div>}
+          {matchedFiles.length > MAX_FILES && <div className="fp-more tiny dim">{t('FolderPicker.more_files', { n: matchedFiles.length - MAX_FILES })}</div>}
         </div>
 
         <footer className="fp-foot">
           <div className="grow fp-choice">
             {error ? <span className="fp-error ellipsis">{error}</span> : files ? (
               <>
-                <span className="dim small">{picked.length ? `${picked.length} file${picked.length === 1 ? '' : 's'} selected` : 'Click files to select them'}</span>
+                <span className="dim small">{picked.length ? (picked.length === 1 ? t('FolderPicker.file_selected') : t('FolderPicker.files_selected', { n: picked.length })) : t('FolderPicker.click_files')}</span>
                 {picked.length > 0 && <span className="ellipsis small" title={picked.join('\n')}>{picked.map(baseName).join(', ')}</span>}
               </>
             ) : target ? (
               <>
-                <span className="dim small">Project folder</span>
+                <span className="dim small">{t('FolderPicker.project_folder')}</span>
                 <span className="ellipsis mono small" title={target}>{target}</span>
               </>
             ) : null}
           </div>
-          <button type="button" className="button" onClick={onClose}>Cancel</button>
+          <button type="button" className="button" onClick={onClose}>{t('FolderPicker.cancel')}</button>
           {files ? (
             <button type="button" className="button primary" disabled={!picked.length || busy} title="Ctrl+Enter" onClick={() => attach()}>
-              {busy ? <Spinner size={11} /> : null}Attach{picked.length ? ` ${picked.length} file${picked.length === 1 ? '' : 's'}` : ''}
+              {busy ? <Spinner size={11} /> : null}{picked.length ? (picked.length === 1 ? t('FolderPicker.attach_one') : t('FolderPicker.attach_many', { n: picked.length })) : t('FolderPicker.attach')}
             </button>
           ) : (
             <button type="button" className="button primary" disabled={!target || !!listing?.error || busy} title="Ctrl+Enter" onClick={() => choose()}>
-              {busy ? <Spinner size={11} /> : null}Add {target ? `“${baseName(target)}”` : 'folder'}
+              {busy ? <Spinner size={11} /> : null}{target ? t('FolderPicker.add_named', { name: baseName(target) }) : t('FolderPicker.add_folder')}
             </button>
           )}
         </footer>

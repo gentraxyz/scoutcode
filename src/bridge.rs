@@ -109,6 +109,10 @@ fn generated<R: Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sy
         file_mtime,
         files_list,
         files_search,
+        files_replace,
+        path_create,
+        path_rename,
+        path_delete,
         terminal_prewarm,
         terminal_suggestions,
         terminal_list,
@@ -1180,6 +1184,28 @@ fn files_list(root: String) -> Vec<String> {
 #[tauri::command(async)]
 fn files_search(root: String, query: String, case: bool, regex: bool) -> Result<Vec<dock::Hit>, String> {
     dock::search(&root, &query, case, regex, 2_000)
+}
+
+/// Mission Control's replace across files: in the files the search found.
+#[tauri::command(async)]
+fn files_replace(root: String, paths: Vec<String>, query: String, with: String, case: bool, regex: bool) -> Result<dock::Replaced, String> {
+    dock::replace(&root, &paths, &query, &with, case, regex)
+}
+
+/// Mission Control's explorer: a new file or folder.
+#[tauri::command]
+fn path_create(path: String, dir: bool) -> Result<(), String> {
+    dock::create_path(&path, dir)
+}
+
+#[tauri::command]
+fn path_rename(from: String, to: String) -> Result<(), String> {
+    dock::rename_path(&from, &to)
+}
+
+#[tauri::command(async)]
+fn path_delete(path: String) -> Result<(), String> {
+    dock::delete_path(&path)
 }
 
 #[tauri::command]

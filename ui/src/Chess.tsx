@@ -1,5 +1,6 @@
 // Chess against Scout: you play white, the computer answers with a short alpha-beta search.
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
+import { useTranslation, type TranslationKey } from './i18n';
 
 type Color = 'w' | 'b';
 type Kind = 'p' | 'n' | 'b' | 'r' | 'q' | 'k';
@@ -14,7 +15,7 @@ const SAVE_KEY = 'scout.chess';
 const DEPTH = 3;
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR';
 const VALUE: Record<Kind, number> = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 0 };
-const NAME: Record<Kind, string> = { k: 'king', q: 'queen', r: 'rook', b: 'bishop', n: 'knight', p: 'pawn' };
+const NAME: Record<Kind, TranslationKey> = { k: 'Chess.piece_king', q: 'Chess.piece_queen', r: 'Chess.piece_rook', b: 'Chess.piece_bishop', n: 'Chess.piece_knight', p: 'Chess.piece_pawn' };
 const KNIGHT = [[-2, -1], [-2, 1], [-1, -2], [-1, 2], [1, -2], [1, 2], [2, -1], [2, 1]];
 const KING = [[-1, -1], [-1, 0], [-1, 1], [0, -1], [0, 1], [1, -1], [1, 0], [1, 1]];
 const ROOK = [[-1, 0], [1, 0], [0, -1], [0, 1]];
@@ -287,6 +288,7 @@ const FILES = 'abcdefgh';
 const sqName = (sq: number) => FILES[sq & 7] + (8 - (sq >> 3));
 
 export function Chess({ onEscape, autoFocus }: { onEscape: () => void; autoFocus: boolean }) {
+  const { t } = useTranslation();
   const [game, setGame] = useState<Game>(() => (current ??= load()));
   const [picked, setPicked] = useState<number | null>(null);
   const [cursor, setCursor] = useState(52);
@@ -304,7 +306,7 @@ export function Chess({ onEscape, autoFocus }: { onEscape: () => void; autoFocus
   const moves = legal(pos);
   const check = inCheck(pos);
   const over = !moves.length || deadDraw(pos.board);
-  const status = !moves.length ? (check ? (pos.turn === 'w' ? 'Checkmate. Scout wins.' : 'Checkmate. You win!') : 'Stalemate. A draw.') : deadDraw(pos.board) ? 'Draw. Not enough pieces to mate.' : pos.turn === 'b' ? 'Scout is thinking…' : check ? 'Check! Your move.' : 'Your move.';
+  const status = !moves.length ? (check ? (pos.turn === 'w' ? t('Chess.mate_scout') : t('Chess.mate_you')) : t('Chess.stalemate')) : deadDraw(pos.board) ? t('Chess.draw_material') : pos.turn === 'b' ? t('Chess.thinking') : check ? t('Chess.check_your_move') : t('Chess.your_move');
 
   // The computer answers a moment after yours, so your move shows first.
   useEffect(() => {
@@ -361,12 +363,12 @@ export function Chess({ onEscape, autoFocus }: { onEscape: () => void; autoFocus
   const king = check ? kingAt(pos.board, pos.turn) : -1;
 
   return (
-    <div className="game-chess" ref={host} tabIndex={0} onKeyDown={key} aria-label="Chess. You play white. Move the cursor with the arrow keys and pick with Enter.">
+    <div className="game-chess" ref={host} tabIndex={0} onKeyDown={key} aria-label={t('Chess.label')}>
       <div className="row game-scores">
         <div className={`chess-status small ${over ? 'strong' : ''}`} aria-live="polite">{status}</div>
         <span className="grow" />
-        <button type="button" className="button compact ghost" onClick={undo} disabled={!game.history.length || pos.turn !== 'w'}>Undo</button>
-        <button type="button" className="button compact" onClick={restart}>New game</button>
+        <button type="button" className="button compact ghost" onClick={undo} disabled={!game.history.length || pos.turn !== 'w'}>{t('Chess.undo')}</button>
+        <button type="button" className="button compact" onClick={restart}>{t('Chess.new_game')}</button>
       </div>
       <div className="chess-board">
         {pos.board.map((p, sq) => {
@@ -374,7 +376,7 @@ export function Chess({ onEscape, autoFocus }: { onEscape: () => void; autoFocus
           const target = targets.some((t) => t.to === sq);
           const cls = ['chess-sq', dark ? 'dark' : 'light', sq === picked && 'picked', target && (p || (targets.find((t) => t.to === sq)?.ep) ? 'capture' : 'move'), (game.last?.from === sq || game.last?.to === sq) && 'last', sq === king && 'check', sq === cursor && 'cursor'].filter(Boolean).join(' ');
           return (
-            <div key={sq} className={cls} onPointerDown={() => { setCursor(sq); choose(sq); host.current?.focus(); }} aria-label={`${sqName(sq)}${p ? `, ${p[0] === 'w' ? 'white' : 'black'} ${NAME[p[1] as Kind]}` : ''}`}>
+            <div key={sq} className={cls} onPointerDown={() => { setCursor(sq); choose(sq); host.current?.focus(); }} aria-label={`${sqName(sq)}${p ? `, ${p[0] === 'w' ? t('Chess.white') : t('Chess.black')} ${t(NAME[p[1] as Kind])}` : ''}`}>
               {p && <ChessPiece key={p} piece={p} className={game.last?.to === sq ? 'moved' : ''} />}
               {(sq & 7) === 0 && <i className="chess-rank">{8 - (sq >> 3)}</i>}
               {sq >> 3 === 7 && <i className="chess-file">{FILES[sq & 7]}</i>}
@@ -384,11 +386,11 @@ export function Chess({ onEscape, autoFocus }: { onEscape: () => void; autoFocus
         {over && (
           <div className="game-over">
             <b className="strong big">{status}</b>
-            <div className="row"><button type="button" className="button primary" onClick={restart}>New game</button></div>
+            <div className="row"><button type="button" className="button primary" onClick={restart}>{t('Chess.new_game')}</button></div>
           </div>
         )}
       </div>
-      <div className="small dim game-hint">Click a piece, then where it goes. Pawns promote to a queen.</div>
+      <div className="small dim game-hint">{t('Chess.hint')}</div>
     </div>
   );
 }

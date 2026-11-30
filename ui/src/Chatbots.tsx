@@ -5,17 +5,18 @@ import { ClaudeSetup } from './ClaudeSetup';
 import { WEB_BOTS, type WebBot } from './webbots';
 import { ui, useCore, useView } from './store';
 import { CopyButton, Select, Spinner } from './widgets';
+import { t, tOr, useTranslation, type TranslationKey } from './i18n';
 
 /** A chatbot that reached ScoutCode this recently is counted as connected. */
 const ACTIVE_MS = 5 * 60_000;
 
 function ago(ms: number, now: number): string {
   const s = Math.max(0, Math.round((now - ms) / 1000));
-  if (s < 10) return 'just now';
-  if (s < 60) return `${s}s ago`;
-  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
-  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
-  return `${Math.floor(s / 86400)}d ago`;
+  if (s < 10) return t('Chatbots.just_now');
+  if (s < 60) return t('Chatbots.seconds_ago', { n: s });
+  if (s < 3600) return t('Chatbots.minutes_ago', { n: Math.floor(s / 60) });
+  if (s < 86400) return t('Chatbots.hours_ago', { n: Math.floor(s / 3600) });
+  return t('Chatbots.days_ago', { n: Math.floor(s / 86400) });
 }
 
 /** Re-renders now and then, so "2m ago" stays true. */
@@ -43,14 +44,14 @@ const AUTO: Record<string, 'claude' | 'gemini'> = { 'claude-web': 'claude', gemi
  * The model menu's chatbot pages, by rail tab: each one's WEB_BOTS id. Claude Code and Grok Build are the models of
  * Claude and Grok, so their pages hold those too.
  */
-type Page = { bot: string; connector: string; provider?: 'codex' | 'claude' | 'grok'; name?: string; site?: string; app?: string };
+type Page = { bot: string; connector: TranslationKey; provider?: 'codex' | 'claude' | 'grok'; name?: string; site?: string; app?: string };
 /**
  * Each page has the chatbot's connector, and for Claude and Grok also its app's models (Claude Code, Grok Build). When only one of the two is set up, the page asks about the other.
  */
 const PAGES: Record<string, Page> = {
-  claude: { bot: 'claude-web', provider: 'claude', name: 'Claude', site: 'claude.ai', app: 'Claude Code', connector: 'Use Claude on claude.ai' },
-  grok: { bot: 'grok-web', provider: 'grok', name: 'Grok', site: 'grok.com', app: 'Grok Build', connector: 'Use Grok on grok.com' },
-  chatbots: { bot: 'any', connector: 'Connect another chatbot' },
+  claude: { bot: 'claude-web', provider: 'claude', name: 'Claude', site: 'claude.ai', app: 'Claude Code', connector: 'Chatbots.connector_claude' as TranslationKey },
+  grok: { bot: 'grok-web', provider: 'grok', name: 'Grok', site: 'grok.com', app: 'Grok Build', connector: 'Chatbots.connector_grok' as TranslationKey },
+  chatbots: { bot: 'any', connector: 'Chatbots.connector_other' as TranslationKey },
 };
 /** The pages that are only a chatbot: they list no models of their own. */
 export const CHATBOT_ONLY_PAGES = ['chatbots'];
@@ -71,18 +72,19 @@ export function linkedTo(botId: string, bots: Linked[]): Linked[] {
 
 /** How to add Scout to a chatbot yourself: its steps, the address to paste, and a way to open it. */
 function Steps({ bot, address }: { bot: WebBot; address: string }) {
+  const { t } = useTranslation();
   return (
     <div className="stack tight">
       <ol className="small how-to">
         {bot.steps.map((s, i) => (
           <li key={s.title}>
-            <b className="strong">{s.title}.</b> <span>{s.detail}</span>
+            <b className="strong">{tOr(`WebBots.${bot.id}_${i}_title`, s.title)}.</b> <span>{tOr(`WebBots.${bot.id}_${i}_detail`, s.detail)}</span>
             {i === 1 && <div className="row address"><span className="mono small ellipsis grow" title={address}>{address}</span><CopyButton text={address} /></div>}
           </li>
         ))}
-        <li>Start a chat and ask it to work on your project.</li>
+        <li>{t('Chatbots.start_chat')}</li>
       </ol>
-      {bot.url && <button type="button" className="button compact" onClick={() => openExternal(bot.url!)}>Open {bot.name}</button>}
+      {bot.url && <button type="button" className="button compact" onClick={() => openExternal(bot.url!)}>{t('Chatbots.open_bot', { name: bot.name })}</button>}
     </div>
   );
 }
@@ -95,6 +97,7 @@ const folderName = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
  * myself, with whether it's working on top and the rest under More options.
  */
 export function ChatbotsPanel({ close, botId, hideSetup = false }: { close: () => void; botId: string; hideSetup?: boolean }) {
+  const { t } = useTranslation();
   const link = useView('link');
   const cfg = useView('cfg');
   const modes = useCore((s) => s.statics.modes);
@@ -110,13 +113,13 @@ export function ChatbotsPanel({ close, botId, hideSetup = false }: { close: () =
   const last = link.log[link.log.length - 1];
 
   // One line on whether chatbots can reach Scout, and if not, the one thing to do about it.
-  const blocker = !cfg.hasKey ? 'Sign in to ScoutCode first.' : !link.cwd ? 'Open a project first: chatbots work in it.' : null;
+  const blocker = !cfg.hasKey ? t('Chatbots.sign_in_first') : !link.cwd ? t('Chatbots.open_project_first') : null;
   // The link can be up while this page's chatbot still isn't linked, so the headline is about that chatbot.
-  const who = botId === 'any' ? 'another chatbot' : bot.name;
+  const who = botId === 'any' ? t('Chatbots.another') : bot.name;
   const linked = connected.length > 0;
   const tone = blocker ? 'off' : linked ? 'on' : link.on ? 'wait' : 'off';
-  const headline = blocker ? 'Not ready' : linked ? `Connected to ${who}` : link.online ? `Waiting for ${who}` : link.on ? 'Connecting…' : link.wanted ? 'Not running' : 'Off';
-  const detail = blocker ?? (link.online || link.on ? `Working in ${folderName(link.cwd)}` : link.status || 'Turn it on to let chatbots use Scout here.');
+  const headline = blocker ? t('Chatbots.not_ready') : linked ? t('Chatbots.connected_to', { name: who }) : link.online ? t('Chatbots.waiting_for', { name: who }) : link.on ? t('Chatbots.connecting') : link.wanted ? t('Chatbots.not_running') : t('Chatbots.off');
+  const detail = blocker ?? (link.online || link.on ? t('Chatbots.working_in', { name: folderName(link.cwd) }) : link.status || t('Chatbots.turn_on_hint'));
 
   // Changing what chatbots may do restarts the link in the new mode.
   const setMode = (mode: string) => {
@@ -132,7 +135,7 @@ export function ChatbotsPanel({ close, botId, hideSetup = false }: { close: () =
           <b className="strong small">{headline}</b>
           <span className="tiny dim ellipsis" title={link.cwd}>{detail}</span>
         </div>
-        {!blocker && !link.on && <button type="button" className="button compact primary" onClick={() => act('toggleLink', { mode: '' })}>Turn on</button>}
+        {!blocker && !link.on && <button type="button" className="button compact primary" onClick={() => act('toggleLink', { mode: '' })}>{t('Chatbots.turn_on')}</button>}
       </div>}
 
       {connected.length > 0 && !adding ? (
@@ -140,19 +143,19 @@ export function ChatbotsPanel({ close, botId, hideSetup = false }: { close: () =
           {connected.map((b) => (
             <div key={b.name} className="row">
               <Dot tone={b.seen !== null && now - b.seen < ACTIVE_MS ? 'on' : 'off'} />
-              <span className="small grow ellipsis">{b.name} is connected</span>
+              <span className="small grow ellipsis">{t('Chatbots.is_connected', { name: b.name })}</span>
               <span className="tiny dim">{ago(b.seen!, now)}</span>
             </div>
           ))}
-          <div className="tiny dim">Ask it to work on your project. <button type="button" className="text-button" onClick={() => setAdding(true)}>Connect another</button></div>
+          <div className="tiny dim">{t('Chatbots.ask_work')} <button type="button" className="text-button" onClick={() => setAdding(true)}>{t('Chatbots.connect_another')}</button></div>
         </div>
       ) : hideSetup ? null : (
         <div className="stack">
           {AUTO[bot.id] ? (
             <>
               <div className="row chatbot-choice">
-                <button type="button" className={`button grow${how !== 'manual' ? ' primary' : ''}`} disabled={!!blocker} onClick={() => setHow('auto')}>Set it up for me</button>
-                <button type="button" className={`button grow${how === 'manual' ? ' primary' : ''}`} disabled={!!blocker} onClick={() => setHow('manual')}>I'll do it myself</button>
+                <button type="button" className={`button grow${how !== 'manual' ? ' primary' : ''}`} disabled={!!blocker} onClick={() => setHow('auto')}>{t('Chatbots.set_up_for_me')}</button>
+                <button type="button" className={`button grow${how === 'manual' ? ' primary' : ''}`} disabled={!!blocker} onClick={() => setHow('manual')}>{t('Chatbots.do_it_myself')}</button>
               </div>
               {how === 'auto' && <div className="link-card"><ClaudeSetup key={bot.id} address={address} disabled={!cfg.hasKey} bare bot={AUTO[bot.id]} /></div>}
               {how === 'manual' && <Steps bot={bot} address={address} />}
@@ -169,31 +172,31 @@ export function ChatbotsPanel({ close, botId, hideSetup = false }: { close: () =
             <div className="row"><Spinner /><span className="mono small ellipsis grow" title={link.running}>{link.running.split('\n')[0]}</span></div>
           ) : last && (
             <div className="row">
-              <span className={`tiny ${last.ok ? 'green' : 'red'}`}>{last.ok ? 'Done' : 'Failed'}</span>
+              <span className={`tiny ${last.ok ? 'green' : 'red'}`}>{last.ok ? t('Chatbots.done') : t('Chatbots.failed')}</span>
               <span className="mono small ellipsis grow" title={`${last.tool} ${last.label}`}>{last.tool} <span className="dim">{last.label.split('\n')[0]}</span></span>
               <span className="tiny dim">{ago(last.at, now)}</span>
             </div>
           )}
           {link.edits.length > 0 && (
             <button type="button" className="button compact" onClick={() => { ui.set({ dockOpen: true, dockTab: 'changes' }); close(); }}>
-              Review {link.edits.length} changed file{link.edits.length === 1 ? '' : 's'} <span className="green">+{added}</span> <span className="red">−{removed}</span>
+              {link.edits.length === 1 ? t('Chatbots.review_one', { n: link.edits.length }) : t('Chatbots.review_many', { n: link.edits.length })} <span className="green">+{added}</span> <span className="red">−{removed}</span>
             </button>
           )}
         </div>
       )}
 
       <details className="stack tight chatbot-more">
-        <summary className="tiny dim">More options</summary>
+        <summary className="tiny dim">{t('Chatbots.more_options')}</summary>
         <div className="stat-row">
-          <span className="small dim">May do without asking</span>
+          <span className="small dim">{t('Chatbots.may_do')}</span>
           <Select className="input select" value={link.mode ?? 'default'} disabled={!!blocker} onChange={(e) => setMode(e.target.value)}>
             {modes.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
           </Select>
         </div>
-        {link.mode === 'yolo' && <div className="tiny red">Yolo lets a chatbot run any command here without asking.</div>}
-        <div className="tiny dim">Anything else waits for your OK in Scout, with a notification.</div>
-        {link.on && <button type="button" className="text-button tiny" onClick={() => act('toggleLink', { mode: '' })}>Turn the link off</button>}
-        <div className="tiny dim">Nothing is spent on ScoutCode. Apps on this PC (Claude Desktop, Cursor) and unlinking: <button type="button" className="text-button" onClick={() => { openSettings(); close(); }}>Settings &gt; Chatbots</button>.</div>
+        {link.mode === 'yolo' && <div className="tiny red">{t('Chatbots.yolo_warning')}</div>}
+        <div className="tiny dim">{t('Chatbots.waits_ok')}</div>
+        {link.on && <button type="button" className="text-button tiny" onClick={() => act('toggleLink', { mode: '' })}>{t('Chatbots.turn_link_off')}</button>}
+        <div className="tiny dim">{t('Chatbots.nothing_spent')} <button type="button" className="text-button" onClick={() => { openSettings(); close(); }}>{t('Chatbots.settings_chatbots')}</button>.</div>
       </details>
     </div>
   );
@@ -204,6 +207,7 @@ export function ChatbotsPanel({ close, botId, hideSetup = false }: { close: () =
  * so the chatbot and its models are one place.
  */
 export function ChatbotPage({ tab, close }: { tab: string; close: () => void }) {
+  const { t } = useTranslation();
   const cfg = useView('cfg');
   const link = useView('link');
   const { bot: botId, provider, name, site, app, connector } = PAGES[tab];
@@ -221,32 +225,32 @@ export function ChatbotPage({ tab, close }: { tab: string; close: () => void }) 
     <div className="stack chatbot-page">
       {neither && (
         <div className="card-note stack tight">
-          <b className="strong small">Models from {app}</b>
-          <div className="small dim">{note}</div>
+          <b className="strong small">{t('Chatbots.models_from', { app: app ?? '' })}</b>
+          <div className="small dim">{t(note)}</div>
           {provider === 'grok' ? <GrokEntry /> : <SignInEntry which={provider!} compact />}
         </div>
       )}
       {oneSide && !answered && (signedIn ? (
         <div className="card-note stack tight">
-          <b className="strong small">Do you want to use {name} via {site} for free?</b>
+          <b className="strong small">{t('Chatbots.use_free', { name: name ?? '', site: site ?? '' })}</b>
           <div className="row">
-            <button type="button" className="button compact primary" onClick={() => { setAnswered(true); connectorRef.current?.scrollIntoView({ block: 'start' }); }}>Yes</button>
-            <button type="button" className="button compact" onClick={() => setAnswered(true)}>Not now</button>
+            <button type="button" className="button compact primary" onClick={() => { setAnswered(true); connectorRef.current?.scrollIntoView({ block: 'start' }); }}>{t('Chatbots.yes')}</button>
+            <button type="button" className="button compact" onClick={() => setAnswered(true)}>{t('Chatbots.not_now')}</button>
           </div>
         </div>
       ) : (
         <div className="card-note stack tight">
-          <b className="strong small">Do you want to use {app} models too?</b>
+          <b className="strong small">{t('Chatbots.use_app_models', { app: app ?? '' })}</b>
           {signingIn ? (provider === 'grok' ? <GrokEntry /> : <SignInEntry which={provider!} compact />) : (
             <div className="row">
-              <button type="button" className="button compact primary" onClick={() => setSigningIn(true)}>Yes</button>
-              <button type="button" className="button compact" onClick={() => setAnswered(true)}>Not now</button>
+              <button type="button" className="button compact primary" onClick={() => setSigningIn(true)}>{t('Chatbots.yes')}</button>
+              <button type="button" className="button compact" onClick={() => setAnswered(true)}>{t('Chatbots.not_now')}</button>
             </div>
           )}
         </div>
       ))}
       <section ref={connectorRef} className="stack tight">
-        <b className="strong small">{connector}</b>
+        <b className="strong small">{t(connector)}</b>
         {/* The question comes first: the setup steps show once it's answered. */}
         <ChatbotsPanel key={botId} close={close} botId={botId} hideSetup={oneSide && signedIn && !answered} />
       </section>

@@ -5,6 +5,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as KE, type ReactNode } from 'react';
 import { invoke, openExternal } from '../api';
 import { ui, useUi, useView } from '../store';
+import { t, tOr, useTranslation, type TranslationKey } from '../i18n';
 import { Markdown } from '../Transcript';
 import { ScoutLogo } from '../logo';
 import { CodeAgentItem } from './CodeAgent';
@@ -64,10 +65,10 @@ const when = (iso: string) => {
 
 /** What it's up to, in a few words. Empty while it's only thinking: that shows as the typing dots, nothing more. */
 const statusLine = (a: Agent) => {
-  if (a.status === 'sleeping' && a.wakeAt) return `Sleeping until ${when(a.wakeAt)}`;
+  if (a.status === 'sleeping' && a.wakeAt) return t('Agent.sleeping_until', { time: when(a.wakeAt) });
   if (a.status === 'thinking') return '';
   if ((a.status === 'working' || a.status === 'waiting') && a.activity) return a.activity;
-  return STATUS_TEXT[a.status];
+  return STATUS_TEXT[a.status] && tOr(`Agent.status_${a.status}`, STATUS_TEXT[a.status]);
 };
 
 export function AgentPage() {
@@ -79,6 +80,7 @@ export function AgentPage() {
   const agent = list?.find((a) => a.id === selected) ?? null;
   const scheduled = list?.find((a) => a.id === schedulesFor) ?? null;
   const { hasKey } = useView('cfg');
+  const { t } = useTranslation();
   // Agents live on the ScoutCode account: signed out (a guest), there's nothing to load, only a way in.
   if (!hasKey) {
     return (
@@ -86,10 +88,10 @@ export function AgentPage() {
         <section className="agent-main">
           <div className="agent-welcome">
             <Avatar shape="blob" color="#7c5cff" status="waiting" size={72} />
-            <h1>Meet your agents</h1>
-            <p className="dim">They work on their own computer in the cloud, even when this app is closed. Sign in to ScoutCode to make your first one.</p>
+            <h1>{t('Agent.meet_title')}</h1>
+            <p className="dim">{t('Agent.signed_out_body')}</p>
             <button type="button" className="agent-pill-btn" onClick={() => ui.set({ onboarding: true, onboardingMode: 'agent' })}>
-              <Icon name="user" size={14} /> Sign in and meet your agent
+              <Icon name="user" size={14} /> {t('Agent.sign_in_meet')}
             </button>
           </div>
         </section>
@@ -137,6 +139,7 @@ function AgentsHead({ children }: { children?: ReactNode }) {
 }
 
 function AgentList() {
+  const { t } = useTranslation();
   const list = useAgents((s) => s.list) ?? [];
   const max = useAgents((s) => s.max);
   const selected = useAgents((s) => s.selected);
@@ -149,15 +152,15 @@ function AgentList() {
     <div className="agent-block">
       <AgentsHead>
         <span className="grow" />
-        <IconButton icon="plus" tip={list.length >= max ? `You can have up to ${max} agents` : 'New agent'} size={26} disabled={list.length >= max} onClick={() => agentStore.set({ editing: 'new' })} />
+        <IconButton icon="plus" tip={list.length >= max ? t('Agent.max_agents', { n: max }) : t('Agent.new_agent')} size={26} disabled={list.length >= max} onClick={() => agentStore.set({ editing: 'new' })} />
       </AgentsHead>
       <div className="agent-list-items">
         {list.map((a) => (
           <button key={a.id} type="button" className={`agent-item ${a.id === highlighted ? 'on' : ''}`} onClick={() => { agentStore.set({ selected: a.id }); ui.set({ page: 'agent' }); }}>
             <Avatar shape={a.shape} color={a.color} status={a.status} kind={a.activityKind} size={32} />
             <span className="agent-item-text">
-              <span className="agent-item-name">{a.name}{a.id === primary && <span className="agent-primary" title="Primary agent"><Icon name="star" size={10} /></span>}</span>
-              <span className={`agent-item-sub st-${a.status}`}>{(a.status === 'idle' || !statusLine(a)) && a.last ? a.last.text || 'Sent a file' : statusLine(a)}</span>
+              <span className="agent-item-name">{a.name}{a.id === primary && <span className="agent-primary" title={t('Agent.primary_agent')}><Icon name="star" size={10} /></span>}</span>
+              <span className={`agent-item-sub st-${a.status}`}>{(a.status === 'idle' || !statusLine(a)) && a.last ? a.last.text || t('Agent.sent_file') : statusLine(a)}</span>
             </span>
             {a.unread > 0 && a.id !== selected && <span className="agent-unread">{a.unread > 9 ? '9+' : a.unread}</span>}
           </button>
@@ -169,19 +172,21 @@ function AgentList() {
 }
 
 function Welcome() {
+  const { t } = useTranslation();
   return (
     <div className="agent-welcome">
       <Avatar shape="circle" color="#e8e8e8" status="idle" size={72} />
-      <h1>Meet your agents</h1>
-      <p className="dim">Each one works on its own computer in the cloud, even when this app is closed, and sends you what it makes.</p>
+      <h1>{t('Agent.meet_title')}</h1>
+      <p className="dim">{t('Agent.welcome_body')}</p>
       <button type="button" className="agent-pill-btn" onClick={() => agentStore.set({ editing: 'new' })}>
-        <Icon name="plus" size={14} /> Create an agent
+        <Icon name="plus" size={14} /> {t('Agent.create_agent')}
       </button>
     </div>
   );
 }
 
 function AgentChat({ agent }: { agent: Agent }) {
+  const { t } = useTranslation();
   const chat = useAgents((s) => s.chats[agent.id]);
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
@@ -267,17 +272,17 @@ function AgentChat({ agent }: { agent: Agent }) {
         <div className="agent-head-text">
           <b>{agent.name}</b>
           <span className="tiny dim ellipsis">
-            {agent.title || 'Agent'}
+            {agent.title || t('Agent.default_title')}
             {line && <> · <span className={`st-${agent.status}`}>{line}</span></>}
           </span>
         </div>
         <span className="grow" />
-        {(busy || agent.status === 'sleeping' || agent.status === 'waiting') && <IconButton icon="stop" tip="Stop what it’s doing" size={28} onClick={() => void stopAgent(agent.id)} />}
+        {(busy || agent.status === 'sleeping' || agent.status === 'waiting') && <IconButton icon="stop" tip={t('Agent.stop_tip')} size={28} onClick={() => void stopAgent(agent.id)} />}
         <span className="agent-sched-btn">
-          <IconButton icon="clock" tip="Timers, alarms and recurring tasks" size={28} onClick={() => agentStore.set({ schedulesFor: agent.id })} />
+          <IconButton icon="clock" tip={t('Agent.timers_tip')} size={28} onClick={() => agentStore.set({ schedulesFor: agent.id })} />
           {(agent.schedules ?? 0) > 0 && <span className="agent-sched-count">{agent.schedules}</span>}
         </span>
-        <IconButton icon="pencil" tip="Edit agent" size={28} onClick={() => agentStore.set({ editing: agent.id })} />
+        <IconButton icon="pencil" tip={t('Agent.edit_tip')} size={28} onClick={() => agentStore.set({ editing: agent.id })} />
       </header>
       <div
         className="agent-scroll"
@@ -301,7 +306,7 @@ function AgentChat({ agent }: { agent: Agent }) {
             <div className="agent-hero">
               <Avatar shape={agent.shape} color={agent.color} status={agent.status} kind={agent.activityKind} size={96} />
               <b>{agent.name}</b>
-              <span className="dim">{agent.title || 'Your agent'}</span>
+              <span className="dim">{agent.title || t('Agent.your_agent')}</span>
             </div>
           )}
           {messages.map((m, i) => (
@@ -323,20 +328,23 @@ function AgentChat({ agent }: { agent: Agent }) {
 
 /** Memoized: the chat re-renders on every status change, and parsing every message's Markdown again each time made scrolling choppy. */
 const MessageView = memo(function MessageView({ m, agentId, first }: { m: Message; agentId: string; first: boolean }) {
+  const { t } = useTranslation();
   if (m.role === 'user') {
     const files = m.data && 'files' in m.data ? m.data.files ?? [] : [];
+    const reactions = m.data && 'reactions' in m.data ? m.data.reactions ?? [] : [];
     const failed = m.local?.state === 'failed';
     return (
       <div className={`agent-msg user ${failed ? 'failed' : ''}`}>
-        <div className="agent-bubble-user">
+        <div className={`agent-bubble-user ${reactions.length ? 'reacted' : ''}`}>
           {m.text}
           {files.length > 0 && <div className="agent-files">{files.map((f) => <span key={f.id} className="agent-file"><Icon name="paperclip" size={11} />{f.name}</span>)}</div>}
+          {reactions.length > 0 && <div className="agent-reactions" title={t('Agent.reacted_by')}>{reactions.map((e) => <span key={e}>{e}</span>)}</div>}
         </div>
         {failed && (
           <div className="agent-unsent tiny">
-            <span title={m.local?.error}>Didn’t send{m.local?.error ? `: ${m.local.error}` : ''}</span>
-            <button type="button" onClick={() => retrySend(agentId, m)}>Retry</button>
-            <button type="button" onClick={() => discardUnsent(agentId, m)}>Remove</button>
+            <span title={m.local?.error}>{m.local?.error ? t('Agent.didnt_send_error', { error: m.local.error }) : t('Agent.didnt_send')}</span>
+            <button type="button" onClick={() => retrySend(agentId, m)}>{t('Agent.retry')}</button>
+            <button type="button" onClick={() => discardUnsent(agentId, m)}>{t('Agent.remove')}</button>
           </div>
         )}
       </div>
@@ -402,17 +410,18 @@ const kindOf = (f: AgentFile): FileKind => {
   if (t.startsWith('text/') || /json|xml|javascript|yaml|toml|x-sh|x-python/.test(t) || TEXT_EXT.test(f.name)) return 'text';
   return 'other';
 };
-const KIND_LABEL: Record<FileKind, string> = { image: 'Image', pdf: 'PDF', video: 'Video', audio: 'Audio', html: 'Web page', markdown: 'Document', text: 'Text', other: 'File' };
+const KIND_LABEL: Record<FileKind, TranslationKey> = { image: 'Agent.kind_image', pdf: 'Agent.kind_pdf', video: 'Agent.kind_video', audio: 'Agent.kind_audio', html: 'Agent.kind_html', markdown: 'Agent.kind_markdown', text: 'Agent.kind_text', other: 'Agent.kind_other' };
 const extOf = (f: AgentFile) => (f.name.includes('.') ? f.name.split('.').pop()!.slice(0, 4).toUpperCase() : 'FILE');
 
 /** An image the agent sent: inline, opening in the viewer when clicked. */
 function SentImage({ agentId, f }: { agentId: string; f: AgentFile }) {
+  const { t } = useTranslation();
   const { url, err } = useFileUrl(agentId, f);
   const [open, setOpen] = useState(false);
   if (err) return <SentFile agentId={agentId} f={f} />;
   return (
     <>
-      <button type="button" className={`agent-img ${url ? '' : 'loading'}`} onClick={() => url && setOpen(true)} aria-label={`Open ${f.name}`}>
+      <button type="button" className={`agent-img ${url ? '' : 'loading'}`} onClick={() => url && setOpen(true)} aria-label={t('Agent.open_file', { name: f.name })}>
         {url ? <img src={url} alt={f.name} draggable={false} /> : <Spinner />}
       </button>
       {open && <FileViewer agentId={agentId} f={f} onClose={() => setOpen(false)} />}
@@ -422,6 +431,7 @@ function SentImage({ agentId, f }: { agentId: string; f: AgentFile }) {
 
 /** Any other file the agent sent: a card that opens it in the viewer, or saves it when it can't be shown. */
 function SentFile({ agentId, f }: { agentId: string; f: AgentFile }) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [want, setWant] = useState(false);
   const [saveErr, setSaveErr] = useState<string | null>(null);
@@ -442,10 +452,10 @@ function SentFile({ agentId, f }: { agentId: string; f: AgentFile }) {
           <span className="agent-filecard-icon">{extOf(f)}</span>
           <span className="agent-filecard-text">
             <span className="agent-filecard-name">{f.name}</span>
-            <span className="agent-filecard-sub">{loadErr ? 'Unavailable' : saveErr ? "Couldn't save it" : `${KIND_LABEL[kind]} · ${size(f.size)}`}</span>
+            <span className="agent-filecard-sub">{loadErr ? t('Agent.unavailable') : saveErr ? t('Agent.couldnt_save') : t('Agent.kind_size', { kind: t(KIND_LABEL[kind]), size: size(f.size) })}</span>
           </span>
         </button>
-        <button type="button" className="agent-filecard-dl" aria-label={`Download ${f.name}`} title="Download" onClick={() => setWant(true)}>
+        <button type="button" className="agent-filecard-dl" aria-label={t('Agent.download_file', { name: f.name })} title={t('Agent.download')} onClick={() => setWant(true)}>
           {want && !url && !err ? <Spinner /> : <Icon name="download" size={15} />}
         </button>
       </div>
@@ -456,6 +466,7 @@ function SentFile({ agentId, f }: { agentId: string; f: AgentFile }) {
 
 /** A file, big, over the app: images, PDFs, video, audio, web pages and text. Esc or a click outside closes it. */
 function FileViewer({ agentId, f, onClose }: { agentId: string; f: AgentFile; onClose: () => void }) {
+  const { t } = useTranslation();
   const { url, err } = useFileUrl(agentId, f);
   const [saveErr, setSaveErr] = useState<string | null>(null);
   const kind = kindOf(f);
@@ -502,7 +513,7 @@ function FileViewer({ agentId, f, onClose }: { agentId: string; f: AgentFile; on
   ) : (
     <div className="agent-viewer-msg">
       <span className="agent-filecard-icon big">{extOf(f)}</span>
-      <p>This file can’t be shown here. Download it to open it.</p>
+      <p>{t('Agent.cant_show')}</p>
     </div>
   );
   return (
@@ -511,11 +522,11 @@ function FileViewer({ agentId, f, onClose }: { agentId: string; f: AgentFile; on
         <span className="agent-viewer-name ellipsis">{f.name}</span>
         <span className="agent-viewer-size">{size(f.size)}</span>
         <span className="grow" />
-        {saveErr && <span className="agent-viewer-size red" title={saveErr}>Couldn't save it</span>}
+        {saveErr && <span className="agent-viewer-size red" title={saveErr}>{t('Agent.couldnt_save')}</span>}
         <button type="button" className="agent-viewer-btn" disabled={!url} onClick={() => { setSaveErr(null); if (url) saveAs(url, f.name).catch((e) => setSaveErr(String(e))); }}>
-          <Icon name="download" size={13} /> Download
+          <Icon name="download" size={13} /> {t('Agent.download')}
         </button>
-        <button type="button" className="agent-viewer-x" aria-label="Close" onClick={onClose}>
+        <button type="button" className="agent-viewer-x" aria-label={t('Agent.close')} onClick={onClose}>
           <Icon name="close" size={14} />
         </button>
       </div>
@@ -527,6 +538,7 @@ function FileViewer({ agentId, f, onClose }: { agentId: string; f: AgentFile; on
 }
 
 function CardView({ m, agentId }: { m: Message; agentId: string }) {
+  const { t } = useTranslation();
   const card = (m.data ?? { kind: 'notice' }) as Card;
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -548,23 +560,23 @@ function CardView({ m, agentId }: { m: Message; agentId: string }) {
   if (card.kind === 'secret') return <SecretCard m={m} card={card} agentId={agentId} />;
   if (card.kind === 'command' || (card.kind === 'approval' && card.risky)) {
     const isCmd = card.kind === 'command';
-    const where = isCmd && card.where === 'pc' ? 'this PC' : 'its computer';
+    const where = isCmd && card.where === 'pc' ? t('Agent.this_pc') : t('Agent.its_computer');
     return (
       <div className={`agent-card kind-${isCmd ? 'local' : 'approval'} ${card.risky ? 'risky' : ''} ${answered ? 'answered' : ''}`}>
         <div className="agent-card-head">
           <Icon name={card.risky ? 'shield' : 'terminal'} size={14} />
-          <span>{card.risky ? 'Needs your OK' : m.text}</span>
+          <span>{card.risky ? t('Agent.needs_ok') : m.text}</span>
         </div>
         {card.risky && card.reason && <div className="agent-card-reason">{card.reason}</div>}
         {isCmd ? <pre className="agent-card-cmd">{card.command}</pre> : <div className="agent-card-detail">{card.action}{card.details ? `\n${card.details}` : ''}</div>}
-        {isCmd && !answered && <div className="tiny dim">Runs on {where}.{card.setup ? ' Always allow lets commands run without asking; you’ll still be asked about ones it marks risky.' : ''}</div>}
+        {isCmd && !answered && <div className="tiny dim">{t('Agent.runs_on', { where })}{card.setup ? ` ${t('Agent.always_allow_note')}` : ''}</div>}
         {answered ? (
-          <div className={`agent-card-answer ${answered}`}>{answered === 'approve' ? (card.kind === 'command' && card.always ? 'Allowed, and commands run without asking from now on' : 'Approved') : 'Denied'}</div>
+          <div className={`agent-card-answer ${answered}`}>{answered === 'approve' ? (card.kind === 'command' && card.always ? t('Agent.allowed_always') : t('Agent.approved')) : t('Agent.denied')}</div>
         ) : (
           <div className="agent-card-actions">
-            <button type="button" className="button primary" disabled={busy} onClick={() => run(() => answerCard(agentId, m.id, 'approve'))}>{busy ? <Spinner /> : isCmd && !card.risky ? (card.setup ? 'Allow once' : 'Run it') : 'Approve'}</button>
-            {isCmd && !card.risky && <button type="button" className="button" disabled={busy} onClick={() => run(() => answerCard(agentId, m.id, 'always'))}>Always allow</button>}
-            <button type="button" className="button" disabled={busy} onClick={() => run(() => answerCard(agentId, m.id, 'deny'))}>Deny</button>
+            <button type="button" className="button primary" disabled={busy} onClick={() => run(() => answerCard(agentId, m.id, 'approve'))}>{busy ? <Spinner /> : isCmd && !card.risky ? (card.setup ? t('Agent.allow_once') : t('Agent.run_it')) : t('Agent.approve')}</button>
+            {isCmd && !card.risky && <button type="button" className="button" disabled={busy} onClick={() => run(() => answerCard(agentId, m.id, 'always'))}>{t('Agent.always_allow')}</button>}
+            <button type="button" className="button" disabled={busy} onClick={() => run(() => answerCard(agentId, m.id, 'deny'))}>{t('Agent.deny')}</button>
           </div>
         )}
         {err && <p className="tiny agent-err">{err}</p>}
@@ -581,24 +593,24 @@ function CardView({ m, agentId }: { m: Message; agentId: string }) {
       {card.kind === 'local' && <pre className="agent-card-cmd">{card.command}</pre>}
       {(card.kind === 'approval' || card.kind === 'local') &&
         (answered ? (
-          <div className={`agent-card-answer ${answered}`}>{answered === 'approve' ? (card.kind === 'local' ? 'Ran on your PC' : 'Approved') : 'Denied'}</div>
+          <div className={`agent-card-answer ${answered}`}>{answered === 'approve' ? (card.kind === 'local' ? t('Agent.ran_on_pc') : t('Agent.approved')) : t('Agent.denied')}</div>
         ) : (
           <div className="agent-card-actions">
-            <button type="button" className="button primary" disabled={busy} onClick={() => run(() => answerCard(agentId, m.id, 'approve'))}>{busy ? <Spinner /> : card.kind === 'local' ? 'Run it' : 'Approve'}</button>
-            <button type="button" className="button" disabled={busy} onClick={() => run(() => answerCard(agentId, m.id, 'deny'))}>Deny</button>
+            <button type="button" className="button primary" disabled={busy} onClick={() => run(() => answerCard(agentId, m.id, 'approve'))}>{busy ? <Spinner /> : card.kind === 'local' ? t('Agent.run_it') : t('Agent.approve')}</button>
+            <button type="button" className="button" disabled={busy} onClick={() => run(() => answerCard(agentId, m.id, 'deny'))}>{t('Agent.deny')}</button>
           </div>
         ))}
       {card.kind === 'auth' &&
         (answered ? (
-          <div className="agent-card-answer approve">Signed in to {card.name}</div>
+          <div className="agent-card-answer approve">{t('Agent.signed_in_to', { name: card.name })}</div>
         ) : (
           <div className="agent-card-actions">
-            <button type="button" className="button primary" onClick={() => openExternal(card.url)}>Sign in to {card.name}</button>
+            <button type="button" className="button primary" onClick={() => openExternal(card.url)}>{t('Agent.sign_in_to', { name: card.name })}</button>
           </div>
         ))}
       {card.kind === 'open' && (
         <div className="agent-card-actions">
-          <button type="button" className="button primary" onClick={() => openExternal(card.url)}>Open in your browser</button>
+          <button type="button" className="button primary" onClick={() => openExternal(card.url)}>{t('Agent.open_in_browser')}</button>
           <span className="tiny dim ellipsis">{card.url}</span>
         </div>
       )}
@@ -609,6 +621,7 @@ function CardView({ m, agentId }: { m: Message; agentId: string }) {
 
 /** What an app needs to connect, typed in here: the values go to the site's copy of the connection, never the chat. */
 function SecretCard({ m, card, agentId }: { m: Message; card: Extract<Card, { kind: 'secret' }>; agentId: string }) {
+  const { t } = useTranslation();
   const [values, setValues] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -628,19 +641,19 @@ function SecretCard({ m, card, agentId }: { m: Message; card: Extract<Card, { ki
     <div className={`agent-card kind-auth ${card.answer ? 'answered' : ''}`}>
       <div className="agent-card-head"><Icon name="key" size={14} /><span>{m.text}</span></div>
       {card.answer ? (
-        <div className="agent-card-answer approve">Saved. {card.name} is connected.</div>
+        <div className="agent-card-answer approve">{t('Agent.saved_connected', { name: card.name })}</div>
       ) : (
         <>
           {card.fields.map((f) => (
             <label key={f.key} className="agent-secret-field">
-              <span>{f.key === 'token' ? 'Access token' : f.label}{f.optional ? <i className="dim"> (optional)</i> : null}</span>
+              <span>{f.key === 'token' ? t('Agent.access_token') : f.label}{f.optional ? <i className="dim"> {t('Agent.optional')}</i> : null}</span>
               {f.hint && <span className="tiny dim">{f.hint}</span>}
               <input type="password" autoComplete="off" spellCheck={false} value={values[f.key] ?? ''} onChange={(e) => setValues({ ...values, [f.key]: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && ready && !busy && void save()} />
             </label>
           ))}
           <div className="agent-card-actions">
-            <button type="button" className="button primary" disabled={busy || !ready} onClick={() => void save()}>{busy ? <Spinner /> : 'Save'}</button>
-            <span className="tiny dim">Kept with this connection on ScoutCode’s servers. Your agent never sees it.</span>
+            <button type="button" className="button primary" disabled={busy || !ready} onClick={() => void save()}>{busy ? <Spinner /> : t('Agent.save')}</button>
+            <span className="tiny dim">{t('Agent.secret_note')}</span>
           </div>
         </>
       )}
@@ -679,12 +692,13 @@ function ring() {
 
 /** A timer, alarm or recurring task going off. Rings when it arrives while the app is open. */
 function AlarmCard({ m, card }: { m: Message; card: Extract<Card, { kind: 'alarm' }> }) {
+  const { t } = useTranslation();
   useEffect(() => {
     if (rung.has(m.id) || Date.now() - Date.parse(m.created_at) > RING_FOR_MS) return;
     rung.add(m.id);
     ring();
   }, [m.id]);
-  const what = card.type === 'timer' ? 'Timer' : card.type === 'alarm' ? 'Alarm' : 'Scheduled';
+  const what = card.type === 'timer' ? t('Agent.timer') : card.type === 'alarm' ? t('Agent.alarm') : t('Agent.scheduled');
   return (
     <div className="agent-card kind-alarm">
       <div className="agent-card-head">
@@ -699,9 +713,10 @@ function AlarmCard({ m, card }: { m: Message; card: Extract<Card, { kind: 'alarm
 
 /** The popup for a tool the user hasn't allowed yet: a card in the chat with the switch right in it. */
 function PermissionCard({ setting, text }: { setting: 'localAccess'; text: string }) {
+  const { t } = useTranslation();
   const on = useAgents((s) => s.prefs[setting]);
-  const what = 'Local access';
-  const why = 'Lets your agents run commands on this PC and open pages in your browser. Commands ask you first unless you choose Auto-accept in Settings.';
+  const what = t('Agent.local_access');
+  const why = t('Agent.local_access_why');
   return (
     <div className="agent-card kind-permission">
       <div className="agent-card-head"><Icon name="lock" size={14} /><span>{text}</span></div>
@@ -712,12 +727,13 @@ function PermissionCard({ setting, text }: { setting: 'localAccess'; text: strin
         </div>
         <Toggle on={on} label={what} onChange={(v) => setPrefs({ [setting]: v })} />
       </div>
-      {on && <div className="agent-card-answer approve">Turned on. Tell your agent to try again.</div>}
+      {on && <div className="agent-card-answer approve">{t('Agent.turned_on')}</div>}
     </div>
   );
 }
 
 function AgentComposer({ agent }: { agent: Agent }) {
+  const { t } = useTranslation();
   const [text, setText] = useState('');
   const [files, setFiles] = useState<File[]>([]);
   const input = useRef<HTMLInputElement>(null);
@@ -728,7 +744,7 @@ function AgentComposer({ agent }: { agent: Agent }) {
   useEffect(() => {
     const drop = (e: Event) => {
       const { files: got, error } = (e as CustomEvent<AgentDrop>).detail;
-      setDropErr(error ?? (files.length + got.length > 10 ? 'A message can have up to 10 attachments.' : null));
+      setDropErr(error ?? (files.length + got.length > 10 ? t('Agent.max_attachments') : null));
       if (got.length) setFiles((had) => [...had, ...got].slice(0, 10));
       area.current?.focus();
     };
@@ -760,21 +776,21 @@ function AgentComposer({ agent }: { agent: Agent }) {
         <div className="agent-files">
           {(dropErr ?? fileErr) && <span className="agent-file red">{dropErr ?? fileErr}</span>}
           {files.map((f, i) => (
-            <span key={`${f.name}${i}`} className="agent-file" title={f.type === FOLDER_TYPE ? `The folder ${f.name.replace(/\.zip$/, '')}, zipped` : undefined}>
+            <span key={`${f.name}${i}`} className="agent-file" title={f.type === FOLDER_TYPE ? t('Agent.folder_zipped', { name: f.name.replace(/\.zip$/, '') }) : undefined}>
               <Icon name={f.type === FOLDER_TYPE ? 'folder' : 'paperclip'} size={11} />{f.type === FOLDER_TYPE ? f.name.replace(/\.zip$/, '') : f.name}
-              <button type="button" aria-label={`Remove ${f.name}`} onClick={() => setFiles(files.filter((_, j) => j !== i))}><Icon name="close" size={10} /></button>
+              <button type="button" aria-label={t('Agent.remove_file', { name: f.name })} onClick={() => setFiles(files.filter((_, j) => j !== i))}><Icon name="close" size={10} /></button>
             </span>
           ))}
         </div>
       )}
       <div className="agent-composer-box">
-        <IconButton icon="plus" tip="Attach files" size={30} onClick={() => input.current?.click()} />
+        <IconButton icon="plus" tip={t('Agent.attach_files')} size={30} onClick={() => input.current?.click()} />
         <input ref={input} type="file" multiple hidden onChange={(e) => { setFiles([...files, ...Array.from(e.target.files ?? [])].slice(0, 10)); e.target.value = ''; }} />
         <textarea
           ref={area}
           rows={1}
           value={text}
-          placeholder={`Message ${agent.name}…`}
+          placeholder={t('Agent.message_placeholder', { name: agent.name })}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={key}
           onPaste={(e) => {
@@ -785,7 +801,7 @@ function AgentComposer({ agent }: { agent: Agent }) {
             }
           }}
         />
-        <button type="button" className="agent-send" aria-label="Send" disabled={(!text.trim() && !files.length) || blocked} onClick={send}>
+        <button type="button" className="agent-send" aria-label={t('Agent.send')} disabled={(!text.trim() && !files.length) || blocked} onClick={send}>
           <Icon name="arrowUp" size={16} />
         </button>
       </div>
@@ -794,13 +810,26 @@ function AgentComposer({ agent }: { agent: Agent }) {
   );
 }
 
-const size = (n: number) => (n < 1024 ? `${n} B` : n < 1 << 20 ? `${Math.round(n / 1024)} KB` : `${(n / (1 << 20)).toFixed(1)} MB`);
+const size = (n: number) => (n < 1024 ? t('Agent.size_b', { n }) : n < 1 << 20 ? t('Agent.size_kb', { n: Math.round(n / 1024) }) : t('Agent.size_mb', { n: (n / (1 << 20)).toFixed(1) }));
+
+/** The shape names, as the picker's tooltips and labels read them. */
+const SHAPE_LABEL: Record<string, TranslationKey> = {
+  circle: 'Agent.shape_circle',
+  blob: 'Agent.shape_blob',
+  square: 'Agent.shape_square',
+  triangle: 'Agent.shape_triangle',
+  hexagon: 'Agent.shape_hexagon',
+  star: 'Agent.shape_star',
+  diamond: 'Agent.shape_diamond',
+  ghost: 'Agent.shape_ghost',
+};
 
 /**
  * The New agent window (`id` 'new', or 'new:<template>' to open on a template) or an agent's settings. A new agent
  * starts on the templates (AgentTemplates.tsx); an action agent made from one also has its trigger settings here.
  */
 function Editor({ id }: { id: string }) {
+  const { t } = useTranslation();
   const isNew = id === 'new' || id.startsWith('new:');
   const existing = useAgents((s) => (isNew ? null : s.list?.find((a) => a.id === id) ?? null));
   const templates = useAgents((s) => s.templates);
@@ -853,44 +882,44 @@ function Editor({ id }: { id: string }) {
     <Modal onClose={close} className="agent-editor">
       <div className="agent-editor-preview">
         <Avatar shape={look.shape} color={look.color} status="idle" size={96} />
-        <b>{look.name || 'Your agent'}</b>
-        <span className="tiny dim">{look.title || 'Agent'}</span>
-        {trigger && startsOn && <span className="agent-starts" title="An action agent: it starts by itself">⚡ Starts when {startsOn.charAt(0).toLowerCase() + startsOn.slice(1)}</span>}
+        <b>{look.name || t('Agent.your_agent')}</b>
+        <span className="tiny dim">{look.title || t('Agent.default_title')}</span>
+        {trigger && startsOn && <span className="agent-starts" title={t('Agent.action_tip')}>⚡ {t('Agent.starts_when', { what: startsOn.charAt(0).toLowerCase() + startsOn.slice(1) })}</span>}
       </div>
       <div className="agent-editor-form">
         <label>
-          <span>Name</span>
-          <input autoFocus value={look.name} maxLength={40} placeholder="e.g. Nova" onChange={(e) => set({ name: e.target.value })} />
+          <span>{t('Agent.name')}</span>
+          <input autoFocus value={look.name} maxLength={40} placeholder={t('Agent.name_placeholder')} onChange={(e) => set({ name: e.target.value })} />
         </label>
         <label>
-          <span>Title</span>
-          <input value={look.title} maxLength={80} placeholder="e.g. Research assistant" onChange={(e) => set({ title: e.target.value })} />
+          <span>{t('Agent.title')}</span>
+          <input value={look.title} maxLength={80} placeholder={t('Agent.title_placeholder')} onChange={(e) => set({ title: e.target.value })} />
         </label>
         <div className="agent-field">
-          <span>Shape</span>
+          <span>{t('Agent.shape')}</span>
           <div className="agent-shapes">
             {AGENT_SHAPES.map((s) => (
-              <button key={s} type="button" className={look.shape === s ? 'on' : ''} title={s} aria-label={s} onClick={() => set({ shape: s })}>
+              <button key={s} type="button" className={look.shape === s ? 'on' : ''} title={t(SHAPE_LABEL[s])} aria-label={t(SHAPE_LABEL[s])} onClick={() => set({ shape: s })}>
                 <Avatar shape={s} color={look.color} status="idle" size={30} />
               </button>
             ))}
           </div>
         </div>
         <div className="agent-field">
-          <span>Color</span>
+          <span>{t('Agent.color')}</span>
           <div className="agent-colors">
             {AGENT_COLORS.map((c) => (
               <button key={c} type="button" className={look.color === c ? 'on' : ''} style={{ background: c }} aria-label={c} onClick={() => set({ color: c })} />
             ))}
-            <label className="agent-color-custom" title="Custom color">
+            <label className="agent-color-custom" title={t('Agent.custom_color')}>
               <input type="color" value={look.color} onChange={(e) => set({ color: e.target.value })} />
               <Icon name="palette" size={14} />
             </label>
           </div>
         </div>
         <label>
-          <span>Instructions <i className="dim">(optional)</i></span>
-          <textarea rows={4} value={look.instructions} maxLength={8000} placeholder="What it’s for, how it should behave, what it should know about you…" onChange={(e) => set({ instructions: e.target.value })} />
+          <span>{t('Agent.instructions')} <i className="dim">{t('Agent.optional')}</i></span>
+          <textarea rows={4} value={look.instructions} maxLength={8000} placeholder={t('Agent.instructions_placeholder')} onChange={(e) => set({ instructions: e.target.value })} />
         </label>
         {trigger && (
           <ReviewSettings
@@ -905,24 +934,24 @@ function Editor({ id }: { id: string }) {
         )}
         <div className="agent-setting">
           <div>
-            <b>Primary agent</b>
-            <div className="tiny dim">Its face becomes Scout's icon on the taskbar, the Start menu and your desktop.</div>
+            <b>{t('Agent.primary_agent')}</b>
+            <div className="tiny dim">{t('Agent.primary_editor_tip')}</div>
           </div>
-          <Toggle on={primary} label="Primary agent" onChange={setPrimary} />
+          <Toggle on={primary} label={t('Agent.primary_agent')} onChange={setPrimary} />
         </div>
         {err && <p className="tiny agent-err">{err}</p>}
         <div className="agent-editor-actions">
           {existing &&
             (confirmDelete ? (
               <button type="button" className="button danger" disabled={busy} onClick={async () => { setBusy(true); try { await deleteAgent(existing.id); close(); } catch (e) { setErr(String(e)); setBusy(false); } }}>
-                Delete {existing.name} and its chat
+                {t('Agent.delete_chat', { name: existing.name })}
               </button>
             ) : (
-              <button type="button" className="button" onClick={() => setConfirmDelete(true)}><Icon name="trash" size={13} /> Delete</button>
+              <button type="button" className="button" onClick={() => setConfirmDelete(true)}><Icon name="trash" size={13} /> {t('Agent.delete')}</button>
             ))}
           <span className="grow" />
-          <button type="button" className="button" onClick={close}>Cancel</button>
-          <button type="button" className="button primary" disabled={busy || !look.name.trim()} onClick={() => void save()}>{busy ? <Spinner /> : existing ? 'Save' : 'Create'}</button>
+          <button type="button" className="button" onClick={close}>{t('Agent.cancel')}</button>
+          <button type="button" className="button primary" disabled={busy || !look.name.trim()} onClick={() => void save()}>{busy ? <Spinner /> : existing ? t('Agent.save') : t('Agent.create')}</button>
         </div>
       </div>
     </Modal>
@@ -931,6 +960,7 @@ function Editor({ id }: { id: string }) {
 
 /** Agent settings, on the Agents page of Settings. */
 export function AgentSettings() {
+  const { t } = useTranslation();
   const prefs = useAgents((s) => s.prefs);
   const openrouter = useAgents((s) => s.openrouter);
   const [key, setKey] = useState('');
@@ -952,60 +982,61 @@ export function AgentSettings() {
     <>
       <div className="agent-setting">
         <div>
-          <b>Local access</b>
-          <div className="tiny dim">Your agents can run commands on this PC and open pages in your browser, while this app is open.</div>
+          <b>{t('Agent.local_access')}</b>
+          <div className="tiny dim">{t('Agent.local_access_about')}</div>
         </div>
-        <Toggle on={prefs.localAccess} label="Local access" onChange={(v) => setPrefs({ localAccess: v })} />
+        <Toggle on={prefs.localAccess} label={t('Agent.local_access')} onChange={(v) => setPrefs({ localAccess: v })} />
       </div>
       <ModeSetting
-        title="Commands on its computer"
-        about="Your agents run commands on their own cloud computer to get work done."
+        title={t('Agent.commands_its_computer')}
+        about={t('Agent.commands_its_computer_about')}
         value={prefs.commandMode ?? null}
         onChange={(v) => setPrefs({ commandMode: v })}
         full
       />
       {prefs.localAccess && (
-        <ModeSetting title="Commands on this PC" about="Commands your agents run on this PC through the app." value={prefs.pcMode ?? null} onChange={(v) => setPrefs({ pcMode: v })} />
+        <ModeSetting title={t('Agent.commands_this_pc')} about={t('Agent.commands_this_pc_about')} value={prefs.pcMode ?? null} onChange={(v) => setPrefs({ pcMode: v })} />
       )}
       <div className="agent-setting column">
         <div>
-          <b>OpenRouter key</b>
-          <div className="tiny dim">{openrouter ? 'Your agents use your OpenRouter key.' : 'Optional: use your own OpenRouter credit instead of your Scout credit.'}</div>
+          <b>{t('Agent.openrouter_key')}</b>
+          <div className="tiny dim">{openrouter ? t('Agent.openrouter_on') : t('Agent.openrouter_off')}</div>
         </div>
         <div className="agent-key">
           <input type="password" value={key} placeholder={openrouter ? '••••••••' : 'sk-or-…'} onChange={(e) => setKey(e.target.value)} />
-          <button type="button" className="button" disabled={busy || !key.trim()} onClick={() => void saveKey(key.trim())}>Save</button>
-          {openrouter && <button type="button" className="button" disabled={busy} onClick={() => void saveKey(null)}>Remove</button>}
+          <button type="button" className="button" disabled={busy || !key.trim()} onClick={() => void saveKey(key.trim())}>{t('Agent.save')}</button>
+          {openrouter && <button type="button" className="button" disabled={busy} onClick={() => void saveKey(null)}>{t('Agent.remove')}</button>}
         </div>
         {err && <p className="tiny agent-err">{err}</p>}
       </div>
       <PrimarySetting />
       <MemorySetting />
-      <p className="tiny dim">Each agent has its own Epsilon computer, which uses your Epsilon credits only while it runs.</p>
+      <p className="tiny dim">{t('Agent.epsilon_note')}</p>
     </>
   );
 }
 
-const MODES: { v: CommandMode; label: string; hint: string }[] = [
-  { v: 'ask', label: 'Ask each time', hint: 'You approve every command before it runs.' },
-  { v: 'auto', label: 'Auto-accept', hint: 'Commands run right away. You’re only asked about ones your agent marks risky, with its reason.' },
-  { v: 'full', label: 'Never ask', hint: 'Every command runs right away, even ones your agent marks risky. You’re never asked.' },
+const MODES: { v: CommandMode; label: TranslationKey; hint: TranslationKey }[] = [
+  { v: 'ask', label: 'Agent.mode_ask', hint: 'Agent.mode_ask_hint' },
+  { v: 'auto', label: 'Agent.mode_auto', hint: 'Agent.mode_auto_hint' },
+  { v: 'full', label: 'Agent.mode_full', hint: 'Agent.mode_full_hint' },
 ];
 
 /** How commands get approved: each one, only the ones the agent marks risky, or (`full`, its own computer only) none. Not chosen yet: the first one asks. */
 function ModeSetting({ title, about, value, onChange, full }: { title: string; about: string; value: CommandMode; onChange: (v: CommandMode) => void; full?: boolean }) {
+  const { t } = useTranslation();
   const modes = full ? MODES : MODES.filter((m) => m.v !== 'full');
   const cur = modes.find((m) => m.v === value);
   return (
     <div className="agent-setting column">
       <div>
         <b>{title}</b>
-        <div className="tiny dim">{about} {cur ? cur.hint : 'Not chosen yet: the first command asks you.'}</div>
+        <div className="tiny dim">{about} {cur ? t(cur.hint) : t('Agent.not_chosen')}</div>
       </div>
       <div className="agent-modes" role="radiogroup" aria-label={title}>
         {modes.map((m) => (
           <button key={m.v} type="button" role="radio" aria-checked={value === m.v} className={value === m.v ? 'on' : ''} onClick={() => void onChange(m.v)}>
-            {m.label}
+            {t(m.label)}
           </button>
         ))}
       </div>
@@ -1016,26 +1047,29 @@ function ModeSetting({ title, about, value, onChange, full }: { title: string; a
 // ---------------------------------------------------------------- timers, alarms and recurring tasks
 
 const DAY_KEYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+/** The one-letter day buttons. */
+const DAY_LETTER: Record<string, TranslationKey> = { mon: 'Agent.day_mon', tue: 'Agent.day_tue', wed: 'Agent.day_wed', thu: 'Agent.day_thu', fri: 'Agent.day_fri', sat: 'Agent.day_sat', sun: 'Agent.day_sun' };
 const pad2 = (n: number) => String(n).padStart(2, '0');
 /** A date input's value for a moment, in this PC's time. */
 const localInput = (d: Date) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 
 /** When it goes off next, as the user reads it: "in 5 min", "today 6:00 PM", "Fri 9:00 AM". */
 function nextText(iso: string | null): string {
-  if (!iso) return 'Done';
-  const t = Date.parse(iso);
-  const min = Math.round((t - Date.now()) / 60_000);
-  if (min < 1) return 'Any moment';
-  if (min < 60) return `In ${min} min`;
-  const d = new Date(t);
+  if (!iso) return t('Agent.done');
+  const ms = Date.parse(iso);
+  const min = Math.round((ms - Date.now()) / 60_000);
+  if (min < 1) return t('Agent.any_moment');
+  if (min < 60) return t('Agent.in_min', { n: min });
+  const d = new Date(ms);
   const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-  if (d.toDateString() === new Date().toDateString()) return `Today ${time}`;
-  if (t - Date.now() < 6 * 86_400_000) return `${d.toLocaleDateString([], { weekday: 'short' })} ${time}`;
-  return `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })} ${time}`;
+  if (d.toDateString() === new Date().toDateString()) return t('Agent.today_at', { time });
+  if (ms - Date.now() < 6 * 86_400_000) return t('Agent.weekday_at', { day: d.toLocaleDateString([], { weekday: 'short' }), time });
+  return t('Agent.date_at', { date: d.toLocaleDateString([], { month: 'short', day: 'numeric' }), time });
 }
 
 /** An agent's timers, alarms and recurring tasks: what's set, pause or cancel any, and set new ones by hand. */
 function Schedules({ agent }: { agent: Agent }) {
+  const { t } = useTranslation();
   const [list, setList] = useState<Schedule[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
@@ -1066,12 +1100,12 @@ function Schedules({ agent }: { agent: Agent }) {
   };
   return (
     <Modal onClose={close} className="agent-schedules">
-      <h2>{agent.name}’s timers and schedules</h2>
-      <p className="tiny dim">Ask {agent.name} in the chat (“remind me at 5 to call Sam”, “every weekday at 9, send me the news”), or set one here.</p>
+      <h2>{t('Agent.schedules_title', { name: agent.name })}</h2>
+      <p className="tiny dim">{t('Agent.schedules_help', { name: agent.name })}</p>
       {!list ? (
         err ? <p className="tiny agent-err">{err}</p> : <Spinner size={16} />
       ) : list.length === 0 && !adding ? (
-        <p className="dim agent-sched-empty">Nothing scheduled.</p>
+        <p className="dim agent-sched-empty">{t('Agent.nothing_scheduled')}</p>
       ) : (
         <ul className="agent-sched-list">
           {list.map((s) => (
@@ -1080,13 +1114,13 @@ function Schedules({ agent }: { agent: Agent }) {
               <div className="agent-sched-text">
                 <b>{s.label}</b>
                 <span className="tiny dim">
-                  {s.summary} · {s.paused ? 'Paused' : nextText(s.nextAt)}
-                  {s.ring ? ' · rings' : ''}
+                  {s.summary} · {s.paused ? t('Agent.paused') : nextText(s.nextAt)}
+                  {s.ring ? ` · ${t('Agent.rings')}` : ''}
                 </span>
                 {s.task && <span className="tiny agent-sched-task">{s.task}</span>}
               </div>
-              {s.kind === 'repeat' && <IconButton icon={s.paused ? 'play' : 'pause'} tip={s.paused ? 'Resume' : 'Pause'} size={26} onClick={() => void act(() => pauseSchedule(agent.id, s.id, !s.paused))} />}
-              <IconButton icon="trash" tip="Cancel" size={26} onClick={() => void act(() => removeSchedule(agent.id, s.id))} />
+              {s.kind === 'repeat' && <IconButton icon={s.paused ? 'play' : 'pause'} tip={s.paused ? t('Agent.resume') : t('Agent.pause')} size={26} onClick={() => void act(() => pauseSchedule(agent.id, s.id, !s.paused))} />}
+              <IconButton icon="trash" tip={t('Agent.cancel')} size={26} onClick={() => void act(() => removeSchedule(agent.id, s.id))} />
             </li>
           ))}
         </ul>
@@ -1104,8 +1138,8 @@ function Schedules({ agent }: { agent: Agent }) {
       ) : (
         <div className="agent-editor-actions">
           <span className="grow" />
-          <button type="button" className="button" onClick={close}>Close</button>
-          <button type="button" className="button primary" onClick={() => setAdding(true)}><Icon name="plus" size={13} /> New</button>
+          <button type="button" className="button" onClick={close}>{t('Agent.close')}</button>
+          <button type="button" className="button primary" onClick={() => setAdding(true)}><Icon name="plus" size={13} /> {t('Agent.new')}</button>
         </div>
       )}
     </Modal>
@@ -1113,6 +1147,7 @@ function Schedules({ agent }: { agent: Agent }) {
 }
 
 function NewScheduleForm({ onSave, onCancel }: { onSave: (s: NewSchedule) => Promise<void>; onCancel: () => void }) {
+  const { t } = useTranslation();
   const [type, setType] = useState<NewSchedule['type']>('alarm');
   const [label, setLabel] = useState('');
   const [task, setTask] = useState('');
@@ -1143,26 +1178,26 @@ function NewScheduleForm({ onSave, onCancel }: { onSave: (s: NewSchedule) => Pro
   const ok = label.trim() && (type !== 'repeat' || ring || task.trim()) && (type !== 'repeat' || every !== 'weeks' || days.length);
   return (
     <div className="agent-sched-form">
-      <div className="agent-modes" role="radiogroup" aria-label="Kind">
+      <div className="agent-modes" role="radiogroup" aria-label={t('Agent.kind')}>
         {(['timer', 'alarm', 'repeat'] as const).map((k) => (
           <button key={k} type="button" role="radio" aria-checked={type === k} className={type === k ? 'on' : ''} onClick={() => setType(k)}>
-            {k === 'timer' ? 'Timer' : k === 'alarm' ? 'Alarm' : 'Recurring'}
+            {k === 'timer' ? t('Agent.timer') : k === 'alarm' ? t('Agent.alarm') : t('Agent.recurring')}
           </button>
         ))}
       </div>
       <label>
-        <span>Label</span>
-        <input autoFocus value={label} maxLength={80} placeholder={type === 'repeat' ? 'e.g. Morning news brief' : 'e.g. Call Sam'} onChange={(e) => setLabel(e.target.value)} />
+        <span>{t('Agent.label')}</span>
+        <input autoFocus value={label} maxLength={80} placeholder={type === 'repeat' ? t('Agent.label_repeat_placeholder') : t('Agent.label_placeholder')} onChange={(e) => setLabel(e.target.value)} />
       </label>
       {type === 'timer' && (
         <label>
-          <span>Minutes</span>
+          <span>{t('Agent.minutes')}</span>
           <input type="number" min={1} max={86400} value={minutes} onChange={(e) => setMinutes(Number(e.target.value))} />
         </label>
       )}
       {type === 'alarm' && (
         <label>
-          <span>When</span>
+          <span>{t('Agent.when')}</span>
           <input type="datetime-local" value={at} onChange={(e) => setAt(e.target.value)} />
         </label>
       )}
@@ -1170,28 +1205,28 @@ function NewScheduleForm({ onSave, onCancel }: { onSave: (s: NewSchedule) => Pro
         <>
           <div className="agent-sched-row">
             <label>
-              <span>Every</span>
+              <span>{t('Agent.every')}</span>
               <input type="number" min={every === 'minutes' ? 5 : 1} max={1000} value={interval} onChange={(e) => setInterval_(Number(e.target.value))} />
             </label>
             <label>
               <span>&nbsp;</span>
               <select value={every} onChange={(e) => setEvery(e.target.value as typeof every)}>
-                <option value="minutes">minutes</option>
-                <option value="hours">hours</option>
-                <option value="days">days</option>
-                <option value="weeks">weeks</option>
-                <option value="months">months</option>
+                <option value="minutes">{t('Agent.unit_minutes')}</option>
+                <option value="hours">{t('Agent.unit_hours')}</option>
+                <option value="days">{t('Agent.unit_days')}</option>
+                <option value="weeks">{t('Agent.unit_weeks')}</option>
+                <option value="months">{t('Agent.unit_months')}</option>
               </select>
             </label>
             {every !== 'minutes' && every !== 'hours' && (
               <label>
-                <span>At</span>
+                <span>{t('Agent.at')}</span>
                 <input type="time" value={time} onChange={(e) => setTime(e.target.value)} />
               </label>
             )}
             {every === 'months' && (
               <label>
-                <span>Day</span>
+                <span>{t('Agent.day')}</span>
                 <input type="number" min={1} max={31} value={dom} onChange={(e) => setDom(Number(e.target.value))} />
               </label>
             )}
@@ -1200,29 +1235,29 @@ function NewScheduleForm({ onSave, onCancel }: { onSave: (s: NewSchedule) => Pro
             <div className="agent-days">
               {DAY_KEYS.map((d) => (
                 <button key={d} type="button" className={days.includes(d) ? 'on' : ''} onClick={() => setDays(days.includes(d) ? days.filter((x) => x !== d) : [...days, d])}>
-                  {d[0].toUpperCase() + d.slice(1, 2)}
+                  {t(DAY_LETTER[d])}
                 </button>
               ))}
             </div>
           )}
           <div className="agent-setting">
             <div>
-              <b>Ring</b>
-              <div className="tiny dim">Ring in the chat each time, as well as running the task.</div>
+              <b>{t('Agent.ring')}</b>
+              <div className="tiny dim">{t('Agent.ring_about')}</div>
             </div>
-            <Toggle on={ring} label="Ring" onChange={setRing} />
+            <Toggle on={ring} label={t('Agent.ring')} onChange={setRing} />
           </div>
         </>
       )}
       <label>
-        <span>Task for your agent <i className="dim">{type === 'repeat' && !ring ? '' : '(optional)'}</i></span>
-        <textarea rows={2} value={task} maxLength={2000} placeholder={type === 'repeat' ? 'What it does each time, e.g. “Send me the top 5 tech headlines”' : 'Something to do when it goes off, or leave empty to just ring'} onChange={(e) => setTask(e.target.value)} />
+        <span>{t('Agent.task_for_agent')} <i className="dim">{type === 'repeat' && !ring ? '' : t('Agent.optional')}</i></span>
+        <textarea rows={2} value={task} maxLength={2000} placeholder={type === 'repeat' ? t('Agent.task_placeholder_repeat') : t('Agent.task_placeholder')} onChange={(e) => setTask(e.target.value)} />
       </label>
       {err && <p className="tiny agent-err">{err}</p>}
       <div className="agent-editor-actions">
         <span className="grow" />
-        <button type="button" className="button" onClick={onCancel}>Cancel</button>
-        <button type="button" className="button primary" disabled={busy || !ok} onClick={() => void save()}>{busy ? <Spinner /> : 'Set'}</button>
+        <button type="button" className="button" onClick={onCancel}>{t('Agent.cancel')}</button>
+        <button type="button" className="button primary" disabled={busy || !ok} onClick={() => void save()}>{busy ? <Spinner /> : t('Agent.set')}</button>
       </div>
     </div>
   );
@@ -1230,6 +1265,7 @@ function NewScheduleForm({ onSave, onCancel }: { onSave: (s: NewSchedule) => Pro
 
 /** What the agents know about the user: one memory for all of them, kept on ScoutCode's servers. Editable here. */
 function MemorySetting() {
+  const { t } = useTranslation();
   const [mem, setMem] = useState<Memory | null>(null);
   const [draft, setDraft] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -1263,10 +1299,10 @@ function MemorySetting() {
     <div className="agent-setting column">
       <div className="agent-memory-head">
         <div>
-          <b>Memory</b>
-          <div className="tiny dim">What your agents know about you. They share it, keep it up to date as you talk, and it’s kept on ScoutCode’s servers.</div>
+          <b>{t('Agent.memory')}</b>
+          <div className="tiny dim">{t('Agent.memory_about')}</div>
         </div>
-        {mem && <span className="tiny dim agent-memory-used">{Math.min(100, Math.round((mem.used / mem.limit) * 100))}% full</span>}
+        {mem && <span className="tiny dim agent-memory-used">{t('Agent.percent_full', { n: Math.min(100, Math.round((mem.used / mem.limit) * 100)) })}</span>}
       </div>
       {!mem ? (
         err ? <p className="tiny agent-err">{err}</p> : <Spinner size={14} />
@@ -1277,25 +1313,25 @@ function MemorySetting() {
             rows={8}
             spellCheck={false}
             value={draft ?? mem.text}
-            placeholder="Nothing yet. Your agents add to this as they get to know you, or write here yourself (## sections, one fact per line)."
+            placeholder={t('Agent.memory_placeholder')}
             onChange={(e) => setDraft(e.target.value)}
           />
           <div className="agent-key">
-            <span className="grow tiny dim">{mem.updatedAt ? `Last changed ${when(mem.updatedAt)}` : ''}</span>
-            {editing && <button type="button" className="button" disabled={busy} onClick={() => setDraft(null)}>Cancel</button>}
+            <span className="grow tiny dim">{mem.updatedAt ? t('Agent.last_changed', { when: when(mem.updatedAt) }) : ''}</span>
+            {editing && <button type="button" className="button" disabled={busy} onClick={() => setDraft(null)}>{t('Agent.cancel')}</button>}
             {editing ? (
-              <button type="button" className="button primary" disabled={busy} onClick={() => void save(draft)}>{busy ? <Spinner /> : 'Save'}</button>
+              <button type="button" className="button primary" disabled={busy} onClick={() => void save(draft)}>{busy ? <Spinner /> : t('Agent.save')}</button>
             ) : (
               <>
-                <button type="button" className="button" disabled={busy} onClick={() => void load()}>Reload</button>
-                {mem.text && <button type="button" className="button" disabled={busy} onClick={() => void save('')}>Clear</button>}
+                <button type="button" className="button" disabled={busy} onClick={() => void load()}>{t('Agent.reload')}</button>
+                {mem.text && <button type="button" className="button" disabled={busy} onClick={() => void save('')}>{t('Agent.clear')}</button>}
               </>
             )}
           </div>
           {err && <p className="tiny agent-err">{err}</p>}
           {mem.log.length > 0 && (
             <details className="agent-memory-log">
-              <summary className="tiny dim">Recent changes</summary>
+              <summary className="tiny dim">{t('Agent.recent_changes')}</summary>
               <ul>
                 {mem.log.slice(0, 12).map((l, i) => (
                   <li key={i} className="tiny">

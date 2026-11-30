@@ -1,6 +1,7 @@
 // Snake: steer the snake round a grid, eat the food to grow, and don't hit a wall or its own body. Each bite speeds it up.
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { crisp, FONT, loadNum, loop, noise, saveNum, SoundToggle, themeColors, tone, type Colors } from './arcade';
+import { t, useTranslation } from './i18n';
 
 const COLS = 20;
 const ROWS = 20;
@@ -77,6 +78,8 @@ function advance(s: State): 'move' | 'eat' | 'crash' {
 }
 
 export function Snake({ onEscape, autoFocus }: { onEscape: () => void; autoFocus: boolean }) {
+  // Re-renders on a language change; the canvas, drawn from an effect, reads the current `t` on each frame.
+  useTranslation();
   const host = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const state = useRef<State>(newState());
@@ -234,12 +237,12 @@ export function Snake({ onEscape, autoFocus }: { onEscape: () => void; autoFocus
         ctx.globalAlpha = 0.55;
         ctx.fillRect(0, 0, W, H);
         ctx.globalAlpha = 1;
-        shout(ctx, s.phase === 'paused' ? 'Paused' : 'Snake', W / 2, H / 2 - 10, 26, C.accentHi);
+        shout(ctx, s.phase === 'paused' ? t('Snake.paused') : t('Snake.title'), W / 2, H / 2 - 10, 26, C.accentHi);
         ctx.font = `600 12px ${FONT}`;
         ctx.fillStyle = C.dim;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'alphabetic';
-        ctx.fillText(s.phase === 'paused' ? 'Space to carry on' : 'Arrow keys or swipe to start', W / 2, H / 2 + 18);
+        ctx.fillText(s.phase === 'paused' ? t('Snake.carry_on') : t('Snake.start_hint'), W / 2, H / 2 + 18);
       }
       ctx.restore();
     };
@@ -293,10 +296,10 @@ export function Snake({ onEscape, autoFocus }: { onEscape: () => void; autoFocus
   };
 
   return (
-    <div className="game-snake" ref={host} tabIndex={0} onKeyDown={key} onBlur={leave} aria-label="Snake. Steer with the arrow keys, WASD or swipe. Eat the food to grow.">
+    <div className="game-snake" ref={host} tabIndex={0} onKeyDown={key} onBlur={leave} aria-label={t('Snake.label')}>
       <div className="row game-scores">
-        <div className="game-score"><span>Score</span><b>{score}</b></div>
-        <div className="game-score"><span>Best</span><b key={best} className={newBest ? 'game-best' : ''}>{best}</b></div>
+        <div className="game-score"><span>{t('Snake.score')}</span><b>{score}</b></div>
+        <div className="game-score"><span>{t('Snake.best')}</span><b key={best} className={newBest ? 'game-best' : ''}>{best}</b></div>
         <span className="grow" />
         <SoundToggle />
       </div>
@@ -304,18 +307,18 @@ export function Snake({ onEscape, autoFocus }: { onEscape: () => void; autoFocus
         <canvas ref={canvas} />
         {phase === 'over' && (
           <div className="arcade-over">
-            <b className="arcade-title">Game over</b>
+            <b className="arcade-title">{t('Snake.game_over')}</b>
             <div className="arcade-card">
               <div className="arcade-nums">
-                <span>Score</span><b>{score}</b>
-                <span>Best {newBest && <i className="arcade-new">New</i>}</span><b>{best}</b>
+                <span>{t('Snake.score')}</span><b>{score}</b>
+                <span>{t('Snake.best')} {newBest && <i className="arcade-new">{t('Snake.new')}</i>}</span><b>{best}</b>
               </div>
             </div>
-            <span className="small dim">Space or a tap to play again</span>
+            <span className="small dim">{t('Snake.tap_again')}</span>
           </div>
         )}
       </div>
-      <div className="small dim game-hint">Arrow keys, WASD or swipe to steer. Space pauses.</div>
+      <div className="small dim game-hint">{t('Snake.hint')}</div>
     </div>
   );
 }

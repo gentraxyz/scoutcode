@@ -1,22 +1,24 @@
 // The sign-in pieces, which the first-run screen, the model menu and Settings all share.
 import { useEffect, useRef, useState } from 'react';
 import { act, invoke, type CustomProvider } from './api';
+import { t, useTranslation, type TranslationKey } from './i18n';
 import { core, useView } from './store';
 import { Link, Select, Spinner } from './widgets';
 import scoutClassic from '../../assets/icon.png';
 
-export const COPILOT_NOTE = "Uses your own GitHub account's Copilot plan, from this PC. Each request counts against that plan's allowance, so don't share an account or run it unattended at volume. Signing in downloads about 150 MB.";
-export const KIRO_NOTE = "Uses your own Kiro account and plan, from this PC, so your chats go to AWS and its model providers, and Kiro's free plan allows 50 credits a month. Don't share an account. Kiro runs its own tools: Scout shows them and asks first, but Scout's undo doesn't cover its edits, and Yolo mode lets it act without asking. Signing in downloads about 330 MB and shares the sign-in with any other Kiro CLI on this PC.";
-export const ANTIGRAVITY_NOTE = "Uses your own Google account's Antigravity plan, from this PC, so your chats go to Google and count against that account's limits. Scout runs Google's own Antigravity CLI, from the official ACP registry: it does the Google sign-in and keeps the login, and every request to Google comes from it, so Scout never sees the login or calls Google itself. Google decides which apps may drive that CLI, and can limit or turn off accounts it thinks break its terms. Don't share an account. Antigravity runs its own tools: Scout shows them and asks first, but Scout's undo doesn't cover its edits. Signing in downloads about 100 MB.";
-export const VIBE_NOTE = "Uses your own Mistral account, from this PC, so your chats go to Mistral and count against that account's plan. Signing in goes through Mistral AI Studio in your browser, and the key it makes is kept by Vibe and shared with any other Mistral Vibe on this PC. Its settings, agents and skills in ~/.vibe apply here too. Mistral Vibe runs its own tools: Scout shows them and asks first, but Scout's undo doesn't cover its edits, and Yolo mode lets it act without asking. Signing in downloads about 95 MB.";
-export const CLAUDE_NOTE = "Uses your own Claude Pro or Max plan, from this PC, so your chats go to Anthropic and count against that plan's limits. Don't share an account. Claude Code runs its own tools: Scout shows them and asks first, but Scout's undo doesn't cover its edits, and Yolo mode lets it act without asking. It doesn't load a project's Claude Code settings, hooks or MCP servers. Signing in installs Node.js and Claude Code, about 450 MB, and keeps the sign-in apart from any other Claude Code on this PC.";
-export const CODEX_NOTE = "Uses your own ChatGPT plan, from this PC, so your chats go to OpenAI and count against that plan's Codex limits. Don't share an account. Codex runs its own tools: Scout shows them and asks first, but Scout's undo doesn't cover its edits, and Yolo mode gives it full access. Signing in installs Node.js and Codex, about 500 MB, and keeps the sign-in apart from any other Codex on this PC.";
-export const OPENCODE_WARNING = "Some of OpenCode's free models may keep your prompts or use them to improve the model, so don't send them anything private.";
-export const OPENCODE_NOTE = `Its free models need no account, and signing in to your OpenCode account adds the paid ones, billed by OpenCode. ${OPENCODE_WARNING} OpenCode runs its own tools: Scout shows them and asks first, but Scout's undo doesn't cover its edits, and Yolo mode lets it act without asking. It downloads about 80 MB, and keeps its sign-in and settings apart from any other OpenCode on this PC.`;
-export const GROK_NOTE = "Uses your own Grok sign-in, or an xAI API key billed per token, from this PC, so your chats go to xAI. Don't share an account. Grok Build runs its own tools: Scout shows them and asks first, but Scout's undo doesn't cover its edits, and Yolo mode lets it act without asking. It doesn't read a project's AGENTS.md or other Grok settings, and won't run in your home folder. It downloads about 50 MB, and keeps its sign-in and settings apart from any other Grok on this PC.";
-export const HERMES_WARNING = "Nous may use what you send to train its models unless Privacy Mode is on for your Portal account, so don't send anything private.";
-export const HERMES_NOTE = `Uses your own Nous Portal account or key, from this PC, so your chats go to Nous and its model providers. Models marked Free cost nothing, and the rest use your Portal credit. ${HERMES_WARNING} Scout's own tools, permissions and undo all apply, and nothing is installed.`;
-export const DEVIN_NOTE = "Uses your own Devin account and plan, from this PC, so your chats go to Cognition and its model providers. Don't share an account. Scout's permissions and undo cover Devin's edits and commands; its searches run inside Devin. Signing in downloads about 75 MB and shares the sign-in with any other Devin CLI on this PC.";
+// The notes are keys: render them with t(), at render time (they're translated in the current language).
+export const COPILOT_NOTE: TranslationKey = 'Accounts.copilot_note';
+export const KIRO_NOTE: TranslationKey = 'Accounts.kiro_note';
+export const ANTIGRAVITY_NOTE: TranslationKey = 'Accounts.antigravity_note';
+export const VIBE_NOTE: TranslationKey = 'Accounts.vibe_note';
+export const CLAUDE_NOTE: TranslationKey = 'Accounts.claude_note';
+export const CODEX_NOTE: TranslationKey = 'Accounts.codex_note';
+export const OPENCODE_WARNING: TranslationKey = 'Accounts.opencode_warning';
+export const OPENCODE_NOTE: TranslationKey = 'Accounts.opencode_note';
+export const GROK_NOTE: TranslationKey = 'Accounts.grok_note';
+export const HERMES_WARNING: TranslationKey = 'Accounts.hermes_warning';
+export const HERMES_NOTE: TranslationKey = 'Accounts.hermes_note';
+export const DEVIN_NOTE: TranslationKey = 'Accounts.devin_note';
 
 /** A password field and a button under it. */
 export function KeyField({ hint, button, onSave }: { hint: string; button: string; onSave: (key: string) => void }) {
@@ -37,45 +39,49 @@ export function KeyField({ hint, button, onSave }: { hint: string; button: strin
 
 /** `compact` is for an optional sign-in, when the provider already works without one. */
 export function BrowserEntry({ compact = false }: { compact?: boolean }) {
+  const { t } = useTranslation();
   const login = useView('login');
   return (
     <div className="stack">
-      <button type="button" className={compact ? 'button compact' : 'button primary wide tall'} disabled={login.busy} onClick={() => act('browserLogin')}>Sign in with your browser</button>
-      {login.busy && <div className="row"><Spinner /><span className="muted small">Waiting for the browser…</span></div>}
-      {login.busy && login.url && <Link href={login.url} className="small">Open the sign-in page again</Link>}
+      <button type="button" className={compact ? 'button compact' : 'button primary wide tall'} disabled={login.busy} onClick={() => act('browserLogin')}>{t('Accounts.sign_in_browser')}</button>
+      {login.busy && <div className="row"><Spinner /><span className="muted small">{t('Accounts.waiting_browser')}</span></div>}
+      {login.busy && login.url && <Link href={login.url} className="small">{t('Accounts.open_sign_in_again')}</Link>}
       {login.error && <div className="red small">{login.error}</div>}
     </div>
   );
 }
 
-export const GUEST_NOTE = 'Free models only, with far fewer requests a day than signing in.';
+export const GUEST_NOTE: TranslationKey = 'Accounts.guest_note';
 
 /** Using ScoutCode's free models without an account. */
 export function GuestEntry() {
+  const { t } = useTranslation();
   return (
     <div className="stack">
-      <button type="button" className="button wide" onClick={() => act('setGuest', { on: true })}>Continue without an account</button>
-      <div className="tiny dim">{GUEST_NOTE}</div>
+      <button type="button" className="button wide" onClick={() => act('setGuest', { on: true })}>{t('Accounts.continue_without_account')}</button>
+      <div className="tiny dim">{t(GUEST_NOTE)}</div>
     </div>
   );
 }
 
 export function NvidiaEntry() {
+  const { t } = useTranslation();
   return (
     <div className="stack">
-      <Link href="https://build.nvidia.com" className="small">Make a key at build.nvidia.com</Link>
-      <KeyField hint="nvapi-…" button="Save NVIDIA key" onSave={(key) => act('saveNvidiaKey', { key })} />
+      <Link href="https://build.nvidia.com" className="small">{t('Accounts.make_key_nvidia')}</Link>
+      <KeyField hint="nvapi-…" button={t('Accounts.save_nvidia_key')} onSave={(key) => act('saveNvidiaKey', { key })} />
     </div>
   );
 }
 
 /** Turning on OpenCode for its free models, or signing in for the rest. Either one downloads its CLI. */
 export function OpencodeEntry() {
+  const { t } = useTranslation();
   const login = useView('login');
   if (login.opencode) return <SignInEntry which="opencode" />;
   return (
     <div className="stack">
-      <button type="button" className="button wide" onClick={() => act('setOpencode', { on: true, uninstall: false })}>Use OpenCode's free models</button>
+      <button type="button" className="button wide" onClick={() => act('setOpencode', { on: true, uninstall: false })}>{t('Accounts.use_opencode_free')}</button>
       <SignInEntry which="opencode" />
     </div>
   );
@@ -94,11 +100,12 @@ export function GrokEntry() {
 }
 
 export function GrokKeyEntry() {
+  const { t } = useTranslation();
   return (
     <div className="stack">
-      <div className="small dim">Or use an API key:</div>
-      <Link href="https://console.x.ai" className="small">Make a key at console.x.ai</Link>
-      <KeyField hint="xai-…" button="Save xAI key" onSave={(key) => act('saveGrokKey', { key })} />
+      <div className="small dim">{t('Accounts.or_api_key')}</div>
+      <Link href="https://console.x.ai" className="small">{t('Accounts.make_key_xai')}</Link>
+      <KeyField hint="xai-…" button={t('Accounts.save_xai_key')} onSave={(key) => act('saveGrokKey', { key })} />
     </div>
   );
 }
@@ -116,32 +123,34 @@ export function HermesEntry() {
 }
 
 export function HermesKeyEntry() {
+  const { t } = useTranslation();
   return (
     <div className="stack">
-      <div className="small dim">Or use an API key:</div>
-      <Link href="https://portal.nousresearch.com" className="small">Make a key on Nous Portal</Link>
-      <KeyField hint="sk-…" button="Save Nous Portal key" onSave={(key) => act('saveHermesKey', { key })} />
+      <div className="small dim">{t('Accounts.or_api_key')}</div>
+      <Link href="https://portal.nousresearch.com" className="small">{t('Accounts.make_key_nous')}</Link>
+      <KeyField hint="sk-…" button={t('Accounts.save_nous_key')} onSave={(key) => act('saveHermesKey', { key })} />
     </div>
   );
 }
 
-const SIGN_INS = {
-  copilot: { name: 'Copilot', button: 'Sign in with GitHub' },
-  devin: { name: 'Devin', button: 'Sign in to Devin' },
-  kiro: { name: 'Kiro', button: 'Sign in to Kiro' },
-  antigravity: { name: 'Antigravity', button: 'Sign in with Google' },
-  vibe: { name: 'Mistral Vibe', button: 'Sign in with Mistral' },
-  codex: { name: 'Codex', button: 'Sign in with ChatGPT' },
-  claude: { name: 'Claude Code', button: 'Sign in with Claude' },
-  opencode: { name: 'OpenCode', button: 'Sign in to OpenCode' },
-  grok: { name: 'Grok Build', button: 'Sign in to Grok' },
-  hermes: { name: 'Hermes', button: 'Sign in with Nous Portal' },
+const SIGN_INS: Record<SignInWhich, { name: string; button: TranslationKey }> = {
+  copilot: { name: 'Copilot', button: 'Accounts.sign_in_github' },
+  devin: { name: 'Devin', button: 'Accounts.sign_in_devin' },
+  kiro: { name: 'Kiro', button: 'Accounts.sign_in_kiro' },
+  antigravity: { name: 'Antigravity', button: 'Accounts.sign_in_google' },
+  vibe: { name: 'Mistral Vibe', button: 'Accounts.sign_in_mistral' },
+  codex: { name: 'Codex', button: 'Accounts.sign_in_chatgpt' },
+  claude: { name: 'Claude Code', button: 'Accounts.sign_in_claude' },
+  opencode: { name: 'OpenCode', button: 'Accounts.sign_in_opencode' },
+  grok: { name: 'Grok Build', button: 'Accounts.sign_in_grok' },
+  hermes: { name: 'Hermes', button: 'Accounts.sign_in_nous' },
 };
 
 export type SignInWhich = 'copilot' | 'devin' | 'kiro' | 'antigravity' | 'vibe' | 'codex' | 'claude' | 'opencode' | 'grok' | 'hermes';
 
 /** The sign-in button, or the code and the download's progress while it's going on. */
 export function SignInEntry({ which, compact = false }: { which: SignInWhich; compact?: boolean }) {
+  const { t } = useTranslation();
   const login = useView('login');
   const s = login[which];
   const error = login[`${which}Error`];
@@ -149,39 +158,40 @@ export function SignInEntry({ which, compact = false }: { which: SignInWhich; co
   if (!s) {
     return (
       <div className="stack">
-        <button type="button" className={compact ? 'button compact' : 'button wide'} onClick={() => act('signIn', { which })}>{button}</button>
+        <button type="button" className={compact ? 'button compact' : 'button wide'} onClick={() => act('signIn', { which })}>{t(button)}</button>
         {error && <div className="red small">{error}</div>}
       </div>
     );
   }
-  const line = (which === 'opencode' || which === 'grok' || which === 'hermes') && s.code ? 'Waiting for you to approve the code.'
-    : which === 'hermes' ? 'Contacting Nous Portal…'
-    : s.installed ? `${name} is installed.`
-    : s.waiting ? 'Finish signing in with the browser window that opened.'
-    : s.total > 0 ? `Installing ${name}… ${Math.floor((s.done * 100) / s.total)}%`
-    : `Installing ${name}…`;
+  const line = (which === 'opencode' || which === 'grok' || which === 'hermes') && s.code ? t('Accounts.approve_code')
+    : which === 'hermes' ? t('Accounts.contacting_nous')
+    : s.installed ? t('Accounts.name_installed', { name })
+    : s.waiting ? t('Accounts.finish_browser_sign_in')
+    : s.total > 0 ? t('Accounts.installing_pct', { name, pct: Math.floor((s.done * 100) / s.total) })
+    : t('Accounts.installing', { name });
   return (
     <div className="stack">
       {s.code ? (
         <>
           <div className="sign-in-code">{s.code}</div>
-          <div className="small dim">Enter this code on {which === 'opencode' ? 'OpenCode' : which === 'grok' ? 'xAI' : which === 'hermes' ? 'Nous Portal' : 'GitHub'} to sign in. Your browser should have opened the page.</div>
-          {s.url && <Link href={s.url} className="small">Open the page again</Link>}
+          <div className="small dim">{t('Accounts.enter_code', { site: which === 'opencode' ? 'OpenCode' : which === 'grok' ? 'xAI' : which === 'hermes' ? 'Nous Portal' : 'GitHub' })}</div>
+          {s.url && <Link href={s.url} className="small">{t('Accounts.open_page_again')}</Link>}
         </>
       ) : <Spinner />}
-      {!s.code && s.waiting && s.url && <Link href={s.url} className="small">Open the sign-in page again</Link>}
+      {!s.code && s.waiting && s.url && <Link href={s.url} className="small">{t('Accounts.open_sign_in_again')}</Link>}
       <div className="small muted">{line}</div>
-      <button type="button" className="button" onClick={() => act('cancelSignIn', { which })}>Cancel</button>
+      <button type="button" className="button" onClick={() => act('cancelSignIn', { which })}>{t('Accounts.cancel')}</button>
     </div>
   );
 }
 
 function AdditionalKey({ id }: { id: string }) {
+  const { t } = useTranslation();
   const a = core.get().statics.additionalProviders.find((p) => p.id === id)!;
   return (
     <div className="stack">
       <Link href={a.keyUrl} className="small">{a.keyLink}</Link>
-      <KeyField hint={a.keyHint} button="Save key" onSave={(key) => act('linkAdditional', { id, key })} />
+      <KeyField hint={a.keyHint} button={t('Accounts.save_key')} onSave={(key) => act('linkAdditional', { id, key })} />
     </div>
   );
 }
@@ -220,31 +230,36 @@ export function providerStatus(id: string): 'Free' | 'Paid' | 'Your own' {
   return ['claude', 'devin', 'grok', 'deepseek'].includes(id) ? 'Paid' : 'Free';
 }
 
+/** The text shown for a providerStatus() value (which is compared in English in the logic). */
+export function statusLabel(status: ReturnType<typeof providerStatus>): string {
+  return t(status === 'Paid' ? 'Accounts.status_paid' : status === 'Your own' ? 'Accounts.status_your_own' : 'Accounts.status_free');
+}
+
 /** Settings' entry for adding a provider of the user's own. */
 export const CUSTOM_NEW = 'custom-new';
 
-const PRESETS: { label: string; name: string; kind: CustomProvider['kind']; url: string }[] = [
+const PRESETS: { label: string; labelKey?: TranslationKey; name: string; kind: CustomProvider['kind']; url: string }[] = [
   { label: 'OpenAI', name: 'OpenAI', kind: 'openai', url: 'https://api.openai.com/v1' },
   { label: 'Anthropic', name: 'Anthropic', kind: 'anthropic', url: 'https://api.anthropic.com/v1' },
-  { label: 'Other', name: '', kind: 'openai', url: '' },
+  { label: 'Other', labelKey: 'Accounts.preset_other', name: '', kind: 'openai', url: '' },
 ];
 
-export const CUSTOM_NOTE = "Any service that speaks OpenAI's or Anthropic's API: OpenAI, Anthropic, Groq, Together, Mistral, or a server on this PC such as Ollama (http://localhost:11434/v1) or LM Studio. Its models bill that service's account, and its key is saved on this PC.";
+export const CUSTOM_NOTE: TranslationKey = 'Accounts.custom_note';
 
 /** A picture the user chose, made small enough to keep with the settings. */
 function shrinkImage(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onerror = () => reject(new Error("That file couldn't be read."));
+    reader.onerror = () => reject(new Error(t('Accounts.file_unreadable')));
     reader.onload = () => {
       const data = String(reader.result);
       if (file.type === 'image/svg+xml') {
-        if (data.length > 300_000) reject(new Error('That SVG is too big. Pick one under 200 KB.'));
+        if (data.length > 300_000) reject(new Error(t('Accounts.svg_too_big')));
         else resolve(data);
         return;
       }
       const img = new Image();
-      img.onerror = () => reject(new Error("That file isn't a picture Scout can show."));
+      img.onerror = () => reject(new Error(t('Accounts.not_a_picture')));
       img.onload = () => {
         const size = 64;
         const canvas = document.createElement('canvas');
@@ -268,6 +283,7 @@ function shrinkImage(file: File): Promise<string> {
  * address is typed, unless the user picks a picture or the plain letter.
  */
 export function CustomProviderForm({ existing, onDone }: { existing?: CustomProvider; onDone?: () => void }) {
+  const { t } = useTranslation();
   const [name, setName] = useState(existing?.name ?? '');
   const [kind, setKind] = useState<CustomProvider['kind']>(existing?.kind ?? 'openai');
   const [url, setUrl] = useState(existing?.url ?? '');
@@ -295,8 +311,8 @@ export function CustomProviderForm({ existing, onDone }: { existing?: CustomProv
   // While the icon follows the site, it's looked up again once the address stops changing.
   useEffect(() => {
     if (iconFrom !== 'site' || !/^https?:\/\/[^/\s]+/i.test(url.trim())) return;
-    const t = window.setTimeout(() => suggest(url), 700);
-    return () => window.clearTimeout(t);
+    const timer = window.setTimeout(() => suggest(url), 700);
+    return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [url, iconFrom]);
 
@@ -328,34 +344,34 @@ export function CustomProviderForm({ existing, onDone }: { existing?: CustomProv
       {!existing && (
         <div className="row wrap">
           {PRESETS.map((p) => (
-            <button key={p.label} type="button" className={`button compact ${p.url === url && p.kind === kind ? 'primary' : ''}`} onClick={() => preset(p)}>{p.label}</button>
+            <button key={p.label} type="button" className={`button compact ${p.url === url && p.kind === kind ? 'primary' : ''}`} onClick={() => preset(p)}>{p.labelKey ? t(p.labelKey) : p.label}</button>
           ))}
         </div>
       )}
-      <input className="input" placeholder="Name, e.g. Groq" value={name} onChange={(e) => setName(e.target.value)} />
-      <input className="input" placeholder="API address, e.g. https://api.groq.com/openai/v1" value={url} onChange={(e) => setUrl(e.target.value)} spellCheck={false} />
+      <input className="input" placeholder={t('Accounts.name_placeholder')} value={name} onChange={(e) => setName(e.target.value)} />
+      <input className="input" placeholder={t('Accounts.address_placeholder')} value={url} onChange={(e) => setUrl(e.target.value)} spellCheck={false} />
       <label className="row small">
-        <span className="dim">Speaks</span>
-        <Select className="input select compact grow" aria-label="API" value={kind} onChange={(e) => setKind(e.target.value as CustomProvider['kind'])}>
-          <option value="openai">OpenAI's API (chat completions)</option>
-          <option value="anthropic">Anthropic's API</option>
+        <span className="dim">{t('Accounts.speaks')}</span>
+        <Select className="input select compact grow" aria-label={t('Accounts.api_label')} value={kind} onChange={(e) => setKind(e.target.value as CustomProvider['kind'])}>
+          <option value="openai">{t('Accounts.option_openai_api')}</option>
+          <option value="anthropic">{t('Accounts.option_anthropic_api')}</option>
         </Select>
       </label>
-      <input className="input" type="password" placeholder={existing ? 'New API key (leave empty to keep the saved one)' : 'API key (leave empty if it takes none)'} value={key} onChange={(e) => setKey(e.target.value)} />
+      <input className="input" type="password" placeholder={existing ? t('Accounts.key_placeholder_keep') : t('Accounts.key_placeholder_optional')} value={key} onChange={(e) => setKey(e.target.value)} />
       <div className="row">
         <img className="custom-icon" src={shown} alt="" />
         <div className="grow min0 tiny dim">
-          {looking ? "Looking for the site's icon…" : iconNote ?? (iconFrom === 'site' && icon ? "The site's own icon." : icon ? 'Your picture.' : 'The first letter of its name.')}
+          {looking ? t('Accounts.looking_icon') : iconNote ?? (iconFrom === 'site' && icon ? t('Accounts.site_icon') : icon ? t('Accounts.your_picture') : t('Accounts.first_letter'))}
         </div>
-        <button type="button" className="button compact" disabled={!url.trim() || looking} title="Use the favicon of the site this address is on" onClick={() => { setIconFrom('site'); suggest(url); }}>Suggest</button>
-        <button type="button" className="button compact" onClick={() => file.current?.click()}>Choose…</button>
-        {icon && <button type="button" className="button compact" title="Show the first letter of its name instead" onClick={() => { setIcon(null); setIconFrom('user'); }}>Letter</button>}
+        <button type="button" className="button compact" disabled={!url.trim() || looking} title={t('Accounts.suggest_tip')} onClick={() => { setIconFrom('site'); suggest(url); }}>{t('Accounts.suggest')}</button>
+        <button type="button" className="button compact" onClick={() => file.current?.click()}>{t('Accounts.choose')}</button>
+        {icon && <button type="button" className="button compact" title={t('Accounts.letter_tip')} onClick={() => { setIcon(null); setIconFrom('user'); }}>{t('Accounts.letter')}</button>}
         <input ref={file} type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml,image/x-icon" hidden onChange={(e) => { choose(e.target.files?.[0]); e.target.value = ''; }} />
       </div>
       {error && <div className="small red">{error}</div>}
       <div className="row end">
-        {onDone && existing && <button type="button" className="button" onClick={onDone}>Cancel</button>}
-        <button type="button" className="button primary" disabled={saving || !name.trim() || !url.trim()} onClick={save}>{saving ? 'Saving…' : existing ? 'Save changes' : 'Add provider'}</button>
+        {onDone && existing && <button type="button" className="button" onClick={onDone}>{t('Accounts.cancel')}</button>}
+        <button type="button" className="button primary" disabled={saving || !name.trim() || !url.trim()} onClick={save}>{saving ? t('Accounts.saving') : existing ? t('Accounts.save_changes') : t('Accounts.add_provider')}</button>
       </div>
     </div>
   );
@@ -363,15 +379,16 @@ export function CustomProviderForm({ existing, onDone }: { existing?: CustomProv
 
 /** A custom provider that's been added: what it is, and changing or removing it. */
 export function CustomProviderDetails({ p, masked }: { p: CustomProvider; masked: string | null }) {
+  const { t } = useTranslation();
   const [editing, setEditing] = useState(false);
   if (editing) return <CustomProviderForm existing={p} onDone={() => setEditing(false)} />;
   return (
     <div className="stack">
-      <div className="small dim">{p.kind === 'anthropic' ? "Anthropic's API" : "OpenAI's API"} at {p.url}</div>
-      <div className="small dim">{masked ? `Key ${masked}` : 'No key'}</div>
+      <div className="small dim">{p.kind === 'anthropic' ? t('Accounts.anthropic_api_at', { url: p.url }) : t('Accounts.openai_api_at', { url: p.url })}</div>
+      <div className="small dim">{masked ? t('Accounts.key_masked', { masked }) : t('Accounts.no_key')}</div>
       <div className="row">
-        <button type="button" className="button" onClick={() => setEditing(true)}>Edit</button>
-        <button type="button" className="button" onClick={() => act('unlinkAdditional', { id: p.id })}>Remove</button>
+        <button type="button" className="button" onClick={() => setEditing(true)}>{t('Accounts.edit')}</button>
+        <button type="button" className="button" onClick={() => act('unlinkAdditional', { id: p.id })}>{t('Accounts.remove')}</button>
       </div>
     </div>
   );
@@ -379,14 +396,15 @@ export function CustomProviderDetails({ p, masked }: { p: CustomProvider; masked
 
 /** Every additional provider not linked yet, and how to link it. */
 /** Shown where OpenRouter or an additional provider is linked: their API-key models only run inside a custom agent. */
-export const AGENT_ONLY_NOTE = 'These models run on your own API key and can only be used in a custom agent: once linked, add them to a route under Custom agents (+ Add to route).';
+export const AGENT_ONLY_NOTE: TranslationKey = 'Accounts.agent_only_note';
 
 export function AdditionalOptions() {
+  const { t } = useTranslation();
   const { additional } = useView('cfg');
   const providers = core.get().statics.additionalProviders;
   return (
     <div className="stack">
-      <div className="small dim">{AGENT_ONLY_NOTE}</div>
+      <div className="small dim">{t(AGENT_ONLY_NOTE)}</div>
       {providers.filter((a) => !additional.some((l) => l.id === a.id)).map((a) => {
         const status = providerStatus(a.id);
         return (
@@ -394,22 +412,22 @@ export function AdditionalOptions() {
             <div className="row">
               <img className="logo" src={logo(a.id)} width={18} height={18} alt="" />
               <b className="strong grow">{a.name}</b>
-              <span className={`badge ${status === 'Paid' ? 'paid' : ''}`}>{status}</span>
+              <span className={`badge ${status === 'Paid' ? 'paid' : ''}`}>{statusLabel(status)}</span>
             </div>
             <div className="small dim">{a.note}</div>
             {a.needsKey
               ? <AdditionalKey id={a.id} />
-              : <button type="button" className="button wide" onClick={() => act('linkAdditional', { id: a.id, key: null })}>Use {a.name} for free</button>}
+              : <button type="button" className="button wide" onClick={() => act('linkAdditional', { id: a.id, key: null })}>{t('Accounts.use_for_free', { name: a.name })}</button>}
           </div>
         );
       })}
       <div className="provider-card">
         <div className="row">
           <img className="logo" src={letterIcon('+')} width={18} height={18} alt="" />
-          <b className="strong grow">Your own provider</b>
-          <span className="badge">OpenAI or Anthropic API</span>
+          <b className="strong grow">{t('Accounts.your_own_provider')}</b>
+          <span className="badge">{t('Accounts.badge_openai_anthropic')}</span>
         </div>
-        <div className="small dim">{CUSTOM_NOTE}</div>
+        <div className="small dim">{t(CUSTOM_NOTE)}</div>
         <CustomProviderForm />
       </div>
     </div>

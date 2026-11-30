@@ -23,11 +23,11 @@ import { closeGame } from './Games';
 import { closeMusic } from './Music';
 import { BrowserEntry, logo, providerStatus } from './Accounts';
 import { isFull, replyLanguageFor, setUiLanguage, useTranslation, SUPPORTED_LANGUAGES, type TranslationKey } from './i18n';
-import { ScoutLogo, LOGOS, logoSvg } from './logo';
+import { ScoutLogo, LOGOS, logoName, logoSvg } from './logo';
 import { isProviderTab, ModelMenuPreview, RailIcon, useTabAccess } from './ModelMenu';
 import { DEFAULT_RAIL, hasSavedRail, seedRail, setRail, TABS, tabName, useRail, type Tab } from './rail';
 import { ui, useCore, useUi, useView } from './store';
-import { BACKGROUNDS, ELEMENTS, MATERIALS, getMaterialError, setTheme, useTheme } from './theme';
+import { themeName, themeNote, BACKGROUNDS, ELEMENTS, MATERIALS, getMaterialError, setTheme, useTheme } from './theme';
 import { WelcomeIntro } from './WelcomeIntro';
 import { Icon, Link, SectionLabel, Select, Spinner, Toggle } from './widgets';
 
@@ -37,11 +37,11 @@ type StepId = 'language' | 'path' | 'scout' | 'meet' | 'special' | 'providers' |
 type Path = 'agent' | 'both' | 'code';
 type Mode = 'full' | 'agent' | 'code';
 
-const STEP_LABEL: Record<StepId, TranslationKey | string> = {
+const STEP_LABEL: Record<StepId, TranslationKey> = {
   language: 'step_language',
-  path: 'Setup',
+  path: 'Onboarding.step_setup',
   scout: 'step_scoutcode',
-  meet: 'Your agent',
+  meet: 'Onboarding.step_agent',
   special: 'step_why',
   providers: 'step_providers',
   project: 'step_project',
@@ -116,17 +116,18 @@ function Linked({ title, children }: { title: string; children?: ReactNode }) {
 
 /** ScoutCode Cloud's terms: one line, with the main points folded away under it. */
 function CloudTerms() {
+  const { t } = useTranslation();
   return (
     <details className="terms small">
       <summary>
-        By using ScoutCode Cloud, you agree to the{' '}
-        <Link href="https://scoutcode.dev/terms">Terms of Service</Link> and <Link href="https://scoutcode.dev/privacy">Privacy Policy</Link>.
+        {t('Onboarding.cloud_terms_lead')}{' '}
+        <Link href="https://scoutcode.dev/terms">{t('Onboarding.terms_link')}</Link> {t('Onboarding.cloud_terms_and')} <Link href="https://scoutcode.dev/privacy">{t('Onboarding.privacy_link')}</Link>.
       </summary>
       <ul>
-        <li>Requests are answered by ScoutCode's model providers. To keep things working and within limits, a request may be answered by a different model or provider than the one you picked.</li>
-        <li>ScoutCode may keep traces of requests and responses to run and improve the service.</li>
-        <li>Providers handle requests under their own terms and may keep some of what you send, and some free models may train on it. Don't send secrets.</li>
-        <li>Check what models write before you rely on it. Free use has limits, which can change.</li>
+        <li>{t('Onboarding.cloud_terms_1')}</li>
+        <li>{t('Onboarding.cloud_terms_2')}</li>
+        <li>{t('Onboarding.cloud_terms_3')}</li>
+        <li>{t('Onboarding.cloud_terms_4')}</li>
       </ul>
     </details>
   );
@@ -340,8 +341,8 @@ function ScoutLoginStep({ onBack, onNext, required, onGuest }: { onBack?: () => 
       : { label: t('btn_skip'), onClick: skip, ghost: true };
   return (
     <StepFrame
-      title={required && !cfg.hasKey ? 'Sign in to ScoutCode' : t('scout_title')}
-      sub={required ? 'Your agents live on your ScoutCode account, so they can keep working while Scout is closed.' : t('scout_sub')}
+      title={required && !cfg.hasKey ? t('Onboarding.scout_required_title') : t('scout_title')}
+      sub={required ? t('Onboarding.scout_required_sub') : t('scout_sub')}
       wide
       back={onBack}
       next={next}
@@ -402,7 +403,7 @@ function ScoutLoginStep({ onBack, onNext, required, onGuest }: { onBack?: () => 
       )}
       {required && !cfg.hasKey && onGuest && (
         <button type="button" className="text-button small dim ob-guest-link" onClick={onGuest}>
-          Skip the agent and use ScoutCode as a guest
+          {t('Onboarding.skip_agent_guest')}
         </button>
       )}
       <div className="ob-fineprint">
@@ -442,25 +443,25 @@ function PathStep({ path, onPick, onBack, onNext }: { path: Path; onPick: (p: Pa
   );
   return (
     <StepFrame
-      title="What would you like to set up?"
-      sub="Start with your agent. You can set up ScoutCode, the coding agent, now or any time later."
+      title={t('Onboarding.path_title')}
+      sub={t('Onboarding.path_sub')}
       wide
       back={onBack}
       next={{ label: t('btn_continue'), onClick: onNext }}
     >
-      <div className="ob-choices even" role="radiogroup" aria-label="What to set up">
+      <div className="ob-choices even" role="radiogroup" aria-label={t('Onboarding.path_aria')}>
         {card(
           'agent',
           <span className="ob-path-avatars"><Avatar shape="blob" color="#7c5cff" size={34} /></span>,
-          'Just my agent',
-          'The quickest way in',
+          t('Onboarding.path_agent_title'),
+          t('Onboarding.path_agent_sub'),
           [
-            ['sparkle', 'Meet your agent and give it a name and a look'],
-            ['cloud', 'It works on its own computer, even when Scout is closed'],
-            ['chat', 'It keeps you posted and sends you what it makes'],
-            ['code', 'Set up ScoutCode later from the Code tab'],
+            ['sparkle', t('Onboarding.path_agent_1')],
+            ['cloud', t('Onboarding.path_agent_2')],
+            ['chat', t('Onboarding.path_agent_3')],
+            ['code', t('Onboarding.path_agent_4')],
           ],
-          'Recommended',
+          t('Onboarding.path_recommended'),
         )}
         {card(
           'both',
@@ -468,13 +469,13 @@ function PathStep({ path, onPick, onBack, onNext }: { path: Path; onPick: (p: Pa
             <Avatar shape="square" color="#22b8cf" size={30} />
             <span className="ob-path-code"><Icon name="code" size={14} /></span>
           </span>,
-          'Agent + ScoutCode',
-          'Everything, in one go',
+          t('Onboarding.path_both_title'),
+          t('Onboarding.path_both_sub'),
           [
-            ['check', 'Everything in Just my agent'],
-            ['layers', 'Link free AI providers for coding'],
-            ['folder', 'Pick a project and bring in your Claude Code and Codex chats'],
-            ['sliders', 'Options like games and music'],
+            ['check', t('Onboarding.path_both_1')],
+            ['layers', t('Onboarding.path_both_2')],
+            ['folder', t('Onboarding.path_both_3')],
+            ['sliders', t('Onboarding.path_both_4')],
           ],
         )}
       </div>
@@ -489,10 +490,10 @@ function MeetStep({ onBack, onNext }: { onBack?: () => void; onNext: () => void 
   const { t } = useTranslation();
   return (
     <StepFrame
-      title="Meet your agent"
-      sub="Answer a few questions and it’ll set itself up."
+      title={t('Onboarding.meet_title')}
+      sub={t('Onboarding.meet_sub')}
       back={onBack}
-      next={ready ? { label: t('btn_continue'), onClick: onNext } : { label: 'Skip for now', onClick: onNext, ghost: true }}
+      next={ready ? { label: t('btn_continue'), onClick: onNext } : { label: t('Onboarding.meet_skip'), onClick: onNext, ghost: true }}
     >
       <MeetAgent onReady={() => setReady(true)} />
     </StepFrame>
@@ -796,7 +797,7 @@ function ProjectStep({
               <input
                 className="input grow"
                 autoFocus
-                placeholder="new-project-name"
+                placeholder={t('Onboarding.new_folder_ph')}
                 value={newFolderName}
                 onChange={(e) => setNewFolderName(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && createNewProjectFolder()}
@@ -875,7 +876,7 @@ function ProjectStep({
                     <div className="stack tight grow min0">
                       <div className="row">
                         <span className="strong small ellipsis">{p.project}</span>
-                        <span className="ob-badge">{p.chatIds.length} chat{p.chatIds.length === 1 ? '' : 's'}</span>
+                        <span className="ob-badge">{p.chatIds.length === 1 ? t('Onboarding.chat_count_one') : t('Onboarding.chat_count', { count: p.chatIds.length })}</span>
                       </div>
                       <div className="tiny dim mono ellipsis" title={p.cwd}>
                         {p.cwd}
@@ -885,7 +886,7 @@ function ProjectStep({
                   <button
                     type="button"
                     className="button ghost compact"
-                    title={`Switch active project folder to ${p.cwd}`}
+                    title={t('Onboarding.switch_folder_tip', { path: p.cwd })}
                     onClick={() => invoke('add_project', { dir: p.cwd }).catch(() => {})}
                   >
                     {t('proj_use_folder')}
@@ -933,7 +934,7 @@ function AppearanceStep({ onBack, onNext, last }: { onBack: () => void; onNext: 
                     <i style={{ height: 7, width: '40%', marginTop: 4, marginLeft: 'auto', borderRadius: 3, background: elements.primary }} />
                   </i>
                 </span>
-                {b.name}
+                {themeName(b)}
               </button>
             ))}
           </div>
@@ -941,9 +942,9 @@ function AppearanceStep({ onBack, onNext, last }: { onBack: () => void; onNext: 
           <SectionLabel>{t('app_elements')}</SectionLabel>
           <div className="ob-dots" role="radiogroup" aria-label={t('app_elements')}>
             {ELEMENTS.map((e) => (
-              <button key={e.id} type="button" role="radio" aria-checked={e.id === theme.elements} title={e.name} className={`ob-dot ${e.id === theme.elements ? 'selected' : ''}`} onClick={() => setTheme({ elements: e.id })}>
+              <button key={e.id} type="button" role="radio" aria-checked={e.id === theme.elements} title={themeName(e)} className={`ob-dot ${e.id === theme.elements ? 'selected' : ''}`} onClick={() => setTheme({ elements: e.id })}>
                 <span className="swatch-dot" style={{ background: e.vars.primary }} />
-                <span className="tiny">{e.name}</span>
+                <span className="tiny">{themeName(e)}</span>
               </button>
             ))}
           </div>
@@ -953,7 +954,7 @@ function AppearanceStep({ onBack, onNext, last }: { onBack: () => void; onNext: 
           <SectionLabel>{t('app_material')}</SectionLabel>
           <div className="swatches materials" role="radiogroup" aria-label={t('app_material')}>
             {MATERIALS.map((m) => (
-              <button key={m.id} type="button" role="radio" aria-checked={m.id === theme.material} title={m.note} className={`swatch ${m.id === theme.material ? 'selected' : ''}`} onClick={() => setTheme({ material: m.id })}>
+              <button key={m.id} type="button" role="radio" aria-checked={m.id === theme.material} title={themeNote(m)} className={`swatch ${m.id === theme.material ? 'selected' : ''}`} onClick={() => setTheme({ material: m.id })}>
                 <span className={`swatch-preview material-preview ${m.id}`}>
                   <i style={{ width: '30%' }} />
                   <i style={{ flex: 1, padding: 6 }}>
@@ -961,19 +962,19 @@ function AppearanceStep({ onBack, onNext, last }: { onBack: () => void; onNext: 
                     <i style={{ height: 7, width: '40%', marginTop: 4, marginLeft: 'auto', borderRadius: 3, background: elements.primary }} />
                   </i>
                 </span>
-                {m.name}
+                {themeName(m)}
               </button>
             ))}
           </div>
-          <div className="tiny dim">{MATERIALS.find((m) => m.id === theme.material)!.note}</div>
+          <div className="tiny dim">{themeNote(MATERIALS.find((m) => m.id === theme.material)!)}</div>
           {getMaterialError() && <div className="small red">{getMaterialError()}</div>}
 
           <SectionLabel>{t('app_logo')}</SectionLabel>
           <div className="ob-logos" role="radiogroup" aria-label={t('app_logo')}>
             {LOGOS.map((l) => (
-              <button key={l.id} type="button" role="radio" aria-checked={l.id === theme.logo} title={l.name} className={`ob-dot ${l.id === theme.logo ? 'selected' : ''}`} onClick={() => setTheme({ logo: l.id })}>
+              <button key={l.id} type="button" role="radio" aria-checked={l.id === theme.logo} title={logoName(l)} className={`ob-dot ${l.id === theme.logo ? 'selected' : ''}`} onClick={() => setTheme({ logo: l.id })}>
                 {l.id === 'classic' ? <ScoutLogo size={28} id="classic" /> : <img src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(logoSvg(l))}`} width={28} height={28} alt="" />}
-                <span className="tiny">{l.name}</span>
+                <span className="tiny">{logoName(l)}</span>
               </button>
             ))}
           </div>
@@ -1188,7 +1189,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
 
   return (
     <div className="ob-shell">
-      <nav className="ob-steps" aria-label="Onboarding steps">
+      <nav className="ob-steps" aria-label={t('Onboarding.steps_aria')}>
         {steps.map((id, i) => {
           const label = STEP_LABEL[id];
           return (
@@ -1201,7 +1202,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
               onClick={() => setStep(i + 1)}
             >
               <span className="ob-step-num">{i + 1 < step ? <Icon name="check" size={10} /> : i + 1}</span>
-              <span className="ob-step-label">{label.startsWith('step_') ? t(label as TranslationKey) : label}</span>
+              <span className="ob-step-label">{t(label)}</span>
             </button>
           );
         })}

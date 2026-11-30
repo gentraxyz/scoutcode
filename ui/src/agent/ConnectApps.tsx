@@ -7,11 +7,12 @@
 //
 // Each app shows its site's favicon, fetched by the app (provider_icon in src/bridge.rs), shrunk and kept on this PC.
 import { useEffect, useState, type CSSProperties } from 'react';
-import { invoke, openExternal } from '../api';
+import { invoke, num, openExternal, usd } from '../api';
 import { AccountMenu, UsageGauge } from '../AccountMenu';
 import { useUsageShare } from '../Quota';
 import { ui, useView } from '../store';
 import { Icon, IconButton, Modal, Spinner } from '../widgets';
+import { useTranslation, type TranslationKey } from '../i18n';
 import { Avatar } from './Avatar';
 import { agentStore, appSecret, connectApp, disconnectApp, loadAgents, useAgents, type Agent, type App, type AppTarget, type SecretField } from './store';
 
@@ -20,21 +21,21 @@ type Suggestion = { id: string; name: string; about: string; url: string; site: 
 /** Remote MCP servers whose sign-in works from ScoutCode (they register apps themselves, or GitHub's through the
  *  ScoutCode GitHub App). Ones that only take apps they approved (Vercel, Figma, Canva, Intercom) aren't here. */
 const SUGGESTIONS: Suggestion[] = [
-  { id: 'github', name: 'GitHub', about: 'Repositories, issues and pull requests', url: 'https://api.githubcopilot.com/mcp/', site: 'https://github.com' },
-  { id: 'notion', name: 'Notion', about: 'Pages, docs and databases', url: 'https://mcp.notion.com/mcp', site: 'https://www.notion.so' },
-  { id: 'linear', name: 'Linear', about: 'Issues, projects and cycles', url: 'https://mcp.linear.app/mcp', site: 'https://linear.app' },
-  { id: 'atlassian', name: 'Atlassian', about: 'Jira and Confluence', url: 'https://mcp.atlassian.com/v1/mcp', site: 'https://www.atlassian.com' },
-  { id: 'sentry', name: 'Sentry', about: 'Errors and performance issues', url: 'https://mcp.sentry.dev/mcp', site: 'https://sentry.io' },
-  { id: 'stripe', name: 'Stripe', about: 'Payments, customers and invoices', url: 'https://mcp.stripe.com', site: 'https://stripe.com' },
-  { id: 'supabase', name: 'Supabase', about: 'Databases, auth and storage', url: 'https://mcp.supabase.com/mcp', site: 'https://supabase.com' },
-  { id: 'neon', name: 'Neon', about: 'Serverless Postgres', url: 'https://mcp.neon.tech/mcp', site: 'https://neon.tech' },
-  { id: 'cloudflare', name: 'Cloudflare', about: 'Workers, KV, R2 and D1', url: 'https://bindings.mcp.cloudflare.com/mcp', site: 'https://www.cloudflare.com' },
-  { id: 'posthog', name: 'PostHog', about: 'Product analytics and feature flags', url: 'https://mcp.posthog.com/mcp', site: 'https://posthog.com' },
-  { id: 'monday', name: 'monday.com', about: 'Boards and work items', url: 'https://mcp.monday.com/mcp', site: 'https://monday.com' },
-  { id: 'paypal', name: 'PayPal', about: 'Invoices, orders and payments', url: 'https://mcp.paypal.com/mcp', site: 'https://www.paypal.com' },
-  { id: 'zapier', name: 'Zapier', about: 'Thousands of apps through your Zaps', url: 'https://mcp.zapier.com/api/mcp/mcp', site: 'https://zapier.com' },
-  { id: 'huggingface', name: 'Hugging Face', about: 'Models, datasets and Spaces', url: 'https://huggingface.co/mcp', site: 'https://huggingface.co' },
-  { id: 'context7', name: 'Context7', about: 'Up-to-date docs for any library', url: 'https://mcp.context7.com/mcp', site: 'https://context7.com' },
+  { id: 'github', name: 'GitHub', about: 'ConnectApps.about_github', url: 'https://api.githubcopilot.com/mcp/', site: 'https://github.com' },
+  { id: 'notion', name: 'Notion', about: 'ConnectApps.about_notion', url: 'https://mcp.notion.com/mcp', site: 'https://www.notion.so' },
+  { id: 'linear', name: 'Linear', about: 'ConnectApps.about_linear', url: 'https://mcp.linear.app/mcp', site: 'https://linear.app' },
+  { id: 'atlassian', name: 'Atlassian', about: 'ConnectApps.about_atlassian', url: 'https://mcp.atlassian.com/v1/mcp', site: 'https://www.atlassian.com' },
+  { id: 'sentry', name: 'Sentry', about: 'ConnectApps.about_sentry', url: 'https://mcp.sentry.dev/mcp', site: 'https://sentry.io' },
+  { id: 'stripe', name: 'Stripe', about: 'ConnectApps.about_stripe', url: 'https://mcp.stripe.com', site: 'https://stripe.com' },
+  { id: 'supabase', name: 'Supabase', about: 'ConnectApps.about_supabase', url: 'https://mcp.supabase.com/mcp', site: 'https://supabase.com' },
+  { id: 'neon', name: 'Neon', about: 'ConnectApps.about_neon', url: 'https://mcp.neon.tech/mcp', site: 'https://neon.tech' },
+  { id: 'cloudflare', name: 'Cloudflare', about: 'ConnectApps.about_cloudflare', url: 'https://bindings.mcp.cloudflare.com/mcp', site: 'https://www.cloudflare.com' },
+  { id: 'posthog', name: 'PostHog', about: 'ConnectApps.about_posthog', url: 'https://mcp.posthog.com/mcp', site: 'https://posthog.com' },
+  { id: 'monday', name: 'monday.com', about: 'ConnectApps.about_monday', url: 'https://mcp.monday.com/mcp', site: 'https://monday.com' },
+  { id: 'paypal', name: 'PayPal', about: 'ConnectApps.about_paypal', url: 'https://mcp.paypal.com/mcp', site: 'https://www.paypal.com' },
+  { id: 'zapier', name: 'Zapier', about: 'ConnectApps.about_zapier', url: 'https://mcp.zapier.com/api/mcp/mcp', site: 'https://zapier.com' },
+  { id: 'huggingface', name: 'Hugging Face', about: 'ConnectApps.about_huggingface', url: 'https://huggingface.co/mcp', site: 'https://huggingface.co' },
+  { id: 'context7', name: 'Context7', about: 'ConnectApps.about_context7', url: 'https://mcp.context7.com/mcp', site: 'https://context7.com' },
 ];
 
 /** The site's id for a connection named `name` (slugOf in lib/agent-bot.ts). */
@@ -134,6 +135,7 @@ const iconFor = (a: Pick<App, 'id' | 'name' | 'url'>, size?: number) => <AppIcon
 
 /** The foot of the Agents sidebar: "Connect to Apps" above the account menu and the usage button. */
 export function SidebarFoot() {
+  const { t } = useTranslation();
   const { hasKey } = useView('cfg');
   const shared = useAgents((s) => s.apps);
   const list = useAgents((s) => s.list) ?? [];
@@ -146,9 +148,10 @@ export function SidebarFoot() {
   const connected = [...seen.values()];
   return (
     <div className="agent-side-foot">
+      {hasKey && <ReferFriends />}
       {hasKey && (
-        <button type="button" className="apps-open" onClick={() => agentStore.set({ appsFor: 'all' })} title="Connect apps and services to your agents">
-          <span className="apps-open-text">Connect to Apps</span>
+        <button type="button" className="apps-open" onClick={() => agentStore.set({ appsFor: 'all' })} title={t('ConnectApps.open_tip')}>
+          <span className="apps-open-text">{t('ConnectApps.title')}</span>
           {connected.length > 0 ? (
             <span className="apps-open-marks">
               {connected.slice(0, 3).map((a) => <span key={a.id}>{iconFor(a, 18)}</span>)}
@@ -161,12 +164,44 @@ export function SidebarFoot() {
       )}
       <div className="agent-side-account">
         <AccountMenu placement="in-side" />
-        <button type="button" className="usage-btn" title={tip ? `Usage: ${tip} · ${pct}% used` : `Usage: ${pct}% used`} aria-label="Usage" onClick={() => ui.set({ usageOpen: true })}>
+        <button type="button" className="usage-btn" title={tip ? t('ConnectApps.usage_tip', { tip, pct }) : t('ConnectApps.usage_pct', { pct })} aria-label={t('ConnectApps.usage')} onClick={() => ui.set({ usageOpen: true })}>
           <UsageGauge frac={frac} low={low} />
         </button>
       </div>
       {open && <ConnectApps />}
     </div>
+  );
+}
+
+/** The referral program, above "Connect to Apps": copies the account's invite link (the same one Settings > Account
+ *  copies), and shows what the user gets for each friend. Hidden until the usage info says the account has a code. */
+function ReferFriends() {
+  const { t } = useTranslation();
+  const { baseUrl } = useView('cfg');
+  const ref = useView('usage').info?.referrals;
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const id = setTimeout(() => setCopied(false), 1600);
+    return () => clearTimeout(id);
+  }, [copied]);
+  if (!ref?.code) return null;
+  const link = `${baseUrl.replace(/\/v1\/?$/, '')}/signup?ref=${encodeURIComponent(ref.code)}`;
+  const tip = t('Settings.referral_sub', { code: ref.code, credit: usd(ref.credit), days: ref.expiryDays, bonus: usd(ref.bonus) });
+  return (
+    <button
+      type="button"
+      className={`apps-open refer-open ${copied ? 'copied' : ''}`}
+      title={tip}
+      onClick={() => {
+        void navigator.clipboard.writeText(link);
+        setCopied(true);
+      }}
+    >
+      <Icon name={copied ? 'check' : 'gift'} size={14} />
+      <span className="apps-open-text">{copied ? t('ConnectApps.refer_copied') : t(ref.partner ? 'Settings.partner_program' : 'ConnectApps.refer_title')}</span>
+      {num(ref.bonus) > 0 && <span className="refer-bonus">+{usd(ref.bonus)}</span>}
+    </button>
   );
 }
 
@@ -184,6 +219,7 @@ const GHOSTS: OrbitApp[] = ['github', 'notion', 'linear', 'sentry'].map((id) => 
 });
 
 function ConnectApps() {
+  const { t } = useTranslation();
   const target = useAgents((s) => s.appsFor) as AppTarget;
   const list = useAgents((s) => s.list) ?? [];
   const shared = useAgents((s) => s.apps);
@@ -246,7 +282,7 @@ function ConnectApps() {
 
   const tap = (a: OrbitApp) => {
     if (a.ghost) return void connect(a.id, { url: a.url });
-    if (!a.shared && !a.connected && a.needs?.length) return setPending({ id: a.id, name: nameOf(a), kind: 'secret', fields: a.needs.map((k) => ({ key: k, label: k === 'token' ? 'Access token' : k })) });
+    if (!a.shared && !a.connected && a.needs?.length) return setPending({ id: a.id, name: nameOf(a), kind: 'secret', fields: a.needs.map((k) => ({ key: k, label: k === 'token' ? t('ConnectApps.access_token') : k })) });
     setPicked(picked === a.id ? null : a.id);
   };
   const pickedApp = apps.find((a) => a.id === picked) ?? null;
@@ -256,14 +292,14 @@ function ConnectApps() {
     <Modal onClose={close} className="apps-modal">
       <div className="apps-head">
         <div className="apps-title">
-          <h2>Connect to Apps</h2>
-          <span className="small dim">Give {agent ? agent.name : 'your agents'} access to the tools you already use.</span>
+          <h2>{t('ConnectApps.title')}</h2>
+          <span className="small dim">{t('ConnectApps.give_access', { who: agent ? agent.name : t('ConnectApps.your_agents') })}</span>
         </div>
         <span className="grow" />
-        <IconButton icon="close" tip="Close" size={28} onClick={close} />
+        <IconButton icon="close" tip={t('ConnectApps.close')} size={28} onClick={close} />
       </div>
-      <div className="apps-targets" role="tablist" aria-label="Which agents">
-        <button type="button" role="tab" aria-selected={target === 'all'} className={`apps-target ${target === 'all' ? 'on' : ''}`} onClick={() => pick('all')}>All agents</button>
+      <div className="apps-targets" role="tablist" aria-label={t('ConnectApps.which_agents')}>
+        <button type="button" role="tab" aria-selected={target === 'all'} className={`apps-target ${target === 'all' ? 'on' : ''}`} onClick={() => pick('all')}>{t('ConnectApps.all_agents')}</button>
         {list.map((a) => (
           <button key={a.id} type="button" role="tab" aria-selected={target === a.id} className={`apps-target ${target === a.id ? 'on' : ''}`} onClick={() => pick(a.id)}>
             <Avatar shape={a.shape} color={a.color} status="idle" size={16} />
@@ -283,7 +319,7 @@ function ConnectApps() {
                 <button
                   type="button"
                   className={['apps-tile', a.ghost && 'ghost', !a.ghost && !a.connected && 'setup', a.shared && 'shared', entering === a.id && 'entering', picked === a.id && 'on'].filter(Boolean).join(' ')}
-                  title={a.ghost ? `Connect ${nameOf(a)}` : `${nameOf(a)}${a.shared ? ' · for all agents' : a.connected ? '' : ' · not finished'}`}
+                  title={a.ghost ? t('ConnectApps.connect_app', { name: nameOf(a) }) : a.shared ? t('ConnectApps.app_shared', { name: nameOf(a) }) : a.connected ? nameOf(a) : t('ConnectApps.app_unfinished', { name: nameOf(a) })}
                   disabled={busy === a.id}
                   onClick={() => tap(a)}
                 >
@@ -303,11 +339,11 @@ function ConnectApps() {
             {iconFor(pickedApp, 26)}
             <div className="apps-picked-text">
               <b>{nameOf(pickedApp)}</b>
-              <span className="tiny dim ellipsis">{pickedApp.shared ? 'Connected for all agents' : pickedApp.local ? 'Runs on the agent’s computer' : pickedApp.connected ? pickedApp.url : 'Not finished connecting'}</span>
+              <span className="tiny dim ellipsis">{pickedApp.shared ? t('ConnectApps.connected_all') : pickedApp.local ? t('ConnectApps.runs_on_computer') : pickedApp.connected ? pickedApp.url : t('ConnectApps.not_finished')}</span>
             </div>
             <span className="grow" />
             {pickedApp.shared ? (
-              <button type="button" className="button compact" onClick={() => pick('all')}>Manage in All agents</button>
+              <button type="button" className="button compact" onClick={() => pick('all')}>{t('ConnectApps.manage_all')}</button>
             ) : (
               <button type="button" className="button compact apps-disconnect" disabled={busy === pickedApp.id} onClick={async () => {
                 setBusy(pickedApp.id);
@@ -319,21 +355,21 @@ function ConnectApps() {
                 } finally {
                   setBusy(null);
                 }
-              }}>Disconnect</button>
+              }}>{t('ConnectApps.disconnect')}</button>
             )}
           </div>
         ) : (
           <span className="small dim">
-            {apps.length === 0 ? 'Nothing connected yet. Pick an app and it joins the orbit.' : agent ? `${agent.name} can use ${apps.length} app${apps.length === 1 ? '' : 's'}. Click one to manage it.` : `All your agents can use ${apps.length === 1 ? 'this app' : `these ${apps.length} apps`}. Click one to manage it.`}
+            {apps.length === 0 ? t('ConnectApps.nothing_connected') : agent ? t(apps.length === 1 ? 'ConnectApps.agent_can_use_one' : 'ConnectApps.agent_can_use_many', { name: agent.name, n: apps.length }) : t(apps.length === 1 ? 'ConnectApps.all_can_use_one' : 'ConnectApps.all_can_use_many', { n: apps.length })}
           </span>
         )}
       </div>
       {err && <p className="tiny agent-err apps-err">{err}</p>}
 
       <div className="apps-section-head">
-        <b>Suggested</b>
+        <b>{t('ConnectApps.suggested')}</b>
         <span className="grow" />
-        <button type="button" className="apps-add" onClick={() => setCustom(true)}><Icon name="plus" size={13} />Add custom MCP</button>
+        <button type="button" className="apps-add" onClick={() => setCustom(true)}><Icon name="plus" size={13} />{t('ConnectApps.add_custom')}</button>
       </div>
       <div className="apps-grid">
         {SUGGESTIONS.map((s) => {
@@ -345,10 +381,10 @@ function ConnectApps() {
               <AppIcon id={s.id} name={s.name} site={s.site} size={32} />
               <span className="apps-suggest-text">
                 <b>{s.name}</b>
-                <span className="tiny dim">{s.about}</span>
+                <span className="tiny dim">{t(s.about as TranslationKey)}</span>
               </span>
               <span className="apps-suggest-state">
-                {state === 'on' ? <><Icon name="check" size={13} />Connected</> : state === 'all' ? 'All agents' : state === 'busy' ? <Spinner size={12} /> : 'Connect'}
+                {state === 'on' ? <><Icon name="check" size={13} />{t('ConnectApps.connected')}</> : state === 'all' ? t('ConnectApps.all_agents') : state === 'busy' ? <Spinner size={12} /> : t('ConnectApps.connect')}
               </span>
             </button>
           );
@@ -393,6 +429,7 @@ function Faces({ agent, list }: { agent: Agent | null; list: Agent[] }) {
 
 /** Over the popup: finish signing in in the browser, or type in what the app needs. */
 function NeedPopup({ pending, target, onCancel, onSaved }: { pending: Pending; target: AppTarget; onCancel: () => void; onSaved: (id: string) => void }) {
+  const { t } = useTranslation();
   const [values, setValues] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -413,38 +450,38 @@ function NeedPopup({ pending, target, onCancel, onSaved }: { pending: Pending; t
   const site = siteOf({ id: pending.id, url: pending.kind === 'signin' ? pending.url : '' });
   return (
     <div className="apps-need-back" onMouseDown={(e) => e.target === e.currentTarget && onCancel()}>
-      <div className="apps-need" role="dialog" aria-label={`Connect ${pending.name}`}>
+      <div className="apps-need" role="dialog" aria-label={t('ConnectApps.connect_app', { name: pending.name })}>
         <div className="apps-need-head">
           <AppIcon id={pending.id} name={pending.name} site={site} size={36} />
           <div className="apps-need-title">
-            <b>{pending.kind === 'signin' ? `Sign in to ${pending.name}` : `Connect ${pending.name}`}</b>
-            <span className="tiny dim">{pending.kind === 'signin' ? 'A sign-in page opened in your browser' : fields.length === 1 ? 'It needs one thing from you' : 'It needs a few things from you'}</span>
+            <b>{pending.kind === 'signin' ? t('ConnectApps.sign_in_to', { name: pending.name }) : t('ConnectApps.connect_app', { name: pending.name })}</b>
+            <span className="tiny dim">{pending.kind === 'signin' ? t('ConnectApps.signin_opened') : fields.length === 1 ? t('ConnectApps.one_thing') : t('ConnectApps.few_things')}</span>
           </div>
         </div>
         {pending.kind === 'signin' ? (
           <>
-            <div className="apps-need-wait"><Spinner size={14} /><span className="small dim">Waiting for you to finish signing in…</span></div>
+            <div className="apps-need-wait"><Spinner size={14} /><span className="small dim">{t('ConnectApps.waiting_signin')}</span></div>
             <div className="apps-need-actions">
-              <button type="button" className="apps-link" onClick={() => openExternal(pending.url)}>Open the page again</button>
+              <button type="button" className="apps-link" onClick={() => openExternal(pending.url)}>{t('ConnectApps.open_again')}</button>
               <span className="grow" />
-              <button type="button" className="button compact" onClick={onCancel}>Close</button>
+              <button type="button" className="button compact" onClick={onCancel}>{t('ConnectApps.close')}</button>
             </div>
           </>
         ) : (
           <>
             {fields.map((f, i) => (
               <label key={f.key} className="agent-secret-field">
-                <span>{f.key === 'token' ? 'Access token' : f.label}{f.optional ? <i className="dim"> (optional)</i> : null}</span>
+                <span>{f.key === 'token' ? t('ConnectApps.access_token') : f.label}{f.optional ? <i className="dim"> {t('ConnectApps.optional')}</i> : null}</span>
                 {f.hint && <span className="tiny dim">{f.hint}</span>}
                 <input autoFocus={i === 0} type="password" autoComplete="off" spellCheck={false} value={values[f.key] ?? ''} onChange={(e) => setValues({ ...values, [f.key]: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && ready && !busy && void save()} />
               </label>
             ))}
-            <span className="tiny dim apps-need-note"><Icon name="lock" size={11} />Kept with this connection on ScoutCode’s servers. Your agents never see it.</span>
+            <span className="tiny dim apps-need-note"><Icon name="lock" size={11} />{t('ConnectApps.kept_note')}</span>
             {err && <p className="tiny agent-err">{err}</p>}
             <div className="apps-need-actions">
               <span className="grow" />
-              <button type="button" className="button compact" onClick={onCancel}>Later</button>
-              <button type="button" className="button compact primary" disabled={busy || !ready} onClick={() => void save()}>{busy ? <Spinner /> : 'Connect'}</button>
+              <button type="button" className="button compact" onClick={onCancel}>{t('ConnectApps.later')}</button>
+              <button type="button" className="button compact primary" disabled={busy || !ready} onClick={() => void save()}>{busy ? <Spinner /> : t('ConnectApps.connect')}</button>
             </div>
           </>
         )}
@@ -455,6 +492,7 @@ function NeedPopup({ pending, target, onCancel, onSaved }: { pending: Pending; t
 
 /** Any MCP server: a remote URL (streamable HTTP), or a command that starts one on the agents' computers. */
 function CustomForm({ busy, onCancel, onSubmit }: { busy: boolean; onCancel: () => void; onSubmit: (name: string, body: { url?: string; auth?: 'token'; command?: string; env_needed?: string[] }) => void }) {
+  const { t } = useTranslation();
   const [kind, setKind] = useState<'url' | 'command'>('url');
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
@@ -470,52 +508,52 @@ function CustomForm({ busy, onCancel, onSubmit }: { busy: boolean; onCancel: () 
   const site = kind === 'url' && /^https:\/\/[^/\s]+\.[^/\s]+/.test(url.trim()) ? siteOf({ id: '', url: url.trim() }) : null;
   return (
     <div className="apps-need-back" onMouseDown={(e) => e.target === e.currentTarget && onCancel()}>
-      <div className="apps-need apps-custom" role="dialog" aria-label="Add a custom MCP server">
+      <div className="apps-need apps-custom" role="dialog" aria-label={t('ConnectApps.add_custom_dialog')}>
         <div className="apps-need-head">
           <AppIcon id="custom" name={name || '?'} site={site} size={36} />
           <div className="apps-need-title">
-            <b>Add custom MCP</b>
-            <span className="tiny dim">Any MCP server, by address or by the command that starts it</span>
+            <b>{t('ConnectApps.add_custom')}</b>
+            <span className="tiny dim">{t('ConnectApps.custom_subtitle')}</span>
           </div>
         </div>
         <div className="apps-kind">
-          <button type="button" className={kind === 'url' ? 'on' : ''} onClick={() => setKind('url')}>Remote URL</button>
-          <button type="button" className={kind === 'command' ? 'on' : ''} onClick={() => setKind('command')}>Local command</button>
+          <button type="button" className={kind === 'url' ? 'on' : ''} onClick={() => setKind('url')}>{t('ConnectApps.remote_url')}</button>
+          <button type="button" className={kind === 'command' ? 'on' : ''} onClick={() => setKind('command')}>{t('ConnectApps.local_command')}</button>
         </div>
         <label className="agent-secret-field">
-          <span>Name</span>
-          <input autoFocus value={name} maxLength={30} placeholder="e.g. my-crm" onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && submit()} />
+          <span>{t('ConnectApps.name')}</span>
+          <input autoFocus value={name} maxLength={30} placeholder={t('ConnectApps.name_example')} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && submit()} />
         </label>
         {kind === 'url' ? (
           <>
             <label className="agent-secret-field">
-              <span>Server URL</span>
+              <span>{t('ConnectApps.server_url')}</span>
               <input value={url} spellCheck={false} placeholder="https://mcp.example.com/mcp" onChange={(e) => setUrl(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && submit()} />
-              <span className="tiny dim">Its streamable HTTP address. If it signs in with OAuth, your browser opens to sign in.</span>
+              <span className="tiny dim">{t('ConnectApps.url_help')}</span>
             </label>
             <label className="apps-check">
               <input type="checkbox" checked={token} onChange={(e) => setToken(e.target.checked)} />
-              <span className="small">It takes an access token or API key instead of signing in</span>
+              <span className="small">{t('ConnectApps.token_check')}</span>
             </label>
           </>
         ) : (
           <>
             <label className="agent-secret-field">
-              <span>Command</span>
+              <span>{t('ConnectApps.command')}</span>
               <input value={command} spellCheck={false} placeholder="npx -y @modelcontextprotocol/server-github" onChange={(e) => setCommand(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && submit()} />
-              <span className="tiny dim">Starts the server over stdio on the agent’s cloud computer.</span>
+              <span className="tiny dim">{t('ConnectApps.command_help')}</span>
             </label>
             <label className="agent-secret-field">
-              <span>Secret environment variables <i className="dim">(optional)</i></span>
+              <span>{t('ConnectApps.secret_env')} <i className="dim">{t('ConnectApps.optional')}</i></span>
               <input value={env} spellCheck={false} placeholder="GITHUB_PERSONAL_ACCESS_TOKEN" onChange={(e) => setEnv(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && submit()} />
-              <span className="tiny dim">Names only, separated by commas. You type the values in next.</span>
+              <span className="tiny dim">{t('ConnectApps.env_help')}</span>
             </label>
           </>
         )}
         <div className="apps-need-actions">
           <span className="grow" />
-          <button type="button" className="button compact" onClick={onCancel}>Cancel</button>
-          <button type="button" className="button compact primary" disabled={!ready || busy} onClick={submit}>{busy ? <Spinner /> : 'Connect'}</button>
+          <button type="button" className="button compact" onClick={onCancel}>{t('ConnectApps.cancel')}</button>
+          <button type="button" className="button compact primary" disabled={!ready || busy} onClick={submit}>{busy ? <Spinner /> : t('ConnectApps.connect')}</button>
         </div>
       </div>
     </div>

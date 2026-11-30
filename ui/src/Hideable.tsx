@@ -1,5 +1,9 @@
 // Parts of the window you can hide with a right-click, and the menu that does it. Kept on this PC.
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { tOr, useTranslation, type TranslationKey } from './i18n';
+
+/** Where a hideable part is ("Top bar"), in the interface language. */
+export const hideableWhere = (where: string) => tOr(`Hideable.where_${where.toLowerCase().replace(/\W+/g, '_')}`, where);
 import { MenuItem } from './widgets';
 
 /** Every part that can be hidden, in the order Settings lists them. */
@@ -9,6 +13,12 @@ export const HIDEABLE = [
   ['side.newChat', 'New chat button', 'Sidebar'],
 ] as const;
 export type HideableId = (typeof HIDEABLE)[number][0];
+/** Each part's name in the interface language, for the right-click menu. */
+export const HIDEABLE_NAME: Record<HideableId, TranslationKey> = {
+  'top.panel': 'Hideable.panel_button',
+  'side.search': 'Hideable.search_chats',
+  'side.newChat': 'Hideable.new_chat_button',
+};
 
 const KEY = 'scout.hiddenUi';
 const subs = new Set<() => void>();
@@ -55,6 +65,7 @@ export function Hideable({ id, children }: { id: HideableId; children: ReactNode
 }
 
 export function HideMenu() {
+  const { t } = useTranslation();
   const m = useSyncExternalStore((f) => { menuSubs.add(f); return () => menuSubs.delete(f); }, () => menu);
   const panel = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
@@ -80,11 +91,11 @@ export function HideMenu() {
     };
   }, [m]);
   if (!m) return null;
-  const name = HIDEABLE.find(([h]) => h === m.id)![1];
+  const name = t(HIDEABLE_NAME[m.id]);
   return (
     <div ref={panel} className="popover hide-menu" style={{ width: 220, ...(pos ?? { left: m.x, top: m.y, visibility: 'hidden' }) }} onContextMenu={(e) => e.preventDefault()}>
-      <MenuItem icon="eyeOff" onClick={() => { hideUi(m.id); setMenu(null); }}>Hide {name}</MenuItem>
-      <div className="tiny dim hide-menu-note">Bring it back in Settings › Appearance.</div>
+      <MenuItem icon="eyeOff" onClick={() => { hideUi(m.id); setMenu(null); }}>{t('Hideable.hide', { name })}</MenuItem>
+      <div className="tiny dim hide-menu-note">{t('Hideable.bring_back')}</div>
     </div>
   );
 }

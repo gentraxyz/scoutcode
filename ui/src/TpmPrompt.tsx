@@ -4,6 +4,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { invoke } from './api';
 import { useView } from './store';
 import { Icon, Modal } from './widgets';
+import { useTranslation } from './i18n';
 
 const KEY = 'scout.tpmPrompt';
 /** null: no TPM Scout can use (or not on Windows). */
@@ -67,29 +68,27 @@ export function useTpm() {
 }
 
 export function TpmPrompt() {
-  const t = useTpm();
+  const { t } = useTranslation();
+  const tpm = useTpm();
   const [open, setOpen] = useState(true);
-  if (!open || !t.available || t.dismissed) return null;
+  if (!open || !tpm.available || tpm.dismissed) return null;
   const close = () => { dismiss(); setOpen(false); };
   return (
     <Modal onClose={close} className="tpm-dialog">
       <div className="row" style={{ gap: 10, alignItems: 'center' }}>
         <Icon name="user" size={18} />
-        <b className="strong big">Verify with this PC</b>
+        <b className="strong big">{t('TpmPrompt.verify')}</b>
       </div>
       <p className="small dim">
-        Your account gets {Math.round(t.unverifiedShare * 100)}% of the weekly desktop credit and free-model requests until it's verified.
-        This PC's TPM (the security chip in it) hasn't verified an account yet, so it can verify yours in a few seconds, without linking
-        another account.
+        {t('TpmPrompt.account_share', { pct: Math.round(tpm.unverifiedShare * 100) })}
       </p>
       <p className="small dim">
-        Windows will ask to let Scout make changes: Scout needs administrator rights for a moment to use the TPM. It only proves the chip
-        is real. Each PC can verify one account.
+        {t('TpmPrompt.windows_ask')}
       </p>
-      {t.error && <div className="small red">{t.error}</div>}
+      {tpm.error && <div className="small red">{tpm.error}</div>}
       <div className="row end">
-        <button type="button" className="button" onClick={close} disabled={t.busy}>Not now</button>
-        <button type="button" className="button primary" disabled={t.busy} onClick={verifyWithTpm}>{t.busy ? 'Verifying…' : 'Verify with this PC'}</button>
+        <button type="button" className="button" onClick={close} disabled={tpm.busy}>{t('TpmPrompt.not_now')}</button>
+        <button type="button" className="button primary" disabled={tpm.busy} onClick={verifyWithTpm}>{tpm.busy ? t('TpmPrompt.verifying') : t('TpmPrompt.verify')}</button>
       </div>
     </Modal>
   );

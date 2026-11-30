@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { act, DISCORD_INVITE_URL, openExternal, usd } from './api';
+import { act, DISCORD_INVITE_URL, openExternal, usedPct } from './api';
 import { useView } from './store';
 import { Icon, IconButton } from './widgets';
+import { useTranslation } from './i18n';
 
 /** Once this much of ScoutCode Cloud's usage is used, the alert suggests the Discord. */
 const ALERT_AT = 0.5;
@@ -20,6 +21,7 @@ const rememberDismissed = () => {
  * It suggests joining the Discord for more usage. Closing it, or joining, means it never shows again.
  */
 export function UsageAlert() {
+  const { t } = useTranslation();
   const { hasKey } = useView('cfg');
   const { info } = useView('usage');
   const [gone, setGone] = useState(wasDismissed);
@@ -33,11 +35,11 @@ export function UsageAlert() {
     <div className="usage-alert" role="alert">
       <Icon name="bolt" size={15} />
       <div className="grow min0">
-        <div className="strong small">ScoutCode Cloud: over half used</div>
-        <div className="tiny dim">{usd(plan.left)} of {usd(plan.limit)} left. Join the Discord for more usage.</div>
+        <div className="strong small">{t('UsageAlert.title')}</div>
+        <div className="tiny dim">{t('UsageAlert.body', { left: `${100 - usedPct(plan.left, plan.limit)}%`, limit: '100%' })}</div>
       </div>
-      <button type="button" className="button primary compact" onClick={() => { dismiss(); openExternal(DISCORD_INVITE_URL); }}>Join Discord</button>
-      <IconButton icon="close" tip="Don't show again" size={22} onClick={dismiss} />
+      <button type="button" className="button primary compact" onClick={() => { dismiss(); openExternal(DISCORD_INVITE_URL); }}>{t('UsageAlert.join')}</button>
+      <IconButton icon="close" tip={t('UsageAlert.dont_show')} size={22} onClick={dismiss} />
     </div>
   );
 }

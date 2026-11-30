@@ -31,8 +31,8 @@ export function WelcomeIntro({ onStart, onSkip }: { onStart: () => void; onSkip:
           <Avatar shape="star" color="#f5c518" size={46} />
         </div>
         <div className="welcome-copy">
-          <h1 className="welcome-title">Meet your agents</h1>
-          <p className="welcome-tagline">They work for you on their own computer in the cloud, even when Scout is closed.</p>
+          <h1 className="welcome-title">{t('WelcomeIntro.title')}</h1>
+          <p className="welcome-tagline">{t('WelcomeIntro.tagline')}</p>
         </div>
         <span className="welcome-brand tiny dim"><ScoutLogo size={16} /> Scout</span>
       </div>

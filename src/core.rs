@@ -1171,6 +1171,7 @@ impl Core {
                 self.chat.stopping = false;
                 self.chat.stopped = stopped;
                 self.end_stream();
+                self.settle_open_tools(stopped);
                 self.chat.partial.clear();
                 self.chat.status.clear();
                 self.chat.permission = None;
@@ -1347,6 +1348,33 @@ impl Core {
 
     /// The assistant item is finished: it gets its speed, from its first text to its last, at about four characters a
     /// token. One that came all at once has no speed to show.
+    /// Once a turn is over, nothing in it is still running: a tool call or sub-agent step that never got its result (the
+    /// turn failed, was stopped or crashed mid-call) would otherwise keep its spinner, and the "sub-agent working" dot,
+    /// for good.
+    fn settle_open_tools(&mut self, stopped: bool) {
+        let open: Vec<usize> = self.chat.tool_index.values().copied().collect();
+        for i in open {
+            let Some(ItemKind::Tool { result, steps, .. }) = self.chat.items.get_mut(i).map(|it| &mut it.kind) else { continue };
+            let mut changed = false;
+            for s in steps.iter_mut().filter(|s| !s.done) {
+                s.done = true;
+                s.is_error = true;
+                if s.summary.as_deref().is_none_or(str::is_empty) {
+                    s.summary = Some("didn't finish".into());
+                }
+                changed = true;
+            }
+            if result.is_none() {
+                let why = if stopped { "Interrupted by the user." } else { "This call didn't finish: the turn ended first." };
+                *result = Some(ToolResult::err(why, if stopped { "interrupted" } else { "didn't finish" }));
+                changed = true;
+            }
+            if changed {
+                self.chat.changed.insert(i);
+            }
+        }
+    }
+
     fn end_stream(&mut self) {
         let (streaming, timing) = (self.chat.streaming.take(), self.chat.stream_timing.take());
         let (Some(i), Some((first, last, chars))) = (streaming, timing) else { return };
@@ -2803,7 +2831,17 @@ impl Core {
         std::thread::Builder::new()
             .name("scout-agent".into())
             .spawn(move || {
-                let r = work(&mut agent, &h);
+                // Whatever happens in the turn, the chat gets its agent back and stops showing that it's working: a
+                // panic here used to leave it "running" for good, with nothing behind it (in builds that unwind;
+                // release aborts on a panic).
+                let r = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&mut agent, &h))) {
+                    Ok(r) => r,
+                    Err(p) => {
+                        let why = p.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| p.downcast_ref::<String>().cloned()).unwrap_or_default();
+                        crate::logs::error("agent", format!("turn crashed: {why}"));
+                        Err(format!("The agent crashed and the turn was ended{}. Send a message to carry on.", if why.is_empty() { String::new() } else { format!(" ({})", why.chars().take(160).collect::<String>()) }))
+                    }
+                };
                 h.send(Ev::Finished(Box::new(agent), r));
             })
             .expect("spawn agent thread");

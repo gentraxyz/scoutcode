@@ -7,6 +7,7 @@ import { ui, useCore, useUi, useView } from './store';
 import { CodeBlock, Icon, IconButton, Popover, ShowDisplay, Spinner, TodoList } from './widgets';
 import { WorkingOn } from './WorkingOn';
 import { CODE_MAX_PROMPT_CHARS, lengthNote } from './limits';
+import { useTranslation, type TranslationKey } from './i18n';
 
 /** How far a ScoutCode model on Modal has got starting, from the status line api::modal_status_line writes, or null. */
 const modalProgress = (status: string): number | null => {
@@ -23,6 +24,7 @@ function ModalBar({ pct }: { pct: number }) {
 }
 
 function Todos() {
+  const { t } = useTranslation();
   const todos = useView('todos');
   const { running } = useView('run');
   const finished = (s: string) => s === 'completed' || s === 'cancelled';
@@ -31,8 +33,8 @@ function Todos() {
   return (
     <div className="panel">
       <div className="row">
-        <b className="strong">Tasks</b>
-        <span className="small dim grow">{done} of {todos.length}</span>
+        <b className="strong">{t('Composer.tasks')}</b>
+        <span className="small dim grow">{t('Composer.tasks_progress', { done, total: todos.length })}</span>
         <span className="meter"><span style={{ width: `${(done * 100) / todos.length}%` }} /></span>
       </div>
       <TodoList todos={todos} />
@@ -42,20 +44,21 @@ function Todos() {
 
 /** Asks about one tool call. Both the running turn and a linked chatbot use it, with their own words. */
 export function PermissionBody({ p, onAnswer, link }: { p: Permission; onAnswer: (answer: string, feedback?: string) => void; link?: boolean }) {
+  const { t } = useTranslation();
   const [feedback, setFeedback] = useState('');
-  const always = p.prefix ? `Always allow ${p.prefix.replaceAll('`', '')} here` : p.tool === 'bash' ? null : link ? 'Allow all edits while linked' : 'Allow all edits this session';
+  const always = p.prefix ? t('Composer.always_allow_prefix', { prefix: p.prefix.replaceAll('`', '') }) : p.tool === 'bash' ? null : t(link ? 'Composer.allow_edits_linked' : 'Composer.allow_edits_session');
   return (
     <>
-      {p.reason && <div className="red">Held for review. {p.reason}</div>}
+      {p.reason && <div className="red">{t('Composer.held_for_review', { reason: p.reason })}</div>}
       {/* Capped and scrolled, so a long command never pushes the buttons out of reach. */}
       <div className="card-scroll">{p.tool === 'bash' ? <CodeBlock code={p.label} /> : <div className="mono code-text">{p.label}</div>}</div>
       {p.preview && <div className="card-scroll"><ShowDisplay d={p.preview} /></div>}
       <div className="row wrap">
-        <button type="button" className="button primary" onClick={() => onAnswer('allow')}>Allow</button>
+        <button type="button" className="button primary" onClick={() => onAnswer('allow')}>{t('Composer.allow')}</button>
         {always && <button type="button" className="button" onClick={() => onAnswer('always')}>{always}</button>}
         <input
           className="input feedback"
-          placeholder={link ? 'or tell the chatbot why not' : 'or tell Scout what to do instead'}
+          placeholder={t(link ? 'Composer.feedback_chatbot' : 'Composer.feedback_scout')}
           value={feedback}
           onChange={(e) => setFeedback(e.target.value)}
           // In here Enter denies with what was typed, and Ctrl+Enter must not allow by accident.
@@ -67,13 +70,14 @@ export function PermissionBody({ p, onAnswer, link }: { p: Permission; onAnswer:
             if (!e.ctrlKey) onAnswer('deny', feedback.trim());
           }}
         />
-        <button type="button" className="button ghost" onClick={() => onAnswer('deny', feedback.trim())}>{!link && feedback.trim() ? 'Deny and send' : 'Deny'}</button>
+        <button type="button" className="button ghost" onClick={() => onAnswer('deny', feedback.trim())}>{!link && feedback.trim() ? t('Composer.deny_and_send') : t('Composer.deny')}</button>
       </div>
     </>
   );
 }
 
 function PermissionCard() {
+  const { t } = useTranslation();
   const p = useView('permission');
   const input = useUi((u) => u.input);
   // With text in the prompt, Ctrl+Enter sends it instead.
@@ -90,28 +94,29 @@ function PermissionCard() {
     return () => window.removeEventListener('keydown', key);
   }, [p, input]);
   if (!p) return null;
-  const verb = p.tool === 'bash' ? 'Run this command?' : p.tool === 'write_file' ? 'Write this file?' : p.tool === 'update_memory' ? 'Update this memory?' : p.tool.startsWith('mcp__') ? 'Use this MCP tool?' : 'Make this edit?';
+  const verb = t(p.tool === 'bash' ? 'Composer.run_command_q' : p.tool === 'write_file' ? 'Composer.write_file_q' : p.tool === 'update_memory' ? 'Composer.update_memory_q' : p.tool.startsWith('mcp__') ? 'Composer.mcp_tool_q' : 'Composer.edit_q');
   return (
     <div className="card">
-      <div className="card-head"><b className="strong">{verb}</b><span className="small dim">Ctrl+Enter to allow</span></div>
+      <div className="card-head"><b className="strong">{verb}</b><span className="small dim">{t('Composer.ctrl_enter_allow')}</span></div>
       <PermissionBody p={p} onAnswer={(answer, feedback) => act('answerPermission', { answer, feedback })} />
     </div>
   );
 }
 
 function PlanCard() {
+  const { t } = useTranslation();
   const plan = useView('plan');
   const [feedback, setFeedback] = useState('');
   if (plan === null) return null;
   return (
     <div className="card">
-      <div className="card-head"><b className="strong">Scout's plan</b><span className="small dim">Review before it starts</span></div>
+      <div className="card-head"><b className="strong">{t('Composer.plan_title')}</b><span className="small dim">{t('Composer.plan_review')}</span></div>
       <div className="card-scroll tall"><Markdown text={plan} /></div>
       <div className="row wrap">
-        <button type="button" className="button primary" onClick={() => act('approvePlan', { mode: 'acceptEdits' })}>Approve</button>
-        <button type="button" className="button" onClick={() => act('approvePlan', { mode: 'auto' })}>Approve, Auto</button>
-        <input className="input feedback" placeholder="what to change" value={feedback} onChange={(e) => setFeedback(e.target.value)} />
-        <button type="button" className="button ghost" onClick={() => { act('revisePlan', { feedback: feedback.trim() }); setFeedback(''); }}>Keep planning</button>
+        <button type="button" className="button primary" onClick={() => act('approvePlan', { mode: 'acceptEdits' })}>{t('Composer.approve')}</button>
+        <button type="button" className="button" onClick={() => act('approvePlan', { mode: 'auto' })}>{t('Composer.approve_auto')}</button>
+        <input className="input feedback" placeholder={t('Composer.what_to_change')} value={feedback} onChange={(e) => setFeedback(e.target.value)} />
+        <button type="button" className="button ghost" onClick={() => { act('revisePlan', { feedback: feedback.trim() }); setFeedback(''); }}>{t('Composer.keep_planning')}</button>
       </div>
     </div>
   );
@@ -119,6 +124,7 @@ function PlanCard() {
 
 /** The questions from `ask_questions`: options to pick from, or a typed answer, for each question. */
 function QuestionsCard() {
+  const { t } = useTranslation();
   const questions = useView('questions');
   const [picks, setPicks] = useState<number[][]>([]);
   const [other, setOther] = useState<string[]>([]);
@@ -147,7 +153,7 @@ function QuestionsCard() {
   if (!questions) return null;
   return (
     <div className="card">
-      <div className="card-head"><b className="strong">{questions.length === 1 ? 'Scout has a question' : 'Scout has some questions'}</b><span className="small dim">Pick an option or type your own</span></div>
+      <div className="card-head"><b className="strong">{t(questions.length === 1 ? 'Composer.question_one' : 'Composer.question_many')}</b><span className="small dim">{t('Composer.pick_or_type')}</span></div>
       <div className="card-scroll tall stack-wide">
         {questions.map((q, i) => (
           <div key={i} className="stack">
@@ -161,30 +167,31 @@ function QuestionsCard() {
                 );
               })}
             </div>
-            <input className="input" placeholder="Or type your own answer" value={other[i] ?? ''} onChange={(e) => setOther(other.map((t, k) => (k === i ? e.target.value : t)))} />
+            <input className="input" placeholder={t('Composer.type_own_answer')} value={other[i] ?? ''} onChange={(e) => setOther(other.map((t, k) => (k === i ? e.target.value : t)))} />
           </div>
         ))}
       </div>
       <div className="row">
-        <button type="button" className="button" disabled={!ready} onClick={send}>Send answers</button>
-        <button type="button" className="button ghost" onClick={() => act('answerQuestions', { answers: null })}>Skip</button>
+        <button type="button" className="button" disabled={!ready} onClick={send}>{t('Composer.send_answers')}</button>
+        <button type="button" className="button ghost" onClick={() => act('answerQuestions', { answers: null })}>{t('Composer.skip')}</button>
       </div>
     </div>
   );
 }
 
 function QueueCard() {
+  const { t } = useTranslation();
   const queue = useView('queue');
   const steering = useView('steering');
   const { running } = useView('run');
   if (queue.length === 0 && steering.length === 0) return null;
   return (
     <div className="panel queue">
-      {steering.map((t, i) => <QueuedRow key={`s${i}`} text={t} files={0} status="Sending now · Scout reads it after this step" />)}
+      {steering.map((text, i) => <QueuedRow key={`s${i}`} text={text} files={0} status={t('Composer.sending_now')} />)}
       {queue.map((q, i) => (
-        <QueuedRow key={i} text={q.text} files={q.files} status={running ? 'Queued · sent when Scout is done' : 'Queued'}>
-          <button type="button" className="text-button" title={running ? "Send it now: Scout reads it after the step it's on" : undefined} onClick={() => act('sendQueued', { at: i })}>{running ? 'Steer' : 'Send'}</button>
-          <IconButton icon="close" size={24} tip="Take it out of the queue (back into the box when that's empty)" onClick={async () => {
+        <QueuedRow key={i} text={q.text} files={q.files} status={t(running ? 'Composer.queued_running' : 'Composer.queued')}>
+          <button type="button" className="text-button" title={running ? t('Composer.send_now_tip') : undefined} onClick={() => act('sendQueued', { at: i })}>{t(running ? 'Composer.steer' : 'Composer.send')}</button>
+          <IconButton icon="close" size={24} tip={t('Composer.unqueue_tip')} onClick={async () => {
             const o = await invoke<{ text: string; files: string[] } | null>('unqueue', { at: i });
             // Back into the box, in case it was removed to be changed.
             if (o && !ui.get().input.trim()) ui.set({ input: o.text, attachments: o.files });
@@ -196,11 +203,13 @@ function QueueCard() {
 }
 
 function QueuedRow({ text, files, status, children }: { text: string; files: number; status: string; children?: React.ReactNode }) {
+  const { t } = useTranslation();
+  const fileCount = t(files === 1 ? 'Composer.files_one' : 'Composer.files_many', { n: files });
   return (
     <div className="queued">
       <div className="grow min0">
-        <div className="ellipsis">{text.split('\n')[0] || `${files} file${files === 1 ? '' : 's'}`}</div>
-        <div className="tiny dim">{status}{text && files ? ` · ${files} file${files === 1 ? '' : 's'}` : ''}</div>
+        <div className="ellipsis">{text.split('\n')[0] || fileCount}</div>
+        <div className="tiny dim">{status}{text && files ? ` · ${fileCount}` : ''}</div>
       </div>
       {children}
     </div>
@@ -210,12 +219,12 @@ function QueuedRow({ text, files, status, children }: { text: string; files: num
 type Pick = { skill: boolean; name: string; about?: string };
 
 /** What can follow a `/` in the box. Scout's core runs them; `arg` ones take text after the name. */
-const COMMANDS: { name: string; about: string; arg?: string }[] = [
-  { name: 'plan', about: 'Have Scout write a plan before it starts', arg: 'what to do' },
-  { name: 'compact', about: 'Summarize the chat so far to free up context', arg: 'focus (optional)' },
-  { name: 'undo', about: "Take back the last turn and the files it changed" },
-  { name: 'prune', about: 'Drop old tool output from the context' },
-  { name: 'new', about: 'Start a new chat' },
+const COMMANDS: { name: string; about: TranslationKey; arg?: TranslationKey }[] = [
+  { name: 'plan', about: 'Composer.cmd_plan', arg: 'Composer.cmd_plan_arg' },
+  { name: 'compact', about: 'Composer.cmd_compact', arg: 'Composer.cmd_compact_arg' },
+  { name: 'undo', about: 'Composer.cmd_undo' },
+  { name: 'prune', about: 'Composer.cmd_prune' },
+  { name: 'new', about: 'Composer.cmd_new' },
 ];
 
 function currentWord(text: string, cursor: number) {
@@ -227,6 +236,7 @@ function currentWord(text: string, cursor: number) {
 const history: string[] = [];
 
 function InputBox() {
+  const { t } = useTranslation();
   const input = useUi((u) => u.input);
   const attachments = useUi((u) => u.attachments);
   const focusEpoch = useUi((u) => u.focusEpoch);
@@ -387,7 +397,7 @@ function InputBox() {
           {attachments.map((f) => (
             <span key={f} className="file-chip" title={f}>
               <Icon name="file" size={13} /><span className="ellipsis">{f.split(/[\\/]/).pop()}</span>
-              <button type="button" aria-label={`Remove ${f}`} onClick={() => ui.set({ attachments: attachments.filter((a) => a !== f) })}><Icon name="close" size={11} /></button>
+              <button type="button" aria-label={t('Composer.remove_file', { file: f })} onClick={() => ui.set({ attachments: attachments.filter((a) => a !== f) })}><Icon name="close" size={11} /></button>
             </span>
           ))}
         </div>
@@ -397,7 +407,7 @@ function InputBox() {
         className="prompt"
         rows={1}
         value={input}
-        placeholder={running ? 'Scout is working… type to queue a message' : 'Ask Scout to build, fix or explain something'}
+        placeholder={t(running ? 'Composer.placeholder_working' : 'Composer.placeholder_ask')}
         onChange={(e) => { historyPos.current = null; ui.set({ input: e.target.value }); requestAnimationFrame(updateMention); }}
         onKeyDown={onKey}
         onPaste={onPaste}
@@ -411,11 +421,11 @@ function InputBox() {
           {commands.map((c, i) => (
             <button key={c.name} type="button" className={`mention-row ${i === pick ? 'selected' : ''}`} onMouseDown={(e) => { e.preventDefault(); chooseCommand(c); }}>
               <span className="strong mono">/{c.name}</span>
-              {c.arg && <span className="small faint nowrap">{c.arg}</span>}
-              <span className="small dim ellipsis grow">{c.about}</span>
+              {c.arg && <span className="small faint nowrap">{t(c.arg)}</span>}
+              <span className="small dim ellipsis grow">{t(c.about)}</span>
             </button>
           ))}
-          <div className="tiny faint pad-x">↑↓ to choose · Enter or Tab to pick · Esc to close</div>
+          <div className="tiny faint pad-x">{t('Composer.picker_hint')}</div>
         </div>
       )}
       {mention && picks.length > 0 && (
@@ -427,25 +437,26 @@ function InputBox() {
               {p.about && <span className="small dim ellipsis grow">{p.about}</span>}
             </button>
           ))}
-          <div className="tiny faint pad-x">↑↓ to choose · Enter or Tab to pick · Esc to close</div>
+          <div className="tiny faint pad-x">{t('Composer.picker_hint')}</div>
         </div>
       )}
       <div className="row composer-controls">
-        <button type="button" className="round attach" title="Attach files (or drop them on the window, or type @)" aria-label="Attach files" onClick={() => ui.set({ pickingFiles: true })}><Icon name="plus" /></button>
+        <button type="button" className="round attach" title={t('Composer.attach_tip')} aria-label={t('Composer.attach')} onClick={() => ui.set({ pickingFiles: true })}><Icon name="plus" /></button>
         <span className="composer-gap" />
         <ModelChip />
         <UsageRing />
         {(ready || !running) && (
-          <button type="button" className={`round send ${ready ? 'ready' : ''}`} disabled={!ready} aria-label="Send" title={running ? 'Queue (Enter) · Ctrl+click or Ctrl+Enter to send it now' : undefined} onClick={(e) => send(e.ctrlKey)}><Icon name="arrowUp" /></button>
+          <button type="button" className={`round send ${ready ? 'ready' : ''}`} disabled={!ready} aria-label={t('Composer.send')} title={running ? t('Composer.queue_tip') : undefined} onClick={(e) => send(e.ctrlKey)}><Icon name="arrowUp" /></button>
         )}
-        {running && <button type="button" className="round stop" aria-label="Stop" title={stopping ? 'Stopping' : 'Stop (Esc)'} onClick={() => act('stop')}><span className="stop-square" /></button>}
-        {!running && stopped && <button type="button" className="round resume" aria-label="Resume" title="Resume where Scout stopped" onClick={() => act('resume')}><Icon name="play" /></button>}
+        {running && <button type="button" className="round stop" aria-label={t('Composer.stop')} title={t(stopping ? 'Composer.stopping' : 'Composer.stop_tip')} onClick={() => act('stop')}><span className="stop-square" /></button>}
+        {!running && stopped && <button type="button" className="round resume" aria-label={t('Composer.resume')} title={t('Composer.resume_tip')} onClick={() => act('resume')}><Icon name="play" /></button>}
       </div>
     </div>
   );
 }
 
 function UsageRing() {
+  const { t } = useTranslation();
   const { totals, context } = useView('totals');
   const { autoCompactTokens } = useView('cfg');
   const started = useCore((s) => s.items.length > 0);
@@ -464,12 +475,12 @@ function UsageRing() {
   const limit = Math.max(1, autoCompactTokens);
   if (!plan && !free && !started && b === undefined) return null;
   const rows: [string, string][] = [
-    ['Cost', `$${fixed(cost, 4)}`], ['Requests', String(num(totals.requests))], ['Prompt tokens', `${num(totals.promptTokens)} (${num(totals.cachedTokens)} cached)`],
-    ['Completion tokens', String(num(totals.completionTokens))], ['Context', `${fixed(ctx / 1000, 1)}k tokens · ${fixed(Math.min(100, (ctx / limit) * 100), 0)}% of auto-compact`],
+    [t('Composer.row_cost'), `$${fixed(cost, 4)}`], [t('Composer.row_requests'), String(num(totals.requests))], [t('Composer.row_prompt_tokens'), t('Composer.prompt_tokens_value', { n: num(totals.promptTokens), cached: num(totals.cachedTokens) })],
+    [t('Composer.row_completion_tokens'), String(num(totals.completionTokens))], [t('Composer.row_context'), t('Composer.context_value', { k: fixed(ctx / 1000, 1), pct: fixed(Math.min(100, (ctx / limit) * 100), 0) })],
   ];
   return (
     <Popover align="end" side="top" width={280} trigger={(_, toggle) => (
-      <button type="button" className={`usage-ring ${warn ? 'warn' : ''}`} title={plan ? `${plan.top.label}: ${meterText(plan.top)}` : free ? `${free.top.label}: ${meterText(free.top)}` : 'Usage this session'} aria-label="Usage" onClick={() => { if (plan || free) act('quotaRefresh'); toggle(); }}>
+      <button type="button" className={`usage-ring ${warn ? 'warn' : ''}`} title={plan ? `${plan.top.label}: ${meterText(plan.top)}` : free ? `${free.top.label}: ${meterText(free.top)}` : t('Composer.usage_session')} aria-label={t('Composer.usage')} onClick={() => { if (plan || free) act('quotaRefresh'); toggle(); }}>
         <svg width={16} height={16} viewBox="0 0 16 16">
           <circle cx={8} cy={8} r={6} fill="none" strokeWidth={2.5} className="ring-track" />
           {frac > 0 && <circle cx={8} cy={8} r={6} fill="none" strokeWidth={2.5} className={`ring-fill ${low ? 'low' : warn ? 'warn' : ''}`} strokeDasharray={`${frac * c} ${c}`} transform="rotate(-90 8 8)" />}
@@ -480,8 +491,8 @@ function UsageRing() {
         <div className="stack pad">
           {plan && <PlanLimits snapshots={plan.snapshots} />}
           {!plan && free && <FreeLimits snapshots={free.snapshots} close={close} />}
-          {b !== undefined && <div className="stat-row wide-key"><span className="small dim">Balance</span><span className="small">{usd(b)}</span></div>}
-          {started && <b className="strong">Usage this session</b>}
+          {b !== undefined && <div className="stat-row wide-key"><span className="small dim">{t('Composer.balance')}</span><span className="small">{usd(b)}</span></div>}
+          {started && <b className="strong">{t('Composer.usage_session')}</b>}
           {started && rows.map(([k, v]) => <div key={k} className="stat-row wide-key"><span className="small dim">{k}</span><span className="small">{v}</span></div>)}
         </div>
       )}
@@ -495,6 +506,7 @@ const SECURITY_ORDER = ['plan', 'acceptEdits', 'auto', 'yolo'];
 const MODE_ICONS: Record<string, string> = { plan: 'chat', acceptEdits: 'code', auto: 'sparkle', yolo: 'bolt' };
 
 function Footer() {
+  const { t } = useTranslation();
   const { running, status, stopped } = useView('run');
   const permission = useView('permission');
   const plan = useView('plan');
@@ -509,11 +521,11 @@ function Footer() {
         <>
           <Spinner size={11} />
           {modalProgress(status) != null && <ModalBar pct={modalProgress(status)!} />}
-          <span className="tiny muted ellipsis">{status || (waiting ? 'Waiting for you' : 'Working…')}</span>
-          <span className="tiny dim nowrap">{typing ? '· Enter to queue · Ctrl+Enter to send now' : '· Esc to stop'}</span>
+          <span className="tiny muted ellipsis">{status || t(waiting ? 'Composer.waiting_for_you' : 'Composer.working')}</span>
+          <span className="tiny dim nowrap">{t(typing ? 'Composer.queue_hint' : 'Composer.stop_hint')}</span>
         </>
       ) : stopped ? (
-        <span className="tiny dim ellipsis">Stopped · press play to resume</span>
+        <span className="tiny dim ellipsis">{t('Composer.stopped')}</span>
       ) : status && <span className="tiny dim ellipsis">{status}</span>}
     </div>
   );
@@ -521,6 +533,7 @@ function Footer() {
 
 /** The permission mode: a chip with the mode's icon and name, opening a list of the modes to pick from. */
 export function ComposerSettings() {
+  const { t } = useTranslation();
   const mode = useView('mode');
   const { modes } = useCore((s) => s.statics);
   const rank = (id: string) => { const i = SECURITY_ORDER.indexOf(id); return i < 0 ? SECURITY_ORDER.length : i; };
@@ -528,13 +541,13 @@ export function ComposerSettings() {
   const cur = list.find((m) => m.id === mode);
   return (
     <Popover align="start" side="top" width={264} trigger={(open, toggle) => (
-      <button type="button" className={`chip mode-chip ${mode === 'yolo' ? 'free' : ''} ${open ? 'open' : ''}`} title="Permission mode (Shift+Tab)" onClick={toggle}>
+      <button type="button" className={`chip mode-chip ${mode === 'yolo' ? 'free' : ''} ${open ? 'open' : ''}`} title={t('Composer.permission_mode_tip')} onClick={toggle}>
         <Icon name={MODE_ICONS[mode] ?? 'shield'} size={14} />
         <span className="ellipsis">{cur?.label ?? mode}</span>
       </button>
     )}>
       {(close) => (
-        <div className="menu mode-menu" role="menu" aria-label="Permissions">
+        <div className="menu mode-menu" role="menu" aria-label={t('Composer.permissions')}>
           {list.map((m) => (
             <button
               key={m.id}

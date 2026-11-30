@@ -10,10 +10,22 @@ use std::time::Duration;
 
 /// How often a waiting turn checks whether the user has stopped it.
 const STOP_POLL: Duration = Duration::from_millis(25);
+/// Longest wait for a model's first byte (its response headers). Reasoning models can take minutes, but a server that
+/// still hasn't started answering after this has gone quiet, and the turn would otherwise look like it's working forever.
+pub const HEADERS_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+/// Longest gap between two lines of a streamed answer. Providers send keep-alive comments while they think, so a
+/// stream with nothing at all for this long has stalled.
+pub const STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(3 * 60);
 
 /// Runs a blocking network call on its own thread and gives up on it the moment `cancel` is set, so a stop never
 /// waits on a server that has gone quiet. The abandoned call sees the flag and ends by itself.
 pub fn abortable<T: Send + 'static>(cancel: &Arc<AtomicBool>, f: impl FnOnce() -> T + Send + 'static) -> Result<T, ApiError> {
+    abortable_for(cancel, None, f)
+}
+
+/// `abortable` that also gives up after `limit`, with a retryable error (status 0) saying the server went quiet.
+pub fn abortable_for<T: Send + 'static>(cancel: &Arc<AtomicBool>, limit: Option<Duration>, f: impl FnOnce() -> T + Send + 'static) -> Result<T, ApiError> {
+    let started = std::time::Instant::now();
     let (tx, rx) = mpsc::channel();
     std::thread::Builder::new()
         .name("scout-request".into())
@@ -27,7 +39,11 @@ pub fn abortable<T: Send + 'static>(cancel: &Arc<AtomicBool>, f: impl FnOnce() -
         }
         match rx.recv_timeout(STOP_POLL) {
             Ok(v) => return Ok(v),
-            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Timeout) => {
+                if let Some(limit) = limit.filter(|l| started.elapsed() >= *l) {
+                    return Err(ApiError::new(format!("The server didn't start answering in {} minutes.", limit.as_secs().div_ceil(60)), 0));
+                }
+            }
             Err(RecvTimeoutError::Disconnected) => return Err(ApiError::new("The request ended unexpectedly.", 0)),
         }
     }
@@ -981,6 +997,16 @@ mod tests {
     }
 
     #[test]
+    fn a_call_that_never_answers_gives_up_with_a_retryable_error() {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let started = std::time::Instant::now();
+        let r = abortable_for(&cancel, Some(Duration::from_millis(150)), || std::thread::sleep(Duration::from_secs(30)));
+        let e = r.err().expect("timed out");
+        assert!(!e.aborted && e.retryable(), "{}", e.message);
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
     fn a_finished_call_hands_back_its_answer() {
         let cancel = Arc::new(AtomicBool::new(false));
         assert_eq!(abortable(&cancel, || 7).ok(), Some(7));
@@ -1763,7 +1789,7 @@ pub fn stream_chat(cfg: &Config, req: ChatRequest, on: &mut dyn FnMut(Delta), ca
     // Waiting for the headers can take a long while for a reasoning model, so a stop doesn't wait for them.
     let request = auth(http().post(&format!("{}/chat/completions", cfg.base_url)), cfg)?.header("Content-Type", "application/json");
     let payload = serde_json::to_vec(&body).unwrap_or_default();
-    let res = abortable(cancel, move || request.send(payload))?.map_err(transport)?;
+    let res = abortable_for(cancel, Some(HEADERS_TIMEOUT), move || request.send(payload))?.map_err(transport)?;
     observe_quota(cfg, &res);
     if !res.status().is_success() {
         let mut e = error_from(res);
@@ -1853,12 +1879,16 @@ pub fn stream_chat(cfg: &Config, req: ChatRequest, on: &mut dyn FnMut(Delta), ca
             }
         })
         .map_err(|e| ApiError::new(e.to_string(), 0))?;
+    let mut last_line = std::time::Instant::now();
     loop {
         if cancel.load(Ordering::Relaxed) {
             return Err(ApiError::aborted());
         }
         let line = match lines_rx.recv_timeout(STOP_POLL) {
-            Ok(Ok(Some(line))) => line,
+            Ok(Ok(Some(line))) => {
+                last_line = std::time::Instant::now();
+                line
+            }
             Ok(Ok(None)) => break,
             Ok(Err(e)) => {
                 if cancel.load(Ordering::Relaxed) {
@@ -1866,7 +1896,13 @@ pub fn stream_chat(cfg: &Config, req: ChatRequest, on: &mut dyn FnMut(Delta), ca
                 }
                 return Err(ApiError::new(e.to_string(), 0));
             }
-            Err(RecvTimeoutError::Timeout) => continue,
+            Err(RecvTimeoutError::Timeout) => {
+                // A stream gone silent would keep the turn "working" with nothing happening. Status 0 is retried.
+                if last_line.elapsed() >= STREAM_IDLE_TIMEOUT {
+                    return Err(ApiError::new(format!("The model stopped sending anything for {} minutes.", STREAM_IDLE_TIMEOUT.as_secs() / 60), 0));
+                }
+                continue;
+            }
             Err(RecvTimeoutError::Disconnected) => break,
         };
         // "[DONE]" doesn't parse, so it is skipped; ScoutCode's cost chunk comes after it, so read on to the end.

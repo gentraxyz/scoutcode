@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { accountLabel, act, tokens, type AgentRouteStep, type AgentRouter, type Model, type ModelRef } from './api';
-import { AdditionalOptions, AGENT_ONLY_NOTE, BrowserEntry, CODEX_NOTE, COPILOT_NOTE, DEVIN_NOTE, GUEST_NOTE, GuestEntry, HERMES_NOTE, HERMES_WARNING, HermesEntry, KIRO_NOTE, ANTIGRAVITY_NOTE, VIBE_NOTE, KeyField, logo, NvidiaEntry, OPENCODE_NOTE, OPENCODE_WARNING, OpencodeEntry, providerStatus, SignInEntry } from './Accounts';
+import { AdditionalOptions, statusLabel, AGENT_ONLY_NOTE, BrowserEntry, CODEX_NOTE, COPILOT_NOTE, DEVIN_NOTE, GUEST_NOTE, GuestEntry, HERMES_NOTE, HERMES_WARNING, HermesEntry, KIRO_NOTE, ANTIGRAVITY_NOTE, VIBE_NOTE, KeyField, logo, NvidiaEntry, OPENCODE_NOTE, OPENCODE_WARNING, OpencodeEntry, providerStatus, SignInEntry } from './Accounts';
 import { ChatbotPage, CHATBOT_ONLY_PAGES, isBotPage } from './Chatbots';
 import { LocalSetup } from './Local';
 import { setRail, TABS, tabName, useRail, type Tab } from './rail';
@@ -9,6 +9,7 @@ import { SortableRail } from './SortableRail';
 import { core, ui, useCore, useView } from './store';
 import { Icon, IconButton, Link, Popover, Select, Switch } from './widgets';
 import scoutLogo from '../../assets/icon.png';
+import { t, useTranslation, type TranslationKey } from './i18n';
 
 /** One row per model and place it runs. A model both serve is listed under each, under the id that provider knows it by. */
 type ModelRow = { key: string; provider: string; name: string; star: string; model: Model };
@@ -92,12 +93,13 @@ export function intelligence(m: Model): 1 | 2 | 3 | null {
   return 2;
 }
 
-const INTEL_NAMES = ['', 'Light', 'Capable', 'Frontier'];
+const INTEL_NAMES: TranslationKey[] = ['' as TranslationKey, 'ModelMenu.intel_light', 'ModelMenu.intel_capable', 'ModelMenu.intel_frontier'];
 
 /** Three bars, filled up to the model's Intelligence Index: more bars, smarter model. */
 export function IntelBars({ level }: { level: 1 | 2 | 3 | null }) {
+  const { t } = useTranslation();
   if (!level) return null;
-  const tip = `Intelligence Index: ${INTEL_NAMES[level]} (${level} of 3)`;
+  const tip = t('ModelMenu.intel_tip', { name: t(INTEL_NAMES[level]), n: level });
   return (
     <span className="intel" title={tip} aria-label={tip} role="img">
       {[1, 2, 3].map((i) => <span key={i} className={`intel-bar ${i <= level ? 'on' : ''}`} style={{ height: 4 + i * 3 }} />)}
@@ -107,11 +109,11 @@ export function IntelBars({ level }: { level: 1 | 2 | 3 | null }) {
 
 /** How the model list is ordered, picked in the menu and kept for next time. Starred models always come first. */
 const SORTS = [
-  ['cheap', 'Cheapest first'],
-  ['pricey', 'Most expensive first'],
-  ['name', 'Name (A–Z)'],
-  ['smart', 'Smartest first'],
-  ['context', 'Largest context'],
+  ['cheap', 'ModelMenu.sort_cheap' as TranslationKey],
+  ['pricey', 'ModelMenu.sort_pricey' as TranslationKey],
+  ['name', 'ModelMenu.sort_name' as TranslationKey],
+  ['smart', 'ModelMenu.sort_smart' as TranslationKey],
+  ['context', 'ModelMenu.sort_context' as TranslationKey],
 ] as const;
 type Sort = (typeof SORTS)[number][0];
 const SORT_KEY = 'scout.modelSort';
@@ -168,6 +170,15 @@ export function useTabAccess(picking = false) {
 
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
+const EFFORT_KEYS: Record<string, TranslationKey> = {
+  none: 'ModelMenu.effort_none',
+  low: 'ModelMenu.effort_low',
+  medium: 'ModelMenu.effort_medium',
+  high: 'ModelMenu.effort_high',
+};
+/** An effort level's name in the interface language. Any other level is just capitalised. */
+const effortLabel = (e: string, tr: (key: TranslationKey) => string) => (EFFORT_KEYS[e] ? tr(EFFORT_KEYS[e]) : capital(e));
+
 /** What the card beside the menu is about: the model row or Agent Router under the pointer, and where the card goes. */
 type Hover = { row?: ModelRow; router?: AgentRouter; top: number; left: number };
 const CARD_W = 304;
@@ -182,28 +193,29 @@ function hoverAt(el: HTMLElement): { top: number; left: number } {
 function costTiles(r: ModelRow): [string, string, string][] | null {
   const m = r.model;
   if (r.key === 'auto' || r.provider === 'nvidia') return null;
-  if (rowFree(r)) return [['Price', 'Free', '']];
+  if (rowFree(r)) return [[t('ModelMenu.price'), t('ModelMenu.free'), '']];
   const tierOnly = r.provider === 'kilo' ? m.kiloTier : r.provider === 'openrouter' && m.hosted ? m.openrouterTier : undefined;
-  if (tierOnly !== undefined) return tierOnly ? [['Price', '$'.repeat(tierOnly), '']] : null;
+  if (tierOnly !== undefined) return tierOnly ? [[t('ModelMenu.price'), '$'.repeat(tierOnly), '']] : null;
   const cost = m.cost ?? '';
   const perToken = /\$([\d.]+) in · \$([\d.]+) out/.exec(cost);
   const perRequest = /\$([\d.]+) \/ request/.exec(cost);
   const tiles: [string, string, string][] = [];
-  if (perToken) tiles.push(['Input', `$${perToken[1]}`, '/ 1M'], ['Output', `$${perToken[2]}`, '/ 1M']);
-  if (perRequest) tiles.push(['Request', `$${perRequest[1]}`, 'each']);
+  if (perToken) tiles.push([t('ModelMenu.input'), `$${perToken[1]}`, '/ 1M'], [t('ModelMenu.output'), `$${perToken[2]}`, '/ 1M']);
+  if (perRequest) tiles.push([t('ModelMenu.request'), `$${perRequest[1]}`, t('ModelMenu.each')]);
   if (tiles.length) return tiles;
-  return cost ? [['Price', cost, '']] : m.tier ? [['Price', '$'.repeat(m.tier), '']] : null;
+  return cost ? [[t('ModelMenu.price'), cost, '']] : m.tier ? [[t('ModelMenu.price'), '$'.repeat(m.tier), '']] : null;
 }
 
 function EffortRow() {
+  const { t } = useTranslation();
   const effort = useView('effort');
   const efforts = useCore((s) => s.statics.efforts);
   return (
     <div className="mc-row">
-      <span className="small dim">Effort</span>
-      <div className="mc-seg" role="radiogroup" aria-label="Reasoning effort">
+      <span className="small dim">{t('ModelMenu.effort')}</span>
+      <div className="mc-seg" role="radiogroup" aria-label={t('ModelMenu.reasoning_effort')}>
         {efforts.map((e) => (
-          <button key={e} type="button" role="radio" aria-checked={e === effort} className={e === effort ? 'on' : ''} onClick={() => act('setEffort', { effort: e })}>{capital(e)}</button>
+          <button key={e} type="button" role="radio" aria-checked={e === effort} className={e === effort ? 'on' : ''} onClick={() => act('setEffort', { effort: e })}>{effortLabel(e, t)}</button>
         ))}
       </div>
     </div>
@@ -212,6 +224,7 @@ function EffortRow() {
 
 /** The card beside the menu for the row under the pointer. It can be hovered itself: the effort, the pin and the model's details are in it. */
 function ModelCard({ hover, pinned, picking, onEnter, onLeave }: { hover: Hover; pinned: boolean; picking: boolean; onEnter: () => void; onLeave: () => void }) {
+  const { t } = useTranslation();
   const effort = useView('effort');
   const ref = useRef<HTMLDivElement>(null);
   const [top, setTop] = useState(hover.top);
@@ -220,7 +233,7 @@ function ModelCard({ hover, pinned, picking, onEnter, onLeave }: { hover: Hover;
     setTop(Math.max(8, Math.min(hover.top, window.innerHeight - h - 8)));
   });
   const frame = { ref, className: 'model-card', 'data-popover-part': true, style: { top, left: hover.left, width: CARD_W }, onMouseEnter: onEnter, onMouseLeave: onLeave };
-  const effortName = !picking && <span className="chip-effort"> {capital(effort)}</span>;
+  const effortName = !picking && <span className="chip-effort"> {effortLabel(effort, t)}</span>;
   if (hover.router) {
     return (
       <div {...frame}>
@@ -235,18 +248,18 @@ function ModelCard({ hover, pinned, picking, onEnter, onLeave }: { hover: Hover;
   const level = intelligence(m);
   const tiles = costTiles(r);
   const caps: [string, string][] = [];
-  if (m.vision) caps.push(['eye', 'Vision: it can see the images and screenshots you attach']);
-  if (m.tools) caps.push(['hammer', 'Tools: it can read and edit files and run commands itself']);
-  const on = [m.hosted && 'ScoutCode', m.openrouterId && 'OpenRouter', m.nvidiaId && 'NVIDIA NIM', m.opencodeId && 'OpenCode', m.kiloId && 'Kilo Code', m.hermesId && 'Hermes', m.additional && runsOn(m.additional[0])].filter(Boolean).join(' or ');
-  const stats: [string, string | null | undefined][] = [['Runs on', on], ['Providers', r.provider === 'scoutcode' ? null : m.providers.join(', ')], ['Tries', m.routesTo.join(' → ')]];
+  if (m.vision) caps.push(['eye', t('ModelMenu.vision_tip')]);
+  if (m.tools) caps.push(['hammer', t('ModelMenu.tools_tip')]);
+  const on = [m.hosted && 'ScoutCode', m.openrouterId && 'OpenRouter', m.nvidiaId && 'NVIDIA NIM', m.opencodeId && 'OpenCode', m.kiloId && 'Kilo Code', m.hermesId && 'Hermes', m.additional && runsOn(m.additional[0])].filter(Boolean).join(` ${t('ModelMenu.or')} `);
+  const stats: [string, string | null | undefined][] = [[t('ModelMenu.runs_on'), on], [t('ModelMenu.providers'), r.provider === 'scoutcode' ? null : m.providers.join(', ')], [t('ModelMenu.tries'), m.routesTo.join(' → ')]];
   return (
     <div {...frame}>
       <div className="mc-head">
         <div className="grow min0">
           <div className="ellipsis"><b className="strong">{r.name}</b>{effortName}</div>
-          <div className="tiny dim ellipsis">{[m.context ? `${tokens(m.context)} context` : null, runsOn(r.provider)].filter(Boolean).join(' · ')}</div>
+          <div className="tiny dim ellipsis">{[m.context ? t('ModelMenu.context', { n: tokens(m.context) }) : null, runsOn(r.provider)].filter(Boolean).join(' · ')}</div>
         </div>
-        <button type="button" className={`mc-pin ${pinned ? 'on' : ''}`} aria-pressed={pinned} title={pinned ? 'Unpin' : 'Pin to the top of the list'} aria-label={pinned ? 'Unpin' : 'Pin to the top of the list'} onClick={() => act('toggleStar', { id: r.star })}>
+        <button type="button" className={`mc-pin ${pinned ? 'on' : ''}`} aria-pressed={pinned} title={pinned ? t('ModelMenu.unpin') : t('ModelMenu.pin_tip')} aria-label={pinned ? t('ModelMenu.unpin') : t('ModelMenu.pin_tip')} onClick={() => act('toggleStar', { id: r.star })}>
           <Icon name="pin" size={15} />
         </button>
       </div>
@@ -259,8 +272,8 @@ function ModelCard({ hover, pinned, picking, onEnter, onLeave }: { hover: Hover;
       {!picking && <EffortRow />}
       {level && (
         <div className="mc-row">
-          <span className="small dim">Intelligence Index</span>
-          <span className="mc-intel small"><IntelBars level={level} />{INTEL_NAMES[level]}</span>
+          <span className="small dim">{t('ModelMenu.intel_index')}</span>
+          <span className="mc-intel small"><IntelBars level={level} />{t(INTEL_NAMES[level])}</span>
         </div>
       )}
       {tiles && (
@@ -277,7 +290,7 @@ function ModelCard({ hover, pinned, picking, onEnter, onLeave }: { hover: Hover;
         </>
       )}
       {stats.filter(([, v]) => v).map(([k, v]) => <div key={k} className="stat-row"><span className="small dim">{k}</span><span className="small">{v}</span></div>)}
-      {m.available === false && <div className="small red">Unavailable right now</div>}
+      {m.available === false && <div className="small red">{t('ModelMenu.unavailable')}</div>}
     </div>
   );
 }
@@ -304,20 +317,21 @@ export function isAgentOnly(provider: string, additionalProviders: { id: string 
 
 /** What a linked OpenRouter or additional provider page shows instead of its models: they go in a custom agent. */
 function AgentOnlyNote({ tab, onOpen }: { tab: Tab; onOpen?: () => void }) {
-  const name = tab === 'additional' ? 'these providers' : tabName(tab);
+  const { t } = useTranslation();
+  const name = tab === 'additional' ? t('ModelMenu.these_providers') : tabName(tab);
   return (
     <div className="card-note stack">
-      <div className="small"><b className="strong">Use {name} in a custom agent.</b></div>
+      <div className="small"><b className="strong">{t('ModelMenu.use_in_agent', { name })}</b></div>
       <div className="small dim">
-        {tab === 'additional' ? 'Models from additional providers' : `${tabName(tab)}'s models`} run on your own API key, so they can only be used as a step in a
-        custom agent. Open Custom agents, make or edit one, and pick {tab === 'additional' ? 'the provider' : tabName(tab)} under <b>+ Add to route</b>.
+        {tab === 'additional' ? t('ModelMenu.additional_models') : t('ModelMenu.models_of', { name: tabName(tab) })} {t('ModelMenu.agent_only_body')} {tab === 'additional' ? t('ModelMenu.the_provider') : tabName(tab)} {t('ModelMenu.under')} <b>{t('ModelMenu.add_to_route')}</b>.
       </div>
-      {onOpen && <div><button type="button" className="button compact primary" onClick={onOpen}>Open Custom agents</button></div>}
+      {onOpen && <div><button type="button" className="button compact primary" onClick={onOpen}>{t('ModelMenu.open_custom_agents')}</button></div>}
     </div>
   );
 }
 
 function SignedOut({ tab }: { tab: Tab }) {
+  const { t } = useTranslation();
   if (tab === 'additional') return <AdditionalOptions />;
   if (tab === 'local') return <LocalSetup mode="menu" />;
   const name = TABS.find(([t]) => t === tab)![1];
@@ -325,38 +339,38 @@ function SignedOut({ tab }: { tab: Tab }) {
   return (
     <div className="stack">
       <div className="row">
-        <b className="strong grow">{tab === 'opencode' ? 'Set up OpenCode' : `You must sign in to use ${name}`}</b>
-        <span className={`badge ${status === 'Paid' ? 'paid' : ''}`}>{status}</span>
+        <b className="strong grow">{tab === 'opencode' ? t('ModelMenu.set_up_opencode') : t('ModelMenu.must_sign_in', { name })}</b>
+        <span className={`badge ${status === 'Paid' ? 'paid' : ''}`}>{statusLabel(status)}</span>
       </div>
       {tab === 'scoutcode' && (
         <>
-          <div className="small dim">No key needed: uses your account's monthly desktop credit.</div>
+          <div className="small dim">{t('ModelMenu.no_key_needed')}</div>
           <BrowserEntry />
           <GuestEntry />
         </>
       )}
       {tab === 'openrouter' && (
         <>
-          <div className="small dim">Saved on this PC. Models on OpenRouter bill your OpenRouter account.</div>
-          <div className="small dim">{AGENT_ONLY_NOTE}</div>
-          <Link href="https://openrouter.ai/settings/keys" className="small">Make a key on openrouter.ai</Link>
-          <KeyField hint="sk-or-…" button="Save OpenRouter key" onSave={(key) => act('addOpenrouterKey', { name: 'OpenRouter', key })} />
+          <div className="small dim">{t('ModelMenu.openrouter_saved')}</div>
+          <div className="small dim">{t(AGENT_ONLY_NOTE)}</div>
+          <Link href="https://openrouter.ai/settings/keys" className="small">{t('ModelMenu.make_openrouter_key')}</Link>
+          <KeyField hint="sk-or-…" button={t('ModelMenu.save_openrouter_key')} onSave={(key) => act('addOpenrouterKey', { name: 'OpenRouter', key })} />
         </>
       )}
       {tab === 'nvidia' && (
         <>
-          <div className="small dim">Saved on this PC. Models on NVIDIA NIM use your NVIDIA account.</div>
+          <div className="small dim">{t('ModelMenu.nvidia_saved')}</div>
           <NvidiaEntry />
         </>
       )}
-      {tab === 'opencode' && <><div className="small dim">{OPENCODE_NOTE}</div><OpencodeEntry /></>}
-      {tab === 'codex' && <><div className="small dim">{CODEX_NOTE}</div><SignInEntry which="codex" /></>}
-      {tab === 'copilot' && <><div className="small dim">{COPILOT_NOTE}</div><SignInEntry which="copilot" /></>}
-      {tab === 'devin' && <><div className="small dim">{DEVIN_NOTE}</div><SignInEntry which="devin" /></>}
-      {tab === 'kiro' && <><div className="small dim">{KIRO_NOTE}</div><SignInEntry which="kiro" /></>}
-      {tab === 'antigravity' && <><div className="small dim">{ANTIGRAVITY_NOTE}</div><SignInEntry which="antigravity" /></>}
-      {tab === 'vibe' && <><div className="small dim">{VIBE_NOTE}</div><SignInEntry which="vibe" /></>}
-      {tab === 'hermes' && <><div className="small dim">{HERMES_NOTE}</div><HermesEntry /></>}
+      {tab === 'opencode' && <><div className="small dim">{t(OPENCODE_NOTE)}</div><OpencodeEntry /></>}
+      {tab === 'codex' && <><div className="small dim">{t(CODEX_NOTE)}</div><SignInEntry which="codex" /></>}
+      {tab === 'copilot' && <><div className="small dim">{t(COPILOT_NOTE)}</div><SignInEntry which="copilot" /></>}
+      {tab === 'devin' && <><div className="small dim">{t(DEVIN_NOTE)}</div><SignInEntry which="devin" /></>}
+      {tab === 'kiro' && <><div className="small dim">{t(KIRO_NOTE)}</div><SignInEntry which="kiro" /></>}
+      {tab === 'antigravity' && <><div className="small dim">{t(ANTIGRAVITY_NOTE)}</div><SignInEntry which="antigravity" /></>}
+      {tab === 'vibe' && <><div className="small dim">{t(VIBE_NOTE)}</div><SignInEntry which="vibe" /></>}
+      {tab === 'hermes' && <><div className="small dim">{t(HERMES_NOTE)}</div><HermesEntry /></>}
     </div>
   );
 }
@@ -371,6 +385,8 @@ function Menu({ close, startTab, onPick, preview = false, tab: shownAs, onTab }:
   tab?: Tab;
   onTab?: (t: Tab) => void;
 }) {
+  // Named tx: several callbacks below take a Tab called t.
+  const { t: tx } = useTranslation();
   const models = useCore((s) => s.models);
   const cfg = useView('cfg');
   const starred = useView('starred');
@@ -460,9 +476,9 @@ function Menu({ close, startTab, onPick, preview = false, tab: shownAs, onTab }:
   // Whether the model list shows: not for the sign-in, the router, or a chatbot-only page.
   const agentOnlyTab = !q && !bare && !signIn && AGENT_ONLY_TABS.includes(tab);
   const listed = !bare && !routerTab && !signIn && !chatbotOnly && !agentOnlyTab && !(botPage && !signedIn(tab));
-  const empty = loading > 0 ? 'Loading models…' : q ? 'No models match.' : 'No models here yet.';
+  const empty = loading > 0 ? tx('ModelMenu.loading_models') : q ? tx('ModelMenu.no_models_match') : tx('ModelMenu.no_models_yet');
   const openTab = (t: Tab) => { setTab(t); setSearch(''); setAdding(false); };
-  const menuItem = (t: Tab) => (t === 'opencode' ? 'Set up OpenCode' : t === 'local' ? 'Set up local models' : t === 'additional' ? 'Add a provider' : t === 'chatbots' ? 'Connect a chatbot' : `Sign in to ${tabName(t)}`);
+  const menuItem = (t: Tab) => (t === 'opencode' ? tx('ModelMenu.set_up_opencode') : t === 'local' ? tx('ModelMenu.set_up_local') : t === 'additional' ? tx('ModelMenu.add_a_provider') : t === 'chatbots' ? tx('ModelMenu.connect_chatbot') : tx('ModelMenu.sign_in_to', { name: tabName(t) }));
   return (
     <div className={`model-menu ${preview ? 'preview' : ''}`} ref={menuRef}>
       <SortableRail
@@ -471,7 +487,7 @@ function Menu({ close, startTab, onPick, preview = false, tab: shownAs, onTab }:
         render={(t, leaving) => {
           const name = tabName(t);
           const ready = signedIn(t);
-          const label = ready || !isProviderTab(t) ? name : `${name} (${providerStatus(t)})`;
+          const label = ready || !isProviderTab(t) ? name : tx('ModelMenu.with_status', { name, status: statusLabel(providerStatus(t)) });
           return (
             <>
               <button
@@ -492,7 +508,7 @@ function Menu({ close, startTab, onPick, preview = false, tab: shownAs, onTab }:
                 <RailIcon tab={t} />
               </button>
               {preview && !leaving && (
-                <button type="button" className="rail-x" title={`Remove ${name}`} aria-label={`Remove ${name}`} onPointerDown={(e) => e.stopPropagation()} onClick={() => removeTab(t)}>
+                <button type="button" className="rail-x" title={tx('ModelMenu.remove_named', { name })} aria-label={tx('ModelMenu.remove_named', { name })} onPointerDown={(e) => e.stopPropagation()} onClick={() => removeTab(t)}>
                   <Icon name="close" size={9} />
                 </button>
               )}
@@ -501,7 +517,7 @@ function Menu({ close, startTab, onPick, preview = false, tab: shownAs, onTab }:
         }}
       >
         {!preview && offRail.length > 0 && (
-          <button type="button" className="rail-tab rail-add" title={`Add a provider to the rail (${offRail.length})`} aria-label={`Add a provider to the rail (${offRail.length})`} onClick={(e) => {
+          <button type="button" className="rail-tab rail-add" title={tx('ModelMenu.add_to_rail', { n: offRail.length })} aria-label={tx('ModelMenu.add_to_rail', { n: offRail.length })} onClick={(e) => {
             const box = menuRef.current!.getBoundingClientRect();
             const b = e.currentTarget.getBoundingClientRect();
             setCtx({ tab: null, x: b.right - box.left + 4, y: b.top - box.top });
@@ -515,20 +531,20 @@ function Menu({ close, startTab, onPick, preview = false, tab: shownAs, onTab }:
           {ctx.tab === null ? offRail.map((t) => (
             <button key={t} type="button" className="menu-item" onClick={() => { setRail([...rail, t]); setCtx(null); }}>
               <RailIcon tab={t} /><span className="grow ellipsis">{tabName(t)}</span>
-              {isProviderTab(t) && !signedIn(t) && <span className="tiny dim">{providerStatus(t)}</span>}
+              {isProviderTab(t) && !signedIn(t) && <span className="tiny dim">{statusLabel(providerStatus(t))}</span>}
             </button>
           )) : (() => {
             const t = ctx.tab;
             return (
               <>
-                <div className="tiny dim rail-menu-head">{tabName(t)}{!signedIn(t) && isProviderTab(t) ? ` · ${providerStatus(t)}` : ''}</div>
+                <div className="tiny dim rail-menu-head">{tabName(t)}{!signedIn(t) && isProviderTab(t) ? ` · ${statusLabel(providerStatus(t))}` : ''}</div>
                 {!signedIn(t) && (
                   <button type="button" className="menu-item" onClick={() => { openTab(t); setCtx(null); }}>
                     <Icon name="user" /><span className="grow">{menuItem(t)}</span>
                   </button>
                 )}
                 <button type="button" className="menu-item" onClick={() => { removeTab(t); setCtx(null); }}>
-                  <Icon name="close" /><span className="grow">Remove from menu</span>
+                  <Icon name="close" /><span className="grow">{tx('ModelMenu.remove_from_menu')}</span>
                 </button>
               </>
             );
@@ -536,32 +552,32 @@ function Menu({ close, startTab, onPick, preview = false, tab: shownAs, onTab }:
         </div>
       )}
       <div className="model-column">
-        <input className="input" autoFocus={!preview} placeholder="Search models" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <input className="input" autoFocus={!preview} placeholder={tx('ModelMenu.search_models')} value={search} onChange={(e) => setSearch(e.target.value)} />
         {tip && (
           <div className="card-note menu-tip">
             <div className="row">
-              <b className="strong grow small">Tip</b>
-              <IconButton icon="close" tip="Got it" size={22} onClick={dismissTip} />
+              <b className="strong grow small">{tx('ModelMenu.tip_title')}</b>
+              <IconButton icon="close" tip={tx('ModelMenu.got_it')} size={22} onClick={dismissTip} />
             </div>
-            <div className="small dim">Hold a provider on the left to drag it into place. Right-click one to remove it, or to sign in if it needs an account. Hover a model for its card: set the reasoning effort there, pin the model to the top of its list, and see its Intelligence Index and price.</div>
+            <div className="small dim">{tx('ModelMenu.tip_body')}</div>
           </div>
         )}
         {listed && (
           <div className="model-sort">
-            <Select className="input select compact" aria-label="Sort models" title="Sort models" value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
-              {SORTS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+            <Select className="input select compact" aria-label={tx('ModelMenu.sort_models')} title={tx('ModelMenu.sort_models')} value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
+              {SORTS.map(([id, label]) => <option key={id} value={id}>{tx(label)}</option>)}
             </Select>
-            <button type="button" className={`chip ${freeOnly ? 'on' : ''}`} aria-pressed={freeOnly} title="Show only models that cost nothing here" onClick={() => setFreeOnly(!freeOnly)}>Free only</button>
+            <button type="button" className={`chip ${freeOnly ? 'on' : ''}`} aria-pressed={freeOnly} title={tx('ModelMenu.free_only_tip')} onClick={() => setFreeOnly(!freeOnly)}>{tx('ModelMenu.free_only')}</button>
           </div>
         )}
         {tab === 'kilo' && <div className="tiny dim">{kiloWarning}</div>}
         {tab === 'scoutcode' && !q && !signedIn('scoutcode') && (
           <div className="card-note">
-            <div className="small"><b className="strong">Sign in for more free requests.</b> <span className="dim">Your account's monthly desktop credit pays for the rest.</span></div>
+            <div className="small"><b className="strong">{tx('ModelMenu.sign_in_more_free')}</b> <span className="dim">{tx('ModelMenu.sign_in_more_free_rest')}</span></div>
             <BrowserEntry />
           </div>
         )}
-        {tab === 'scoutcode' && cfg.guest && <div className="tiny dim">{GUEST_NOTE} Sign in from Settings &gt; Account for more.</div>}
+        {tab === 'scoutcode' && cfg.guest && <div className="tiny dim">{tx(GUEST_NOTE)} {tx('ModelMenu.sign_in_settings')}</div>}
         {tab === 'kiro' && cfg.kiro && kiroError && <div className="tiny red">{kiroError}</div>}
         {tab === 'antigravity' && cfg.antigravity && antigravityError && <div className="tiny red">{antigravityError}</div>}
         {tab === 'vibe' && cfg.vibe && vibeError && <div className="tiny red">{vibeError}</div>}
@@ -570,44 +586,44 @@ function Menu({ close, startTab, onPick, preview = false, tab: shownAs, onTab }:
         {tab === 'grok' && signedIn('grok') && grokError && <div className="tiny red">{grokError}</div>}
         {tab === 'hermes' && signedIn('hermes') && (
           <>
-            <div className="tiny dim">{HERMES_WARNING}</div>
+            <div className="tiny dim">{tx(HERMES_WARNING)}</div>
             {hermesError && <div className="tiny red">{hermesError}</div>}
           </>
         )}
         {tab === 'opencode' && cfg.opencode && (
           <>
-            <div className="tiny dim">{OPENCODE_WARNING}</div>
+            <div className="tiny dim">{tx(OPENCODE_WARNING)}</div>
             {opencodeError && <div className="tiny red">{opencodeError}</div>}
             {!cfg.opencodeSignedIn && <SignInEntry which="opencode" />}
           </>
         )}
         {tab === 'local' && !q && signedIn('local') && !team && (
           <div className="row">
-            <b className="strong grow">Local models</b>
-            <button type="button" className="button" onClick={() => setAdding(!adding)}>{adding ? 'Back' : 'Get more models'}</button>
+            <b className="strong grow">{tx('ModelMenu.local_models')}</b>
+            <button type="button" className="button" onClick={() => setAdding(!adding)}>{adding ? tx('ModelMenu.back') : tx('ModelMenu.get_more_models')}</button>
           </div>
         )}
         {tab === 'additional' && !q && (
           <>
             <div className="row">
-              <b className="strong grow">Additional Providers</b>
+              <b className="strong grow">{tx('ModelMenu.additional_providers')}</b>
               {!team && cfg.additional.length > 0 && (adding
-                ? <button type="button" className="button" onClick={() => setAdding(false)}>Back</button>
-                : <button type="button" className="button" title="Add another provider" onClick={() => setAdding(true)}>+</button>)}
+                ? <button type="button" className="button" onClick={() => setAdding(false)}>{tx('ModelMenu.back')}</button>
+                : <button type="button" className="button" title={tx('ModelMenu.add_another_provider')} onClick={() => setAdding(true)}>+</button>)}
             </div>
             {additionalErrors.map((e) => <div key={e} className="tiny red">{e}</div>)}
           </>
         )}
         {!q && (tab === 'codex' || tab === 'claude' || tab === 'grok' || tab === 'opencode' || tab === 'copilot') && signedIn(tab) && cfg.agentAccounts[tab].list.length >= 2 && (
           <AccountSwitch
-            label="Account"
+            label={tx('ModelMenu.account')}
             options={cfg.agentAccounts[tab].list.map(accountLabel)}
             at={cfg.agentAccounts[tab].list.findIndex((a) => a.id === cfg.agentAccounts[tab].active)}
             onPick={(at) => act('switchAccount', { which: tab, id: cfg.agentAccounts[tab].list[at].id })}
           />
         )}
         {!q && tab === 'openrouter' && !team && cfg.openrouterKeys.length >= 2 && (
-          <AccountSwitch label="Key" options={cfg.openrouterKeys.map((k) => k.name)} at={0} onPick={(at) => act('editOpenrouterKey', { at, op: 'first' })} />
+          <AccountSwitch label={tx('ModelMenu.key')} options={cfg.openrouterKeys.map((k) => k.name)} at={0} onPick={(at) => act('editOpenrouterKey', { at, op: 'first' })} />
         )}
         <div key={q ? "search" : tab} className="model-list" onMouseLeave={() => hoverSoon(null, 240)}>
           {bare && <div className="rail-empty small dim"><Icon name="plus" size={18} />Add a provider from the list to see it here.</div>}
@@ -634,9 +650,9 @@ function Menu({ close, startTab, onPick, preview = false, tab: shownAs, onTab }:
                 }}
               >
                 <span className="grow ellipsis">{r.name}</span>
-                {on && <span className="row-pin" title="Pinned" aria-label="Pinned"><Icon name="pin" size={12} /></span>}
-                {r.provider === 'scoutcode' && m.uncensored && <span className="badge warn" title="Uncensored: needs an account that agreed to the uncensored model terms">18+</span>}
-                {free ? <span className="badge">Free</span> : tier ? <span className="tiny dim">{'$'.repeat(tier)}</span> : null}
+                {on && <span className="row-pin" title={tx('ModelMenu.pinned')} aria-label={tx('ModelMenu.pinned')}><Icon name="pin" size={12} /></span>}
+                {r.provider === 'scoutcode' && m.uncensored && <span className="badge warn" title={tx('ModelMenu.uncensored_tip')}>18+</span>}
+                {free ? <span className="badge">{tx('ModelMenu.free')}</span> : tier ? <span className="tiny dim">{'$'.repeat(tier)}</span> : null}
                 {logo(r.provider) && <img className="logo row-logo" src={logo(r.provider)} width={13} height={13} alt="" />}
               </div>
             );
@@ -645,7 +661,7 @@ function Menu({ close, startTab, onPick, preview = false, tab: shownAs, onTab }:
             <div className="small dim pad">
               {empty}
               {loading === 0 && !q && (
-                <div><button type="button" className="button compact" onClick={() => act('reloadModels')}>Reload models</button></div>
+                <div><button type="button" className="button compact" onClick={() => act('reloadModels')}>{tx('ModelMenu.reload_models')}</button></div>
               )}
             </div>
           )}
@@ -670,9 +686,9 @@ const newRouterId = () => `router-${Date.now().toString(36)}${Math.random().toSt
 
 /** A one-line description of a router's route, for its row. */
 function routeSummary(r: AgentRouter): string {
-  if (r.steps.length === 0) return 'No models yet';
-  const n = `${r.steps.length} model${r.steps.length === 1 ? '' : 's'}`;
-  return r.useJev ? `${n} · Jev picks by difficulty` : `${n} · in order`;
+  if (r.steps.length === 0) return t('ModelMenu.route_none');
+  const n = r.steps.length === 1 ? t('ModelMenu.route_model_one') : t('ModelMenu.route_models', { n: r.steps.length });
+  return r.useJev ? t('ModelMenu.route_jev', { count: n }) : t('ModelMenu.route_in_order', { count: n });
 }
 
 /**
@@ -680,6 +696,7 @@ function routeSummary(r: AgentRouter): string {
  * Shared by the Model Menu tab and Settings > Custom agents.
  */
 export function AgentRouterPanel({ compact = false, close, onRowHover }: { compact?: boolean; close?: () => void; onRowHover?: (r: AgentRouter, el: HTMLElement) => void }) {
+  const { t } = useTranslation();
   const cfg = useView('cfg');
   const current = useView('model');
   const routers: AgentRouter[] = cfg.agentRouters ?? [];
@@ -719,12 +736,12 @@ export function AgentRouterPanel({ compact = false, close, onRowHover }: { compa
   return (
     <div className={`router-panel stack ${compact ? 'compact' : ''}`}>
       <div className="row">
-        <span className="tiny dim strong grow">CUSTOM AGENTS</span>
-        <button type="button" className="button compact" title="Make a new custom agent" onClick={create}>+ New agent</button>
+        <span className="tiny dim strong grow">{t('ModelMenu.custom_agents_caps')}</span>
+        <button type="button" className="button compact" title={t('ModelMenu.make_new_agent')} onClick={create}>{t('ModelMenu.new_agent')}</button>
       </div>
       {routers.length === 0 ? (
         <div className="small dim pad router-empty">
-          No custom agents yet. Click <b>+ New agent</b> to build a route of providers and models (for example Opus 4.6 → Haiku 4.5 → DeepSeek).
+          {t('ModelMenu.no_agents_1')} <b>{t('ModelMenu.new_agent')}</b> {t('ModelMenu.no_agents_2')}
         </div>
       ) : (
         <div className="stack" style={{ gap: 2 }}>
@@ -732,7 +749,7 @@ export function AgentRouterPanel({ compact = false, close, onRowHover }: { compa
             <div
               key={r.id}
               className={`model-row router-row ${activeId === r.id ? 'selected' : ''}`}
-              title={onRowHover ? undefined : `Use ${r.name}`}
+              title={onRowHover ? undefined : t('ModelMenu.use_named', { name: r.name })}
               onMouseEnter={onRowHover && ((e) => onRowHover(r, e.currentTarget))}
               onClick={() => choose(r.id)}
             >
@@ -742,7 +759,7 @@ export function AgentRouterPanel({ compact = false, close, onRowHover }: { compa
                 <span className="tiny dim"> · {routeSummary(r)}</span>
               </span>
               {activeId === r.id && <Icon name="check" size={14} />}
-              <IconButton icon="pencil" tip={`Edit ${r.name}`} size={24} onClick={(e) => { e.stopPropagation(); setEditing(r.id); }} />
+              <IconButton icon="pencil" tip={t('ModelMenu.edit_named', { name: r.name })} size={24} onClick={(e) => { e.stopPropagation(); setEditing(r.id); }} />
             </div>
           ))}
         </div>
@@ -766,6 +783,7 @@ function AgentRouterEditor({ compact, router, active, onSave, onDelete, onUse, o
   const current = useView('model');
   const { additionalProviders } = useCore((s) => s.statics);
   const [name, setName] = useState(router.name);
+  const { t } = useTranslation();
   const [confirmDelete, setConfirmDelete] = useState(false);
   useEffect(() => setName(router.name), [router.id]);
 
@@ -870,38 +888,38 @@ function AgentRouterEditor({ compact, router, active, onSave, onDelete, onUse, o
   return (
     <div className={`router-panel stack ${compact ? 'compact' : ''}`}>
       <div className="router-header row">
-        <IconButton icon="back" tip="All custom agents" size={24} onClick={() => { commitName(); onBack(); }} />
+        <IconButton icon="back" tip={t('ModelMenu.all_custom_agents')} size={24} onClick={() => { commitName(); onBack(); }} />
         <input
           className="input compact grow"
-          aria-label="Agent name"
-          placeholder="Agent name"
+          aria-label={t('ModelMenu.agent_name')}
+          placeholder={t('ModelMenu.agent_name')}
           value={name}
           onChange={(e) => setName(e.target.value)}
           onBlur={commitName}
           onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
         />
         <button type="button" className={`button compact ${active ? '' : 'primary'}`} disabled={active && !compact} onClick={() => { commitName(); onUse(); }}>
-          {active ? 'In use' : 'Use'}
+          {active ? t('ModelMenu.in_use') : t('ModelMenu.use')}
         </button>
       </div>
 
       <div className="router-option row">
         <div className="grow">
-          <div className="small strong">Use Jev</div>
+          <div className="small strong">{t('ModelMenu.use_jev')}</div>
           <div className="tiny dim">
-            Rank each model's intelligence (Light, Capable, Frontier). Jev rates prompt difficulty and sends it to the needed model.
+            {t('ModelMenu.jev_desc')}
           </div>
         </div>
-        <Switch on={router.useJev} onChange={(v) => save({ ...router, useJev: v })} label="Use Jev" />
+        <Switch on={router.useJev} onChange={(v) => save({ ...router, useJev: v })} label={t('ModelMenu.use_jev')} />
       </div>
 
       <div className="router-steps stack">
         <div className="row">
           <span className="tiny dim strong grow">
-            {router.useJev ? 'MODELS IN ROUTE (RANKED BY INTELLIGENCE, THEN ORDER)' : 'ROUTE ORDER (PROVIDER BY PROVIDER)'}
+            {router.useJev ? t('ModelMenu.route_jev_heading') : t('ModelMenu.route_order_heading')}
           </span>
-          <button type="button" className="button compact" title="Add a provider and model to the route" onClick={() => (adding ? setAdding(false) : openAdd())}>
-            {adding ? 'Cancel' : '+ Add to route'}
+          <button type="button" className="button compact" title={t('ModelMenu.add_to_route_tip')} onClick={() => (adding ? setAdding(false) : openAdd())}>
+            {adding ? t('ModelMenu.cancel') : t('ModelMenu.add_to_route')}
           </button>
         </div>
 
@@ -909,7 +927,7 @@ function AgentRouterEditor({ compact, router, active, onSave, onDelete, onUse, o
           <div className="router-add stack">
             <div className="row" style={{ gap: 8 }}>
               <label className="stack grow" style={{ gap: 4 }}>
-                <span className="tiny dim">Provider</span>
+                <span className="tiny dim">{t('ModelMenu.provider')}</span>
                 <Select
                   className="input select compact"
                   value={addProvider}
@@ -919,15 +937,15 @@ function AgentRouterEditor({ compact, router, active, onSave, onDelete, onUse, o
                   }}
                 >
                   {providers.map((p) => (
-                    <option key={p.id} value={p.id}>{p.name}</option>
+                    <option key={p.id} value={p.id}>{p.id === 'local' ? t('ModelMenu.local_models') : p.name}</option>
                   ))}
                 </Select>
               </label>
               <label className="stack grow" style={{ gap: 4 }}>
-                <span className="tiny dim">Filter models</span>
+                <span className="tiny dim">{t('ModelMenu.filter_models')}</span>
                 <input
                   className="input compact"
-                  placeholder={`Search ${runsOn(addProvider)} models…`}
+                  placeholder={t('ModelMenu.search_provider_models', { name: runsOn(addProvider) })}
                   value={addSearch}
                   onChange={(e) => setAddSearch(e.target.value)}
                 />
@@ -939,22 +957,22 @@ function AgentRouterEditor({ compact, router, active, onSave, onDelete, onUse, o
                 <div className="row" style={{ gap: 8 }}>
                   <Select
                     className="input select compact grow"
-                    aria-label="Model"
+                    aria-label={t('ModelMenu.model')}
                     value={addKey}
                     onChange={(e) => setAddKey(e.target.value)}
                   >
                     {providerRows.map((r) => {
                       const lvl = intelligence(r.model);
-                      const tag = lvl ? ` · ${INTEL_NAMES[lvl]}` : '';
+                      const tag = lvl ? ` · ${t(INTEL_NAMES[lvl])}` : '';
                       return (
                         <option key={r.key} value={r.key}>
-                          {r.name}{tag}{rowFree(r) ? ' (Free)' : ''}
+                          {r.name}{tag}{rowFree(r) ? ` ${t('ModelMenu.free_option')}` : ''}
                         </option>
                       );
                     })}
                   </Select>
                   <button type="button" className="button primary compact" onClick={() => addStep(addKey, addProvider)}>
-                    Add
+                    {t('ModelMenu.add')}
                   </button>
                 </div>
                 <div className="router-add-list">
@@ -967,20 +985,20 @@ function AgentRouterEditor({ compact, router, active, onSave, onDelete, onUse, o
                       {logo(r.provider) && <img className="logo row-logo" src={logo(r.provider)} width={13} height={13} alt="" />}
                       <span className="grow ellipsis small">{r.name}</span>
                       <IntelBars level={intelligence(r.model)} />
-                      {rowFree(r) && <span className="badge">Free</span>}
+                      {rowFree(r) && <span className="badge">{t('ModelMenu.free')}</span>}
                     </div>
                   ))}
                 </div>
               </>
             ) : (
-              <div className="tiny dim pad">No models available for {runsOn(addProvider)}. Make sure this provider is signed in or linked.</div>
+              <div className="tiny dim pad">{t('ModelMenu.no_models_for', { name: runsOn(addProvider) })}</div>
             )}
           </div>
         )}
 
         {router.steps.length === 0 ? (
           <div className="small dim pad router-empty">
-            No models in this route yet. Click <b>+ Add to route</b> to add your first provider and model.
+            {t('ModelMenu.no_route_1')} <b>{t('ModelMenu.add_to_route')}</b> {t('ModelMenu.no_route_2')}
           </div>
         ) : (
           router.steps.map((step, i) => (
@@ -1002,11 +1020,11 @@ function AgentRouterEditor({ compact, router, active, onSave, onDelete, onUse, o
         <div className="grow" />
         {confirmDelete ? (
           <>
-            <button type="button" className="button compact" onClick={() => setConfirmDelete(false)}>Keep it</button>
-            <button type="button" className="button compact danger" onClick={onDelete}>Delete “{router.name}”</button>
+            <button type="button" className="button compact" onClick={() => setConfirmDelete(false)}>{t('ModelMenu.keep_it')}</button>
+            <button type="button" className="button compact danger" onClick={onDelete}>{t('ModelMenu.delete_named', { name: router.name })}</button>
           </>
         ) : (
-          <button type="button" className="button compact" onClick={() => setConfirmDelete(true)}>Delete router</button>
+          <button type="button" className="button compact" onClick={() => setConfirmDelete(true)}>{t('ModelMenu.delete_router')}</button>
         )}
       </div>
     </div>
@@ -1030,6 +1048,7 @@ function AgentRouteStepRow({
   onMove: (dir: -1 | 1) => void;
   onRemove: () => void;
 }) {
+  const { t } = useTranslation();
   const models = useCore((s) => s.models);
   const found = models.find(
     (x) =>
@@ -1059,22 +1078,22 @@ function AgentRouteStepRow({
         {logo(step.provider) && <img className="logo row-logo" src={logo(step.provider)} width={14} height={14} alt="" />}
         <span className="grow ellipsis strong small">{modelLabel}</span>
         <span className="badge">{providerLabel}</span>
-        <IconButton icon="chevronUp" tip="Move up" size={20} disabled={index === 0} onClick={() => onMove(-1)} />
-        <IconButton icon="chevronDown" tip="Move down" size={20} disabled={index === total - 1} onClick={() => onMove(1)} />
-        <IconButton icon="close" tip="Remove from route" size={20} onClick={onRemove} />
+        <IconButton icon="chevronUp" tip={t('ModelMenu.move_up')} size={20} disabled={index === 0} onClick={() => onMove(-1)} />
+        <IconButton icon="chevronDown" tip={t('ModelMenu.move_down')} size={20} disabled={index === total - 1} onClick={() => onMove(1)} />
+        <IconButton icon="close" tip={t('ModelMenu.remove_from_route')} size={20} onClick={onRemove} />
       </div>
       <div className="row router-step-controls">
-        <label className="row" style={{ gap: 6 }} title="Intelligence rank used when Jev rates prompt difficulty">
+        <label className="row" style={{ gap: 6 }} title={t('ModelMenu.jev_rank_tip')}>
           <IntelBars level={level} />
-          <span className="tiny dim">{useJev ? 'Jev rank:' : 'Intelligence:'}</span>
+          <span className="tiny dim">{useJev ? t('ModelMenu.jev_rank') : t('ModelMenu.intelligence_label')}</span>
           <Select
             className="input select compact tiny-select"
             value={level}
             onChange={(e) => onUpdate({ intelligence: Number(e.target.value) as 1 | 2 | 3 })}
           >
-            <option value={1}>1 · Light</option>
-            <option value={2}>2 · Capable</option>
-            <option value={3}>3 · Frontier</option>
+            <option value={1}>{`1 · ${t(INTEL_NAMES[1])}`}</option>
+            <option value={2}>{`2 · ${t(INTEL_NAMES[2])}`}</option>
+            <option value={3}>{`3 · ${t(INTEL_NAMES[3])}`}</option>
           </Select>
         </label>
         <button
@@ -1083,12 +1102,12 @@ function AgentRouteStepRow({
           aria-pressed={step.retryRateLimit}
           title={
             step.retryRateLimit
-              ? 'When rate-limited (429), wait and retry this provider before moving to the next step'
-              : 'When rate-limited (429), immediately move to the next step in the router'
+              ? t('ModelMenu.retry_on_tip')
+              : t('ModelMenu.retry_off_tip')
           }
           onClick={() => onUpdate({ retryRateLimit: !step.retryRateLimit })}
         >
-          {step.retryRateLimit ? 'Retry on rate limit: On' : 'Retry on rate limit: Off'}
+          {step.retryRateLimit ? t('ModelMenu.retry_on') : t('ModelMenu.retry_off')}
         </button>
       </div>
     </div>
@@ -1111,20 +1130,21 @@ export function ModelMenuPreview({ tab, onTab }: { tab: Tab; onTab: (t: Tab) => 
 
 /** The model, as a menu with search and where it runs. */
 export function ModelChip() {
+  const { t } = useTranslation();
   const current = useView('model');
   const models = useCore((s) => s.models);
   const { additionalProviders } = useCore((s) => s.statics);
   const isRouter = current.provider === 'router';
-  const label = isRouter ? current.short || 'Custom agent' : models.find((m) => m.id === current.key)?.label ?? current.short;
+  const label = isRouter ? current.short || t('ModelMenu.custom_agent') : models.find((m) => m.id === current.key)?.label ?? current.short;
   const shown = label.length > 26 ? `${label.slice(0, 25)}…` : label;
   const onAdditional = additionalProviders.some((a) => a.id === current.provider);
   const effort = useView('effort');
-  const hint = isRouter ? `Custom agent · ${current.short}` : current.provider === 'scoutcode' ? 'Model' : `Model · running on ${runsOn(current.provider)}`;
+  const hint = isRouter ? t('ModelMenu.hint_agent', { short: current.short }) : current.provider === 'scoutcode' ? t('ModelMenu.model') : t('ModelMenu.hint_running', { provider: runsOn(current.provider) });
   const start: Tab = isRouter ? 'router' : onAdditional ? 'additional' : TABS.some(([t]) => t === current.provider) ? (current.provider as Tab) : 'scoutcode';
   const [key, setKey] = useState(0);
   return (
     <Popover align="end" side="top" className="model-popover" onOpen={() => setKey(key + 1)} trigger={(open, toggle) => (
-      <button type="button" className={`chip ${open ? 'open' : ''}`} title={`${hint} · ${capital(effort)} reasoning effort`} onClick={toggle}>{shown}<span className="chip-effort">{capital(effort)}</span><Icon name="chevronDown" size={12} /></button>
+      <button type="button" className={`chip ${open ? 'open' : ''}`} title={t('ModelMenu.reasoning_effort_title', { hint, effort: effortLabel(effort, t) })} onClick={toggle}>{shown}<span className="chip-effort">{capital(effort)}</span><Icon name="chevronDown" size={12} /></button>
     )}>
       {(close) => <Menu key={key} close={close} startTab={start} />}
     </Popover>
@@ -1134,9 +1154,10 @@ export function ModelChip() {
 
 /** A model's name and, off ScoutCode, where it runs. */
 export function useModelName(m?: Partial<ModelRef> | null): string {
+  const { t } = useTranslation();
   const models = useCore((s) => s.models);
   if (!m?.key) return '';
-  if (m.provider === 'router' || m.key === 'router') return 'Custom agent';
+  if (m.provider === 'router' || m.key === 'router') return t('ModelMenu.custom_agent');
   const key = m.key;
   const found = models.find(
     (x) =>
@@ -1158,33 +1179,35 @@ export function useModelName(m?: Partial<ModelRef> | null): string {
   let label = found?.label;
   if (!label) {
     const s = key.split('/').pop()?.split(':')[0] ?? key;
-    label = s === 'auto' ? 'Auto' : s;
+    label = s === 'auto' ? t('ModelMenu.auto') : s;
   }
   if (!m.provider || m.provider === 'scoutcode') return label;
   return `${label} · ${runsOn(m.provider)}`;
 }
 
 function ModelListRow({ m, n, onRemove }: { m: ModelRef; n: number; onRemove: () => void }) {
+  const { t } = useTranslation();
   const name = useModelName(m);
   return (
     <div className="fallback-row">
       <span className="dim small">{n}.</span>
       {logo(m.provider) && <img className="logo row-logo" src={logo(m.provider)} width={13} height={13} alt="" />}
       <span className="grow ellipsis">{name}</span>
-      <IconButton icon="close" tip="Remove" size={22} onClick={onRemove} />
+      <IconButton icon="close" tip={t('ModelMenu.remove')} size={22} onClick={onRemove} />
     </div>
   );
 }
 
 /** Models in the order they're tried, with a picker to add up to `max`. */
 export function ModelList({ value, onChange, max = 3 }: { value: ModelRef[]; onChange: (v: ModelRef[]) => void; max?: number }) {
+  const { t } = useTranslation();
   const add = (key: string, provider: string) => {
     if (!value.some((m) => m.key === key && m.provider === provider)) onChange([...value, { key, provider }]);
   };
   return (
     <div className="fallback-list">
       {value.map((m, i) => <ModelListRow key={`${m.provider}:${m.key}`} m={m} n={i + 1} onRemove={() => onChange(value.filter((_, j) => j !== i))} />)}
-      {value.length < max && <div><ModelPicker label={value.length ? 'Add another' : 'Add a model'} onPick={add} /></div>}
+      {value.length < max && <div><ModelPicker label={value.length ? t('ModelMenu.add_another') : t('ModelMenu.add_a_model')} onPick={add} /></div>}
     </div>
   );
 }

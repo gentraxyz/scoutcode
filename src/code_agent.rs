@@ -20,11 +20,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 /// Model steps in one turn before it stops and says so.
-const MAX_STEPS: usize = 24;
+const MAX_STEPS: usize = 52;
 /// Model messages kept for the next turn: older ones are dropped, from a user message on.
 const KEEP_HISTORY: usize = 120;
 /// Chat messages kept on screen and on disk.
 const KEEP_MSGS: usize = 600;
+/// Longest one of its model steps may take on the site.
+const REQUEST_SECS: u64 = 300;
 
 /// Folder, model and prompt shown before a Code Agent starts. `state` is "pending", "approved" or "cancelled".
 #[derive(Serialize, Deserialize, Clone)]
@@ -270,7 +272,9 @@ impl CodeAgent {
         let hooks = hooks.clone();
         std::thread::spawn(move || {
             let mut added = vec![];
-            let r = turn(&cfg, &system, &history, &mut added, &hooks, &cancel);
+            // Done always goes out, so the Code agent never stays "Thinking…" with nothing behind it.
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| turn(&cfg, &system, &history, &mut added, &hooks, &cancel)))
+                .unwrap_or_else(|_| Err("Something went wrong and the turn was ended. Send a message to carry on.".into()));
             hooks.send(Ev::CodeAgent(CodeEv::Done(added, r)));
         });
     }
@@ -374,7 +378,40 @@ pub fn system_prompt(folder: &str, model: &str, mode: &str) -> String {
     )
 }
 
-fn turn(cfg: &Config, system: &str, history: &[Value], added: &mut Vec<Value>, hooks: &Hooks, cancel: &AtomicBool) -> Result<(), String> {
+/// One model step on the site. A stop ends the wait at once (the request used to hold the Code agent "Thinking…" for up
+/// to five minutes after Stop), and a request that failed on the way (the network, a timeout) is tried again twice.
+fn model_call(cfg: &Config, body: Value, cancel: &Arc<AtomicBool>) -> Result<Value, String> {
+    let mut last = String::new();
+    for attempt in 0..3 {
+        if attempt > 0 {
+            for _ in 0..(attempt * 20) {
+                if cancel.load(Ordering::SeqCst) {
+                    return Err("Stopped.".into());
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        }
+        let (cfg, body) = (cfg.clone(), body.clone());
+        let r = crate::api::abortable(cancel, move || {
+            crate::site::site_request(&cfg, "POST", "/api/account/agents", Some(body), REQUEST_SECS, "Sign in to your ScoutCode account to use the Code agent.")
+        })
+        .map_err(|e| if e.aborted { "Stopped.".to_string() } else { e.message })?;
+        match r {
+            Ok(v) => return Ok(v),
+            Err(e) if transient(&e) => last = e,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(last)
+}
+
+/// Errors worth one more try: the request didn't get through or timed out, rather than the site refusing it.
+fn transient(e: &str) -> bool {
+    let e = e.to_lowercase();
+    ["timed out", "timeout", "connection", "network", "reset", "502", "503", "504", "unexpected"].iter().any(|w| e.contains(w))
+}
+
+fn turn(cfg: &Config, system: &str, history: &[Value], added: &mut Vec<Value>, hooks: &Hooks, cancel: &Arc<AtomicBool>) -> Result<(), String> {
     let tools = tools();
     for _ in 0..MAX_STEPS {
         if cancel.load(Ordering::SeqCst) {
@@ -385,7 +422,7 @@ fn turn(cfg: &Config, system: &str, history: &[Value], added: &mut Vec<Value>, h
         messages.extend(history.iter().cloned());
         messages.extend(added.iter().cloned());
         let body = json!({ "action": "code_turn", "messages": messages, "tools": tools });
-        let r = crate::site::site_request(cfg, "POST", "/api/account/agents", Some(body), 300, "Sign in to your ScoutCode account to use the Code agent.")?;
+        let r = model_call(cfg, body, cancel)?;
         if cancel.load(Ordering::SeqCst) {
             return Err("Stopped.".into());
         }

@@ -2,6 +2,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { act, invoke, type Model } from '../api';
 import { allRows } from '../ModelMenu';
+import { t, useTranslation } from '../i18n';
 import { ui, useCore, useView } from '../store';
 import { Icon } from '../widgets';
 import { CodeAgentCard } from './CodeAgentCard';
@@ -15,7 +16,7 @@ type Opt = { value: string; provider: string; key: string; name: string };
 
 function modelOptions(models: Model[], routers: { id: string; name: string }[], initial: ConfirmValue): Opt[] {
   const rows: Opt[] = [
-    ...routers.map((r) => ({ value: `router\n${r.id}`, provider: 'router', key: r.id, name: `${r.name} · router` })),
+    ...routers.map((r) => ({ value: `router\n${r.id}`, provider: 'router', key: r.id, name: t('CodeConfirm.router_name', { name: r.name }) })),
     ...allRows(models).map((r) => ({ value: `${r.provider}\n${r.key}`, provider: r.provider, key: r.key, name: `${r.name} · ${r.provider}` })),
   ];
   if (initial.key && !rows.some((r) => r.provider === initial.provider && r.key === initial.key)) {
@@ -37,7 +38,7 @@ export function CodeConfirmForm({
   initial,
   busy,
   error,
-  approveLabel = 'Approve',
+  approveLabel,
   onApprove,
   onCancel,
 }: {
@@ -48,6 +49,8 @@ export function CodeConfirmForm({
   onApprove: (v: ConfirmValue) => void;
   onCancel?: () => void;
 }) {
+  const { t } = useTranslation();
+  const approve = approveLabel ?? t('CodeConfirm.approve');
   const models = useCore((s) => s.models);
   const projects = useView('projects');
   const current = useView('model');
@@ -79,28 +82,28 @@ export function CodeConfirmForm({
   return (
     <div className="code-confirm-fields">
       <label>
-        Folder
+        {t('CodeConfirm.folder')}
         <select value={knownFolder ? folder : ''} onChange={(e) => e.target.value && setFolder(e.target.value)} disabled={busy}>
-          <option value="">{knownFolder ? 'Projects' : 'Custom path'}</option>
+          <option value="">{knownFolder ? t('CodeConfirm.projects') : t('CodeConfirm.custom_path')}</option>
           {projects.map((p) => <option key={p.path} value={p.path}>{p.name}</option>)}
         </select>
-        <input value={folder} spellCheck={false} disabled={busy} placeholder="Folder on this PC" onChange={(e) => setFolder(e.target.value)} />
+        <input value={folder} spellCheck={false} disabled={busy} placeholder={t('CodeConfirm.folder_placeholder')} onChange={(e) => setFolder(e.target.value)} />
       </label>
       <label>
-        Model
+        {t('CodeConfirm.model')}
         <select value={options.some((o) => o.value === picked) ? picked : ''} disabled={busy} onChange={(e) => setPicked(e.target.value)}>
-          {!options.some((o) => o.value === picked) && <option value="">Pick a model</option>}
+          {!options.some((o) => o.value === picked) && <option value="">{t('CodeConfirm.pick_model')}</option>}
           {options.map((o) => <option key={o.value} value={o.value}>{o.name}</option>)}
         </select>
       </label>
       <label>
-        Prompt
+        {t('CodeConfirm.prompt')}
         <textarea value={prompt} disabled={busy} rows={5} onChange={(e) => setPrompt(e.target.value)} />
       </label>
-      <p className="tiny dim">Nothing starts until you approve. Cancel starts nothing.</p>
+      <p className="tiny dim">{t('CodeConfirm.nothing_starts')}</p>
       <div className="code-confirm-actions">
-        <button type="button" className="button primary" disabled={busy || !ready} onClick={submit}>{busy ? 'Starting…' : approveLabel}</button>
-        {onCancel && <button type="button" className="button" disabled={busy} onClick={onCancel}>Cancel</button>}
+        <button type="button" className="button primary" disabled={busy || !ready} onClick={submit}>{busy ? t('CodeConfirm.starting') : approve}</button>
+        {onCancel && <button type="button" className="button" disabled={busy} onClick={onCancel}>{t('CodeConfirm.cancel')}</button>}
       </div>
       {error && <p className="tiny agent-err">{error}</p>}
     </div>
@@ -120,11 +123,12 @@ export function CodeStartCard({ agentId, msgId, card }: { agentId: string; msgId
   const [err, setErr] = useState<string | null>(null);
   const lock = useRef(false);
   const started = useRef<string | null>(null);
+  const { t } = useTranslation();
   if (card.answer === 'deny') {
     return (
       <div className="code-confirm cancelled">
         <Icon name="close" size={14} />
-        <span>Cancelled. Nothing started.</span>
+        <span>{t('CodeConfirm.cancelled')}</span>
       </div>
     );
   }
@@ -175,13 +179,13 @@ export function CodeStartCard({ agentId, msgId, card }: { agentId: string; msgId
     <div className="agent-card kind-code">
       <div className="agent-card-head">
         <Icon name="code" size={14} />
-        <span>{card.answer === 'approve' ? 'Approved. Press Start to run it on this PC.' : 'Confirm before it starts'}</span>
+        <span>{card.answer === 'approve' ? t('CodeConfirm.approved_start') : t('CodeConfirm.confirm_before')}</span>
       </div>
       <CodeConfirmForm
         initial={{ folder: card.folder, key: card.key ?? '', provider: card.provider ?? '', label: card.model, prompt: card.prompt }}
         busy={busy}
         error={err}
-        approveLabel={card.answer === 'approve' ? 'Start' : 'Approve'}
+        approveLabel={card.answer === 'approve' ? t('CodeConfirm.start') : t('CodeConfirm.approve')}
         onApprove={(v) => void start(v)}
         onCancel={card.answer ? undefined : () => void cancel()}
       />

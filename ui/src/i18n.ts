@@ -174,20 +174,25 @@ export const replyLanguageFor = (id: string) => id;
 export function translate(
   lang: string,
   key: TranslationKey,
-  params?: Record<string, string | number>,
+  params?: Record<string, string | number | null | undefined>,
 ): string {
   const dict = DICTIONARIES[lang] || en;
   let text = dict[key] || en[key] || (key as string);
   if (params) {
     for (const [k, v] of Object.entries(params)) {
-      text = text.replace(new RegExp(`\\{${k}\\}`, 'g'), String(v));
+      text = text.replace(new RegExp(`\\{${k}\\}`, 'g'), String(v ?? ''));
     }
   }
   return text;
 }
 
+/** Translates a key that may not exist (built from an id), falling back to the given English text. */
+export function tOr(key: string, fallback: string, params?: Record<string, string | number | null | undefined>): string {
+  return key in en ? t(key as TranslationKey, params) : fallback;
+}
+
 /** Translates a key into the active UI language. */
-export function t(key: TranslationKey, params?: Record<string, string | number>): string {
+export function t(key: TranslationKey, params?: Record<string, string | number | null | undefined>): string {
   return translate(language, key, params);
 }
 
@@ -198,7 +203,7 @@ export function useTranslation() {
   useSyncExternalStore(subscribe, () => loaded);
   return {
     lang: currentLang,
-    t: (key: TranslationKey, params?: Record<string, string | number>) =>
+    t: (key: TranslationKey, params?: Record<string, string | number | null | undefined>) =>
       translate(currentLang, key, params),
   };
 }

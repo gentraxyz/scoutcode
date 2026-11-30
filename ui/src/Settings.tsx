@@ -1,34 +1,34 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { accountLabel, act, invoke, money, restartBlocker, num, openExternal, parseUsd, setExplore, shortDate, usd, DISCORD_INVITE_URL, type AccountProvider, type Games, type McpServer, type ModelRef, type Music, type UsageInfo } from './api';
+import { accountLabel, act, invoke, money, restartBlocker, num, openExternal, parseUsd, setExplore, shortDate, usd, usedPct, DISCORD_INVITE_URL, type AccountProvider, type Games, type McpServer, type ModelRef, type Music, type UsageInfo } from './api';
 import { closeGame } from './Games';
 import { closeMusic } from './Music';
 import { AgentRouterPanel, ModelList } from './ModelMenu';
 import { ProviderQuotas } from './Quota';
-import { AdditionalKey, CUSTOM_NEW, CUSTOM_NOTE, CustomProviderDetails, CustomProviderForm, BrowserEntry, CLAUDE_NOTE, CODEX_NOTE, COPILOT_NOTE, DEVIN_NOTE, GROK_NOTE, GUEST_NOTE, GrokEntry, GuestEntry, GrokKeyEntry, HERMES_NOTE, HermesEntry, HermesKeyEntry, KIRO_NOTE, ANTIGRAVITY_NOTE, VIBE_NOTE, KeyField, NvidiaEntry, logo, OPENCODE_NOTE, OpencodeEntry, providerStatus, SignInEntry } from './Accounts';
+import { AdditionalKey, statusLabel, CUSTOM_NEW, CUSTOM_NOTE, CustomProviderDetails, CustomProviderForm, BrowserEntry, CLAUDE_NOTE, CODEX_NOTE, COPILOT_NOTE, DEVIN_NOTE, GROK_NOTE, GUEST_NOTE, GrokEntry, GuestEntry, GrokKeyEntry, HERMES_NOTE, HermesEntry, HermesKeyEntry, KIRO_NOTE, ANTIGRAVITY_NOTE, VIBE_NOTE, KeyField, NvidiaEntry, logo, OPENCODE_NOTE, OpencodeEntry, providerStatus, SignInEntry } from './Accounts';
 import { ui, useCore, useUi, useView, type SettingsTab } from './store';
-import { BACKGROUNDS, ELEMENTS, MATERIALS, getMaterialError, setTheme, useTheme } from './theme';
-import { LOGOS, ScoutLogo, logoSvg } from './logo';
+import { themeName, themeNote, BACKGROUNDS, ELEMENTS, MATERIALS, getMaterialError, setTheme, useTheme } from './theme';
+import { LOGOS, logoName, ScoutLogo, logoSvg } from './logo';
 import { ClaudeSetup } from './ClaudeSetup';
 import { AgentSettings } from './agent/Agent';
 import { LocalSetup, localStatus } from './Local';
-import { HIDEABLE, showAllUi, showUi, useHidden } from './Hideable';
-import { isFull, setUiLanguage, useUiLanguage, useTranslation, SUPPORTED_LANGUAGES } from './i18n';
+import { HIDEABLE, HIDEABLE_NAME, hideableWhere, showAllUi, showUi, useHidden } from './Hideable';
+import { isFull, setUiLanguage, useUiLanguage, useTranslation, t, SUPPORTED_LANGUAGES, type TranslationKey } from './i18n';
 import { CodeBlock, CopyButton, Icon, Link, SectionLabel, Select, Spinner, Toggle } from './widgets';
 import { ErrorBoundary } from './ErrorBoundary';
 import { useTpm, verifyWithTpm } from './TpmPrompt';
 
-const TABS: { id: SettingsTab; title: string; icon: string; group: string; keywords: string }[] = [
-  { id: 'appearance', title: 'Appearance', icon: 'palette', group: 'General', keywords: 'appearance theme themes colors colours background dark black midnight forest mocha plum buttons look style language interface translation logo material glass mica hidden games game 2048 chess flappy bird scout dash runner play fun waiting music mp3 soundcloud audio song player' },
-  { id: 'preferences', title: 'Preferences', icon: 'sliders', group: 'General', keywords: 'preferences notifications alerts taskbar flash toast windows attention discord rich presence profile status share activity explore explorer sub-agent subagent search research free qwen save plan tokens limits cheaper scoutmote remote control browser web phone away online computer pc privacy analytics telemetry usage data tracking posthog statistics opt out close closing quit exit confirm ask language reply replies responses russian english' },
-  { id: 'agents', title: 'Agents', icon: 'chat', group: 'General', keywords: 'agents agent local access commands pc computer auto accept approve ask browser openrouter key memory epsilon' },
-  { id: 'providers', title: 'Providers', icon: 'layers', group: 'Models', keywords: 'providers link unlink connect sign in sign out key claude code codex chatgpt anthropic openai copilot github openrouter nvidia opencode grok xai hermes nous devin kiro antigravity google gemini mistral vibe devstral kilo models local llama llama.cpp gguf gpu offload offline ollama tools small model' },
-  { id: 'router', title: 'Custom agents', icon: 'route', group: 'Models', keywords: 'custom agents agent router routing route fallback fallbacks backup fails failed error retry jev rate limit 429 provider models intelligence tier' },
-  { id: 'skills', title: 'Skills', icon: 'file', group: 'Tools', keywords: 'skills upload directory skills.sh install instructions @ mention' },
-  { id: 'mcp', title: 'MCP servers', icon: 'terminal', group: 'Tools', keywords: 'mcp servers custom tools connect add command url http stdio integrations' },
-  { id: 'chatbots', title: 'Chatbots', icon: 'chat', group: 'Tools', keywords: 'chatbots mcp connector link claude chatgpt cursor tools server' },
-  { id: 'account', title: 'Account', icon: 'user', group: 'Scout', keywords: 'account scoutcode sign in sign out login key username billing rewards daily streak claim referral referrals invite code bonus credit season scout points battle pass tiers scoutpass' },
-  { id: 'updates', title: 'Updates', icon: 'download', group: 'Scout', keywords: 'updates version upgrade download restart release notes about' },
-  { id: 'logs', title: 'Logs', icon: 'files', group: 'Scout', keywords: 'logs log crash crashed crashes error errors bug report debug diagnostics support copy save session' },
+const TABS: { id: SettingsTab; title: TranslationKey; icon: string; group: string; keywords: string }[] = [
+  { id: 'appearance', title: 'Settings.tab_appearance' as TranslationKey, icon: 'palette', group: 'General', keywords: 'appearance theme themes colors colours background dark black midnight forest mocha plum buttons look style language interface translation logo material glass mica hidden games game 2048 chess flappy bird scout dash runner play fun waiting music mp3 soundcloud audio song player' },
+  { id: 'preferences', title: 'Settings.tab_preferences' as TranslationKey, icon: 'sliders', group: 'General', keywords: 'preferences notifications alerts taskbar flash toast windows attention discord rich presence profile status share activity explore explorer sub-agent subagent search research free qwen save plan tokens limits cheaper scoutmote remote control browser web phone away online computer pc privacy analytics telemetry usage data tracking posthog statistics opt out close closing quit exit confirm ask language reply replies responses russian english' },
+  { id: 'agents', title: 'Settings.tab_agents' as TranslationKey, icon: 'chat', group: 'General', keywords: 'agents agent local access commands pc computer auto accept approve ask browser openrouter key memory epsilon' },
+  { id: 'providers', title: 'Settings.tab_providers' as TranslationKey, icon: 'layers', group: 'Models', keywords: 'providers link unlink connect sign in sign out key claude code codex chatgpt anthropic openai copilot github openrouter nvidia opencode grok xai hermes nous devin kiro antigravity google gemini mistral vibe devstral kilo models local llama llama.cpp gguf gpu offload offline ollama tools small model' },
+  { id: 'router', title: 'Settings.tab_router' as TranslationKey, icon: 'route', group: 'Models', keywords: 'custom agents agent router routing route fallback fallbacks backup fails failed error retry jev rate limit 429 provider models intelligence tier' },
+  { id: 'skills', title: 'Settings.tab_skills' as TranslationKey, icon: 'file', group: 'Tools', keywords: 'skills upload directory skills.sh install instructions @ mention' },
+  { id: 'mcp', title: 'Settings.tab_mcp' as TranslationKey, icon: 'terminal', group: 'Tools', keywords: 'mcp servers custom tools connect add command url http stdio integrations' },
+  { id: 'chatbots', title: 'Settings.tab_chatbots' as TranslationKey, icon: 'chat', group: 'Tools', keywords: 'chatbots mcp connector link claude chatgpt cursor tools server' },
+  { id: 'account', title: 'Settings.tab_account' as TranslationKey, icon: 'user', group: 'Scout', keywords: 'account scoutcode sign in sign out login key username billing rewards daily streak claim referral referrals invite code bonus credit season scout points battle pass tiers scoutpass' },
+  { id: 'updates', title: 'Settings.tab_updates' as TranslationKey, icon: 'download', group: 'Scout', keywords: 'updates version upgrade download restart release notes about' },
+  { id: 'logs', title: 'Settings.tab_logs' as TranslationKey, icon: 'files', group: 'Scout', keywords: 'logs log crash crashed crashes error errors bug report debug diagnostics support copy save session' },
 ];
 
 function Heading({ title, sub }: { title: string; sub: string }) {
@@ -55,19 +55,18 @@ function Message({ m }: { m: [boolean, string] | null }) {
 
 // ---------- reply language and memory ----------
 
-const SAVED = 'Saved. Applies from your next message, including in existing chats.';
-
 /** The language Scout replies in, apart from the interface's. Saved as soon as it's picked. */
 function ReplyLanguage() {
   const languages = useCore((s) => s.statics.languages);
   const [language, setLanguage] = useState<string | null>(null);
   const [message, setMessage] = useState<[boolean, string] | null>(null);
+  const { t } = useTranslation();
   useEffect(() => { invoke<string>('language_load').then(setLanguage, (e) => setMessage([false, String(e)])); }, []);
-  const pick = (next: string) => invoke('language_save', { language: next }).then(() => { setLanguage(next); setMessage([true, SAVED]); }, (e) => setMessage([false, String(e)]));
+  const pick = (next: string) => invoke('language_save', { language: next }).then(() => { setLanguage(next); setMessage([true, t('Settings.saved')]); }, (e) => setMessage([false, String(e)]));
   return (
     <>
-      <Part icon="chat" title="Language" sub="The language Scout replies in, separately from the interface language." />
-      <SettingRow title="AI replies in" sub="Auto follows the conversation. Choose a language to keep replies and progress updates in that language.">
+      <Part icon="chat" title={t('Settings.language')} sub={t('Settings.language_sub')} />
+      <SettingRow title={t('Settings.ai_replies_in')} sub={t('Settings.ai_replies_in_sub')}>
         <Select className="input select" value={language ?? 'auto'} onChange={(e) => pick(e.target.value)}>
           {languages.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
         </Select>
@@ -81,13 +80,14 @@ function Notifications() {
   const cfg = useView('cfg');
   const flash = cfg.notifyFlash ?? true;
   const toast = cfg.notifyToast ?? false;
+  const { t } = useTranslation();
   return (
     <>
-      <Part title="Notifications" sub="When Scout finishes, or needs an answer, while its window is in the background." />
-      <SettingRow title="Flash the taskbar button" sub="Scout's button blinks until you switch back to it."><Toggle label="Flash the taskbar button" on={flash} onChange={(on) => act('setNotify', { flash: on, toast })} /></SettingRow>
-      <SettingRow title="Windows notification" sub="A notification in the corner of the screen says what Scout needs."><Toggle label="Windows notification" on={toast} onChange={(on) => act('setNotify', { flash, toast: on })} /></SettingRow>
-      <SettingRow title="Messages from agents" sub="A notification when one of your agents sends you a message. The taskbar button shows how many are unread."><Toggle label="Messages from agents" on={cfg.notifyAgents ?? true} onChange={(on) => act('setAgentNotify', { on })} /></SettingRow>
-      <SettingRow title="Try it" sub="Shows a notification now, whatever is chosen above."><button type="button" className="button" onClick={() => act('testNotification')}>Send a test</button></SettingRow>
+      <Part title={t('Settings.notifications')} sub={t('Settings.notifications_sub')} />
+      <SettingRow title={t('Settings.flash_taskbar')} sub={t('Settings.flash_taskbar_sub')}><Toggle label={t('Settings.flash_taskbar')} on={flash} onChange={(on) => act('setNotify', { flash: on, toast })} /></SettingRow>
+      <SettingRow title={t('Settings.windows_notification')} sub={t('Settings.windows_notification_sub')}><Toggle label={t('Settings.windows_notification')} on={toast} onChange={(on) => act('setNotify', { flash, toast: on })} /></SettingRow>
+      <SettingRow title={t('Settings.agent_messages')} sub={t('Settings.agent_messages_sub')}><Toggle label={t('Settings.agent_messages')} on={cfg.notifyAgents ?? true} onChange={(on) => act('setAgentNotify', { on })} /></SettingRow>
+      <SettingRow title={t('Settings.try_it')} sub={t('Settings.try_it_sub')}><button type="button" className="button" onClick={() => act('testNotification')}>{t('Settings.send_test')}</button></SettingRow>
     </>
   );
 }
@@ -96,14 +96,15 @@ function Discord() {
   const cfg = useView('cfg');
   const presence = cfg.discordPresence;
   const project = cfg.discordProject;
+  const { t } = useTranslation();
   return (
     <>
-      <Part icon="discord" title="Discord" sub="Shows on your Discord profile that you're using Scout." />
+      <Part icon="discord" title="Discord" sub={t('Settings.discord_sub')} />
       <SettingRow
-        title="Scout Discord server"
+        title={t('Settings.discord_server')}
         sub={
           <>
-            Join our community at{' '}
+            {t('Settings.discord_join_pre')}{' '}
             <a
               className="link"
               href={DISCORD_INVITE_URL}
@@ -114,7 +115,7 @@ function Discord() {
             >
               discord.gg/qJ8kjUntMV
             </a>{' '}
-            to chat with the team, get support, and link your account for a $0.25 balance reward.
+            {t('Settings.discord_join_post')}
           </>
         }
       >
@@ -123,11 +124,11 @@ function Discord() {
           className="button"
           onClick={() => openExternal(DISCORD_INVITE_URL)}
         >
-          Join Discord
+          {t('Settings.join_discord')}
         </button>
       </SettingRow>
-      <SettingRow title="Show Scout on Discord" sub="Your profile shows \“Using Scout\” while the app is open. Nothing else is sent."><Toggle label="Show Scout on Discord" on={presence} onChange={(on) => act('setDiscord', { presence: on, project: on && project })} /></SettingRow>
-      <SettingRow title="Show the folder's name" sub="Adds \“Working on <folder>\”, using only the folder's name, never its path, chats or files. Needs the setting above."><Toggle label="Show the folder's name" on={project} onChange={(on) => act('setDiscord', { presence, project: on })} /></SettingRow>
+      <SettingRow title={t('Settings.show_on_discord')} sub={t('Settings.show_on_discord_sub')}><Toggle label={t('Settings.show_on_discord')} on={presence} onChange={(on) => act('setDiscord', { presence: on, project: on && project })} /></SettingRow>
+      <SettingRow title={t('Settings.show_folder_name')} sub={t('Settings.show_folder_name_sub')}><Toggle label={t('Settings.show_folder_name')} on={project} onChange={(on) => act('setDiscord', { presence, project: on })} /></SettingRow>
     </>
   );
 }
@@ -166,8 +167,8 @@ function Appearance() {
           )}
         </Select>
       </SettingRow>
-      <SectionLabel>Background</SectionLabel>
-      <div className="swatches" role="radiogroup" aria-label="Background">
+      <SectionLabel>{t('Settings.background')}</SectionLabel>
+      <div className="swatches" role="radiogroup" aria-label={t('Settings.background')}>
         {BACKGROUNDS.map((b) => (
           <button key={b.id} type="button" role="radio" aria-checked={b.id === theme.background} className={`swatch ${b.id === theme.background ? 'selected' : ''}`} onClick={() => setTheme({ background: b.id })}>
             <span className="swatch-preview">
@@ -177,23 +178,23 @@ function Appearance() {
                 <i style={{ height: 8, width: '40%', marginTop: 5, marginLeft: 'auto', borderRadius: 3, background: elements.primary }} />
               </i>
             </span>
-            {b.name}
+            {themeName(b)}
           </button>
         ))}
       </div>
-      <SectionLabel>Buttons and highlights</SectionLabel>
-      <div className="swatches" role="radiogroup" aria-label="Buttons and highlights">
+      <SectionLabel>{t('Settings.buttons_highlights')}</SectionLabel>
+      <div className="swatches" role="radiogroup" aria-label={t('Settings.buttons_highlights')}>
         {ELEMENTS.map((e) => (
           <button key={e.id} type="button" role="radio" aria-checked={e.id === theme.elements} className={`swatch ${e.id === theme.elements ? 'selected' : ''}`} onClick={() => setTheme({ elements: e.id })}>
             <span className="swatch-dot" style={{ background: e.vars.primary }} />
-            {e.name}
+            {themeName(e)}
           </button>
         ))}
       </div>
-      <SectionLabel>Window material</SectionLabel>
-      <div className="swatches" role="radiogroup" aria-label="Window material">
+      <SectionLabel>{t('Settings.window_material')}</SectionLabel>
+      <div className="swatches" role="radiogroup" aria-label={t('Settings.window_material')}>
         {MATERIALS.map((m) => (
-          <button key={m.id} type="button" role="radio" aria-checked={m.id === theme.material} title={m.note} className={`swatch ${m.id === theme.material ? 'selected' : ''}`} onClick={() => setTheme({ material: m.id })}>
+          <button key={m.id} type="button" role="radio" aria-checked={m.id === theme.material} title={themeNote(m)} className={`swatch ${m.id === theme.material ? 'selected' : ''}`} onClick={() => setTheme({ material: m.id })}>
             <span className={`swatch-preview material-preview ${m.id}`}>
               <i style={{ width: '30%' }} />
               <i style={{ flex: 1, padding: 7 }}>
@@ -201,29 +202,29 @@ function Appearance() {
                 <i style={{ height: 8, width: '40%', marginTop: 5, marginLeft: 'auto', borderRadius: 3, background: elements.primary }} />
               </i>
             </span>
-            {m.name}
+            {themeName(m)}
           </button>
         ))}
       </div>
-      <p className="small dim">{MATERIALS.find((m) => m.id === theme.material)!.note}</p>
+      <p className="small dim">{themeNote(MATERIALS.find((m) => m.id === theme.material)!)}</p>
       {getMaterialError() && <p className="small red">{getMaterialError()}</p>}
-      <SectionLabel>Logo</SectionLabel>
-      <div className="swatches logos" role="radiogroup" aria-label="Logo">
+      <SectionLabel>{t('Settings.logo')}</SectionLabel>
+      <div className="swatches logos" role="radiogroup" aria-label={t('Settings.logo')}>
         {LOGOS.map((l) => (
           <button key={l.id} type="button" role="radio" aria-checked={l.id === theme.logo} className={`swatch logo-swatch ${l.id === theme.logo ? 'selected' : ''}`} onClick={() => setTheme({ logo: l.id })}>
             {l.id === 'classic' ? <ScoutLogo size={40} id="classic" /> : <img src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(logoSvg(l))}`} width={40} height={40} alt="" />}
-            {l.name}
+            {logoName(l)}
           </button>
         ))}
       </div>
-      <p className="small dim">Shows in the sidebar, on the start screen and on the taskbar.</p>
+      <p className="small dim">{t('Settings.logo_sub')}</p>
       <Extras />
       <HiddenItems />
-      <SectionLabel>Setup</SectionLabel>
-      <SettingRow title="Run setup again" sub="Walk through the first-run screens again. Your providers and settings stay as they are.">
-        <button type="button" className="button" onClick={() => ui.set({ settings: null, onboarding: true, onboardingMode: 'full' })}>Start</button>
+      <SectionLabel>{t('Settings.setup')}</SectionLabel>
+      <SettingRow title={t('Settings.run_setup_again')} sub={t('Settings.run_setup_again_sub')}>
+        <button type="button" className="button" onClick={() => ui.set({ settings: null, onboarding: true, onboardingMode: 'full' })}>{t('Settings.start')}</button>
       </SettingRow>
-      <div className="row"><button type="button" className="button ghost compact" onClick={() => setTheme({ background: 'graphite', elements: 'gray', material: 'solid', logo: 'classic' })}>Reset to default</button></div>
+      <div className="row"><button type="button" className="button ghost compact" onClick={() => setTheme({ background: 'graphite', elements: 'gray', material: 'solid', logo: 'classic' })}>{t('Settings.reset_default')}</button></div>
     </>
   );
 }
@@ -231,15 +232,16 @@ function Appearance() {
 /** What was hidden with a right-click on the top bar or the sidebar, to bring back. */
 function HiddenItems() {
   const hidden = useHidden();
+  const { t } = useTranslation();
   return (
     <>
-      <SectionLabel>Hidden items</SectionLabel>
-      {hidden.length === 0 ? <p className="small dim">Right-click a button in the top bar, or New chat or Search chats in the sidebar, to hide it.</p> : (
+      <SectionLabel>{t('Settings.hidden_items')}</SectionLabel>
+      {hidden.length === 0 ? <p className="small dim">{t('Settings.hidden_items_empty')}</p> : (
         <>
           {HIDEABLE.filter(([id]) => hidden.includes(id)).map(([id, name, where]) => (
-            <SettingRow key={id} title={name} sub={where}><button type="button" className="button" onClick={() => showUi(id)}>Show</button></SettingRow>
+            <SettingRow key={id} title={t(HIDEABLE_NAME[id]) || name} sub={hideableWhere(where)}><button type="button" className="button" onClick={() => showUi(id)}>{t('Settings.show')}</button></SettingRow>
           ))}
-          {hidden.length > 1 && <div className="row"><button type="button" className="button ghost compact" onClick={showAllUi}>Show all</button></div>}
+          {hidden.length > 1 && <div className="row"><button type="button" className="button ghost compact" onClick={showAllUi}>{t('Settings.show_all')}</button></div>}
         </>
       )}
     </>
@@ -255,21 +257,22 @@ function ExplorePage() {
   const { explore } = useView('cfg');
   const { additionalProviders } = useCore((s) => s.statics);
   const [skipped, setSkipped] = useState('');
+  const { t } = useTranslation();
   const runsHere = (p: string) => EXPLORE_RUNS_ON.has(p) || additionalProviders.some((a) => a.id === p);
   const models: ModelRef[] = explore.models.map(({ key, provider }) => ({ key, provider }));
   const change = (next: ModelRef[]) => {
     const ok = next.filter((m) => runsHere(m.provider));
-    setSkipped(ok.length < next.length ? 'That model runs inside another app’s own agent, so explore can’t use it. Pick a ScoutCode, OpenRouter, NVIDIA, Kilo, local or additional provider’s model.' : '');
+    setSkipped(ok.length < next.length ? t('Settings.explore_skipped') : '');
     setExplore(explore.on, ok);
   };
   return (
     <>
-      <Part title="Explore" sub="Makes paid plans last longer. When a task needs a lot of searching and reading, a read-only explore agent does it on a free model, then hands back its findings and the files that matter, each checked to exist. Your paid model only reads the files it needs." />
-      <SettingRow title="Explore agents" sub="Scout’s own sub-agents run on explore’s models, and Claude Code and Codex get an explore tool they’re told to use for any task that needs 5 or more files. Explore only reads: it can’t change files or run commands.">
-        <Toggle label="Explore agents" on={explore.on} onChange={(on) => setExplore(on, models)} />
+      <Part title={t('Settings.explore')} sub={t('Settings.explore_sub')} />
+      <SettingRow title={t('Settings.explore_agents')} sub={t('Settings.explore_agents_sub')}>
+        <Toggle label={t('Settings.explore_agents')} on={explore.on} onChange={(on) => setExplore(on, models)} />
       </SettingRow>
-      <SettingRow title="Models" sub={models.length ? 'Tried in this order: when one fails or hits a limit, the next carries the work on.' : 'Qwen 3.8 27B first, then ScoutCode’s other free models when it’s busy. Add your own to use them instead.'}>
-        {models.length > 0 && <button type="button" className="button ghost compact" onClick={() => change([])}>Use the default</button>}
+      <SettingRow title={t('Settings.models')} sub={models.length ? t('Settings.models_order') : t('Settings.models_default')}>
+        {models.length > 0 && <button type="button" className="button ghost compact" onClick={() => change([])}>{t('Settings.use_default')}</button>}
       </SettingRow>
       <ModelList value={models} onChange={change} max={3} />
       <Message m={skipped ? [false, skipped] : null} />
@@ -292,43 +295,46 @@ function Extras() {
     if (next.on === false) closeMusic(true);
     act('setMusic', { music: { ...music, ...next } });
   };
+  const { t } = useTranslation();
   return (
     <>
-      <SectionLabel>Games and music</SectionLabel>
-      <SettingRow title="Games" sub="Something to play while Scout works: 2048, chess against Scout, Flappy Scout, where you flap a little bird through gaps between editor panes, or Scout Dash, an endless three-lane run. Open them with the gamepad at the top of the window and pick one. A game stays open until you close it, and keeps your progress when you do.">
-        <Toggle label="Games" on={games.on} onChange={(on) => setGames({ on })} />
+      <SectionLabel>{t('Settings.games_and_music')}</SectionLabel>
+      <SettingRow title={t('Settings.games')} sub={t('Settings.games_sub')}>
+        <Toggle label={t('Settings.games')} on={games.on} onChange={(on) => setGames({ on })} />
       </SettingRow>
       {games.on && (
-        <SettingRow title="Where it shows" sub={games.place === 'panel' ? 'A Games tab in the panel on the right.' : 'A card over the chat. Drag it by its bar to wherever you like, and it stays there.'}>
-          {games.place === 'float' && games.pos && <button type="button" className="button ghost compact" onClick={() => setGames({ pos: null })}>Reset position</button>}
+        <SettingRow title={t('Settings.where_it_shows')} sub={games.place === 'panel' ? t('Settings.games_panel_sub') : t('Settings.games_float_sub')}>
+          {games.place === 'float' && games.pos && <button type="button" className="button ghost compact" onClick={() => setGames({ pos: null })}>{t('Settings.reset_position')}</button>}
           <Select className="input select" value={games.place} onChange={(e) => setGames({ place: e.target.value as Games['place'] })}>
-            <option value="float">Floating card</option>
-            <option value="panel">Side panel</option>
+            <option value="float">{t('Settings.floating_card')}</option>
+            <option value="panel">{t('Settings.side_panel')}</option>
           </Select>
         </SettingRow>
       )}
-      <SettingRow title="Music" sub="Listen to your own MP3s or SoundCloud while Scout works. Open it with the music button at the top of the window. Music keeps playing when you close the card.">
-        <Toggle label="Music" on={music.on} onChange={(on) => setMusic({ on })} />
+      <SettingRow title={t('Settings.music')} sub={t('Settings.music_sub')}>
+        <Toggle label={t('Settings.music')} on={music.on} onChange={(on) => setMusic({ on })} />
       </SettingRow>
     </>
   );
 }
 
 function AgentsPage() {
+  const { t } = useTranslation();
   return (
     <>
-      <Heading title="Agents" sub="How your agents run commands and reach this PC, your OpenRouter key, and what they remember about you." />
+      <Heading title={t('Settings.tab_agents')} sub={t('Settings.agents_sub')} />
       <AgentSettings />
     </>
   );
 }
 
 function AgentRouterPage() {
+  const { t } = useTranslation();
   return (
     <>
       <Heading
-        title="Custom agents"
-        sub="Make as many custom agents as you like, each its own route of providers and models (for example Opus 4.6 → Haiku 4.5 → DeepSeek), and pick one like a model. When a model fails or hits a rate limit, the next one carries the turn on. With Jev on, it rates each prompt's difficulty and picks the matching intelligence tier."
+        title={t('Settings.tab_router')}
+        sub={t('Settings.router_sub')}
       />
       <AgentRouterPanel />
     </>
@@ -346,7 +352,7 @@ const shortTokens = (v: number) => {
   return n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${(n / 1000).toFixed(1)}K` : String(n);
 };
 /** "Nov 5" for an ISO time, or "soon" when the server didn't send one. */
-const isoDay = (iso: unknown) => (typeof iso === 'string' && iso.length >= 10 ? shortDate(iso.slice(0, 10)) : 'soon');
+const isoDay = (iso: unknown) => (typeof iso === 'string' && iso.length >= 10 ? shortDate(iso.slice(0, 10)) : t('Settings.soon'));
 /** "14:30", local time, for when a 5-hour window resets. */
 const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 const validDays = (s: string) => { const d = Number(s.trim()); return Number.isInteger(d) && d >= 1 && d <= 3650 ? d : null; };
@@ -365,6 +371,7 @@ function UsageAdmin({ info, busy }: { info: UsageInfo; busy: boolean }) {
   const [resetDays, setResetDays] = useState('30');
   const [confirm, setConfirm] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const { t } = useTranslation();
   // Puts the chosen user's saved limits in the form.
   useEffect(() => {
     const u = info.users.find((m) => m.username === user);
@@ -384,70 +391,79 @@ function UsageAdmin({ info, busy }: { info: UsageInfo; busy: boolean }) {
   const saveLimits = () => {
     const m = parseUsd(monthly);
     const c = cli.trim() ? parseUsd(cli) : null;
-    if (mode === 'custom' && m === null) return setMessage('Money per month is an amount in USD, like 5 (0 = none).');
-    if (cli.trim() && c === null) return setMessage('Desktop credit is an amount in USD, like 5. Leave it empty for what the plan gets.');
-    change({ action: 'set-limits', username: user, limits: mode === 'custom' ? { monthly: m } : mode, cliLimit: c }, `Saved the limits for ${user}.`);
+    if (mode === 'custom' && m === null) return setMessage(t('Settings.money_month_invalid'));
+    if (cli.trim() && c === null) return setMessage(t('Settings.desktop_credit_invalid'));
+    change({ action: 'set-limits', username: user, limits: mode === 'custom' ? { monthly: m } : mode, cliLimit: c }, t('Settings.saved_limits_for', { user }));
   };
   const give = () => {
     const a = parseUsd(amount);
     const d = validDays(expiry);
-    if (a === null || a <= 0) return setMessage('The amount is in USD and more than $0, like 5.');
-    if (banked && d === null) return setMessage('The expiry is a whole number of days, from 1 to 3650.');
+    if (a === null || a <= 0) return setMessage(t('Settings.give_amount_invalid'));
+    if (banked && d === null) return setMessage(t('Settings.expiry_invalid'));
     if (everyone && confirm !== 'give') return setConfirm('give');
     const body: Record<string, unknown> = { action: banked ? 'give-banked' : 'give-balance', amount: a, expiresInDays: d };
     if (everyone) body.everyone = true; else body.username = user;
-    change(body, `Gave ${everyone ? 'everyone' : user} ${usd(a)} of ${banked ? 'banked balance' : 'balance'}.`);
+    change(body, t('Settings.gave_money', {
+      who: everyone ? t('Settings.everyone') : user,
+      amount: usd(a),
+      what: banked ? t('Settings.banked_balance_lower') : t('Settings.balance_lower'),
+    }));
     setAmount('');
   };
   return (
     <fieldset className="admin" disabled={busy}>
-      <SectionLabel>Admin</SectionLabel>
-      <b className="strong">Changing {user}</b>
-      <input className="input field-260" placeholder="Find a user" value={search} onChange={(e) => setSearch(e.target.value)} />
+      <SectionLabel>{t('Settings.admin')}</SectionLabel>
+      <b className="strong">{t('Settings.changing_user', { user })}</b>
+      <input className="input field-260" placeholder={t('Settings.find_user')} value={search} onChange={(e) => setSearch(e.target.value)} />
       {found.slice(0, 6).map((m) => (
         <button key={m.username} type="button" className={`user-pick ${m.username === user ? 'selected' : ''}`} onClick={() => { setUser(m.username); setSearch(''); }}>
-          {m.username}   {usd(m.spentThisMonth)} spent, {usd(m.harnessSpentThisMonth)} desktop this week, {usd(m.balance)} balance, {usd(m.banked)} banked
+          {m.username}   {t('Settings.user_pick_stats', {
+            spent: usd(m.spentThisMonth),
+            desktop: usd(m.harnessSpentThisMonth),
+            balance: usd(m.balance),
+            banked: usd(m.banked),
+          })}
         </button>
       ))}
-      {q && found.length === 0 && <div className="small dim">No matching users.</div>}
-      {found.length > 6 && <div className="small dim">{found.length - 6} more. Keep typing to narrow it down.</div>}
+      {q && found.length === 0 && <div className="small dim">{t('Settings.no_matching_users')}</div>}
+      {found.length > 6 && <div className="small dim">{t('Settings.more_users', { n: found.length - 6 })}</div>}
 
-      <div className="small muted">Limits per month</div>
+      <div className="small muted">{t('Settings.limits_per_month')}</div>
       <div className="row">
-        {[['default', 'Default'], ['custom', 'Custom'], ['unlimited', 'Unlimited']].map(([id, label]) => <label key={id} className="check"><input type="radio" checked={mode === id} onChange={() => setMode(id)} />{label}</label>)}
+        {[['default', t('Settings.mode_default')], ['custom', t('Settings.mode_custom')], ['unlimited', t('Settings.mode_unlimited')]].map(([id, label]) => <label key={id} className="check"><input type="radio" checked={mode === id} onChange={() => setMode(id)} />{label}</label>)}
       </div>
       <div className="row wrap">
-        {mode === 'custom' && <input className="input field-180" placeholder="Money per month, USD" value={monthly} onChange={(e) => setMonthly(e.target.value)} />}
-        <input className="input field-180" placeholder={`Desktop credit / week (now ${usd(planCli)})`} value={cli} onChange={(e) => setCli(e.target.value)} />
-        <button type="button" className="button primary" onClick={saveLimits}>Save limits</button>
+        {mode === 'custom' && <input className="input field-180" placeholder={t('Settings.money_per_month_usd')} value={monthly} onChange={(e) => setMonthly(e.target.value)} />}
+        <input className="input field-180" placeholder={t('Settings.desktop_credit_week', { now: usd(planCli) })} value={cli} onChange={(e) => setCli(e.target.value)} />
+        <button type="button" className="button primary" onClick={saveLimits}>{t('Settings.save_limits')}</button>
       </div>
 
-      <div className="small muted">Give money</div>
+      <div className="small muted">{t('Settings.give_money')}</div>
       <div className="row wrap">
-        <label className="check"><input type="radio" checked={!banked} onChange={() => setBanked(false)} />Balance</label>
-        <label className="check"><input type="radio" checked={banked} onChange={() => setBanked(true)} />Banked balance</label>
+        <label className="check"><input type="radio" checked={!banked} onChange={() => setBanked(false)} />{t('Settings.balance')}</label>
+        <label className="check"><input type="radio" checked={banked} onChange={() => setBanked(true)} />{t('Settings.banked_balance')}</label>
         <span className="gap" />
-        <label className="check"><input type="radio" checked={!everyone} onChange={() => { setEveryone(false); setConfirm(null); }} />To {user}</label>
-        <label className="check"><input type="radio" checked={everyone} onChange={() => { setEveryone(true); setConfirm(null); }} />To everyone</label>
+        <label className="check"><input type="radio" checked={!everyone} onChange={() => { setEveryone(false); setConfirm(null); }} />{t('Settings.to_user', { user })}</label>
+        <label className="check"><input type="radio" checked={everyone} onChange={() => { setEveryone(true); setConfirm(null); }} />{t('Settings.to_everyone')}</label>
       </div>
       <div className="row wrap">
-        <input className="input field-140" placeholder="Amount, USD" value={amount} onChange={(e) => setAmount(e.target.value)} />
-        {banked && <input className="input field-140" placeholder="Expires in days" value={expiry} onChange={(e) => setExpiry(e.target.value)} />}
-        <button type="button" className="button primary" onClick={give}>{confirm === 'give' ? 'Confirm: give to everyone' : 'Give'}</button>
+        <input className="input field-140" placeholder={t('Settings.amount_usd')} value={amount} onChange={(e) => setAmount(e.target.value)} />
+        {banked && <input className="input field-140" placeholder={t('Settings.expires_in_days')} value={expiry} onChange={(e) => setExpiry(e.target.value)} />}
+        <button type="button" className="button primary" onClick={give}>{confirm === 'give' ? t('Settings.confirm_give_everyone') : t('Settings.give')}</button>
       </div>
 
-      <SettingRow title="Reset usage" sub="Everyone's spending this month and free requests today go back to zero. Banked money and balances stay.">
-        <button type="button" className="button" onClick={() => (confirm === 'reset' ? change({ action: 'reset-all' }, "Everyone's usage is back to zero.") : setConfirm('reset'))}>{confirm === 'reset' ? 'Confirm: reset everyone' : 'Reset usage'}</button>
+      <SettingRow title={t('Settings.reset_usage')} sub={t('Settings.reset_usage_sub')}>
+        <button type="button" className="button" onClick={() => (confirm === 'reset' ? change({ action: 'reset-all' }, t('Settings.everyone_usage_zero')) : setConfirm('reset'))}>{confirm === 'reset' ? t('Settings.confirm_reset_everyone') : t('Settings.reset_usage')}</button>
       </SettingRow>
-      <SettingRow title="Banked Reset" sub="Everyone gets one reset of their own to use when they want, before it expires.">
+      <SettingRow title={t('Settings.banked_reset')} sub={t('Settings.banked_reset_sub')}>
         <button type="button" className="button" onClick={() => {
           const d = validDays(resetDays);
-          if (d === null) return setMessage('The expiry is a whole number of days, from 1 to 3650.');
-          if (confirm === 'banked') change({ action: 'give-banked-reset', everyone: true, expiresInDays: d }, `Everyone got a banked reset that expires in ${d} days.`);
+          if (d === null) return setMessage(t('Settings.expiry_invalid'));
+          if (confirm === 'banked') change({ action: 'give-banked-reset', everyone: true, expiresInDays: d }, t('Settings.everyone_banked_reset', { days: d }));
           else setConfirm('banked');
-        }}>{confirm === 'banked' ? 'Confirm: give to everyone' : 'Banked Reset'}</button>
-        <input className="input field-70" placeholder="Days" value={resetDays} onChange={(e) => setResetDays(e.target.value)} />
-        <span className="small dim">Expires in days</span>
+        }}>{confirm === 'banked' ? t('Settings.confirm_give_everyone') : t('Settings.banked_reset')}</button>
+        <input className="input field-70" placeholder={t('Settings.days')} value={resetDays} onChange={(e) => setResetDays(e.target.value)} />
+        <span className="small dim">{t('Settings.expires_in_days')}</span>
       </SettingRow>
       {message && <div className="small red">{message}</div>}
     </fieldset>
@@ -464,6 +480,7 @@ function RewardsSection({ info, busy }: { info: UsageInfo; busy: boolean }) {
   const season = info.season;
   const ver = info.verification;
   const tpm = useTpm();
+  const { t } = useTranslation();
   if (!dr && !ref && !dl && !season && !ver) return null;
   const site = baseUrl.replace(/\/v1\/?$/, '');
   const redeem = () => {
@@ -471,7 +488,7 @@ function RewardsSection({ info, busy }: { info: UsageInfo; busy: boolean }) {
     if (!trimmed || busy) return;
     act('usageChange', {
       body: { action: 'redeem-referral', code: trimmed },
-      said: 'Redeemed referral code.',
+      said: t('Settings.redeemed_code'),
     });
     setCode('');
   };
@@ -479,77 +496,77 @@ function RewardsSection({ info, busy }: { info: UsageInfo; busy: boolean }) {
     <>
       {ver && !ver.verified && (
         <SettingRow
-          title={`Verify your account · Get your full credit`}
-          sub={`Until you verify, you get ${Math.round(ver.unverifiedShare * 100)}% of the weekly desktop credit and free-model requests. Link a Discord, Google or GitHub account (Discord and GitHub at least ${ver.minAgeDays} days old), or run /link in our Discord server.`}
+          title={t('Settings.verify_account')}
+          sub={t('Settings.verify_sub', { percent: Math.round(ver.unverifiedShare * 100), days: ver.minAgeDays })}
         >
-          <button type="button" className="button primary" onClick={() => openExternal(`${site}/account#verify`)}>Verify in browser</button>
+          <button type="button" className="button primary" onClick={() => openExternal(`${site}/account#verify`)}>{t('Settings.verify_in_browser')}</button>
         </SettingRow>
       )}
       {ver && !ver.verified && tpm.available && (
         <SettingRow
-          title="Verify with this PC"
-          sub={tpm.error ?? "This PC's TPM (its security chip) hasn't verified an account yet, so it can verify yours. Windows asks for administrator rights for a moment. Each PC verifies one account."}
+          title={t('Settings.verify_with_pc')}
+          sub={tpm.error ?? t('Settings.verify_pc_sub')}
         >
-          <button type="button" className="button" disabled={tpm.busy} onClick={verifyWithTpm}>{tpm.busy ? 'Verifying…' : 'Verify with this PC'}</button>
+          <button type="button" className="button" disabled={tpm.busy} onClick={verifyWithTpm}>{tpm.busy ? t('Settings.verifying') : t('Settings.verify_with_pc')}</button>
         </SettingRow>
       )}
       {season && (
         <SettingRow
-          title={season.season ? `Scout Season · ${season.season.name} · Tier ${season.season.tier}` : 'Scout Season'}
-          sub={`${num(season.points).toLocaleString()} points this season, ${num(season.total).toLocaleString()} in total. Earn Scout Points with daily rewards, prompts, referrals and more to unlock the Season's rewards.${season.claimable ? ` ${season.claimable} ready to claim.` : ''}`}
+          title={season.season ? t('Settings.season_title_tier', { name: season.season.name, tier: season.season.tier }) : t('Settings.scout_season')}
+          sub={`${t('Settings.season_sub', { points: num(season.points).toLocaleString(), total: num(season.total).toLocaleString() })}${season.claimable ? ` ${t('Settings.season_claimable', { n: season.claimable })}` : ''}`}
         >
-          <button type="button" className={`button ${season.claimable ? 'primary' : ''}`} onClick={() => ui.set({ seasonOpen: true, settings: null, usageOpen: false })}>Open Season</button>
+          <button type="button" className={`button ${season.claimable ? 'primary' : ''}`} onClick={() => ui.set({ seasonOpen: true, settings: null, usageOpen: false })}>{t('Settings.open_season')}</button>
         </SettingRow>
       )}
       {dr && (
         <SettingRow
-          title={dr.streak > 0 ? `Daily login reward · ${dr.streak}-day streak` : 'Daily login reward'}
+          title={dr.streak > 0 ? t('Settings.daily_reward_streak', { n: dr.streak }) : t('Settings.daily_reward')}
           sub={
             dr.canClaim
-              ? `Day ${dr.nextDay}: claim ${usd(dr.amount)} to your balance. Days 1–3 earn $0.10/day, days 4–7 earn $0.20/day, and day 8+ earns $0.30/day. Missing a UTC day resets the streak.`
-              : `Claimed ${usd(dr.claimedToday ?? dr.amount)} today. Day ${dr.nextDay} (${usd(dr.amount)}) unlocks at 00:00 UTC. Days 1–3: $0.10/day · Days 4–7: $0.20/day · Day 8+: $0.30/day.`
+              ? t('Settings.daily_claim_sub', { day: dr.nextDay, amount: usd(dr.amount) })
+              : t('Settings.daily_claimed_sub', { claimed: usd(dr.claimedToday ?? dr.amount), day: dr.nextDay, amount: usd(dr.amount) })
           }
         >
           <button
             type="button"
             className="button primary"
             disabled={busy || !dr.canClaim}
-            onClick={() => act('usageChange', { body: { action: 'claim-daily-reward' }, said: `Claimed ${usd(dr.amount)} daily login reward (day ${dr.nextDay}).` })}
+            onClick={() => act('usageChange', { body: { action: 'claim-daily-reward' }, said: t('Settings.claimed_daily_said', { amount: usd(dr.amount), day: dr.nextDay }) })}
           >
-            {dr.canClaim ? `Claim ${usd(dr.amount)}` : 'Claimed today'}
+            {dr.canClaim ? t('Settings.claim_amount', { amount: usd(dr.amount) }) : t('Settings.claimed_today')}
           </button>
         </SettingRow>
       )}
       {ref && (
         <>
           <SettingRow
-            title={`${ref.partner ? 'Partner Program' : 'Referrals'} (${referred.length} referred${num(ref.earned) > 0 ? ` · ${usd(ref.earned)} earned` : ''})`}
-            sub={`Your referral code is "${ref.code}". Refer as many friends as you like: they get ${usd(ref.credit)} in ScoutCode credit that expires in ${ref.expiryDays} days, and you get ${usd(ref.bonus)} in balance once they sign in to Scout and send their first prompt.`}
+            title={`${ref.partner ? t('Settings.partner_program') : t('Settings.referrals')} (${num(ref.earned) > 0 ? t('Settings.referred_earned', { n: referred.length, earned: usd(ref.earned) }) : t('Settings.referred_count', { n: referred.length })})`}
+            sub={t('Settings.referral_sub', { code: ref.code, credit: usd(ref.credit), days: ref.expiryDays, bonus: usd(ref.bonus) })}
           >
-            <CopyButton text={ref.code} label="Copy code" />
-            <CopyButton text={`${site}/signup?ref=${encodeURIComponent(ref.code)}`} label="Copy link" />
+            <CopyButton text={ref.code} label={t('Settings.copy_code')} />
+            <CopyButton text={`${site}/signup?ref=${encodeURIComponent(ref.code)}`} label={t('Settings.copy_link')} />
           </SettingRow>
           {referred.map((r) => (
             <SettingRow
               key={r.username}
-              title={`Referred ${r.username}`}
-              sub={`${isoDay(r.createdAt)} · ${r.rewardedAt ? `+${usd(r.payout)} added to your balance` : 'Waiting for their first prompt in Scout'}`}
+              title={t('Settings.referred_user', { name: r.username })}
+              sub={`${isoDay(r.createdAt)} · ${r.rewardedAt ? t('Settings.referred_added', { amount: usd(r.payout) }) : t('Settings.referred_waiting')}`}
             />
           ))}
           {ref.referredBy ? (
-            <SettingRow title={`Referred by ${ref.referredBy}`} sub={`You received ${usd(ref.receivedCredit)} in ScoutCode credit for ${ref.expiryDays} days.`} />
+            <SettingRow title={t('Settings.referred_by', { name: ref.referredBy })} sub={t('Settings.referred_by_sub', { credit: usd(ref.receivedCredit), days: ref.expiryDays })} />
           ) : (
             ref.canRedeem !== false && (
-              <SettingRow title="Redeem a referral code" sub={`Enter a friend's username or referral link to get ${usd(ref.credit)} in ScoutCode credit that expires in ${ref.expiryDays} days.`}>
+              <SettingRow title={t('Settings.redeem_code')} sub={t('Settings.redeem_code_sub', { credit: usd(ref.credit), days: ref.expiryDays })}>
                 <input
                   className="input field-180"
-                  placeholder="Friend's username"
+                  placeholder={t('Settings.friend_username')}
                   value={code}
                   onChange={(e) => setCode(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && redeem()}
                 />
                 <button type="button" className="button primary" disabled={busy || !code.trim()} onClick={redeem}>
-                  Redeem +{usd(ref.credit)}
+                  {t('Settings.redeem_amount', { amount: usd(ref.credit) })}
                 </button>
               </SettingRow>
             )
@@ -560,11 +577,14 @@ function RewardsSection({ info, busy }: { info: UsageInfo; busy: boolean }) {
         <>
           {dl.linked ? (
             <SettingRow
-              title="Discord account linked"
+              title={t('Settings.discord_linked')}
               sub={
                 <>
-                  Linked to Discord tag &ldquo;{dl.discordTag || 'linked'}&rdquo;
-                  {dl.linkedAt ? ` on ${shortDate(dl.linkedAt.slice(0, 10))}` : ''}. Earned {usd(dl.reward ?? 0.25)} balance reward. Chat with us on{' '}
+                  {t('Settings.discord_linked_tag', {
+                    tag: dl.discordTag || t('Settings.linked_fallback'),
+                    on: dl.linkedAt ? t('Settings.on_date', { date: shortDate(dl.linkedAt.slice(0, 10)) }) : '',
+                  })}{' '}
+                  {t('Settings.discord_earned_chat', { reward: usd(dl.reward ?? 0.25) })}{' '}
                   <a
                     className="link"
                     href={DISCORD_INVITE_URL}
@@ -583,17 +603,17 @@ function RewardsSection({ info, busy }: { info: UsageInfo; busy: boolean }) {
                 className="button"
                 onClick={() => openExternal(DISCORD_INVITE_URL)}
               >
-                Open Discord
+                {t('Settings.open_discord')}
               </button>
-              <span className="small muted">Linked (+{usd(dl.reward ?? 0.25)})</span>
+              <span className="small muted">{t('Settings.linked_reward', { amount: usd(dl.reward ?? 0.25) })}</span>
             </SettingRow>
           ) : (
             <SettingRow
-              title="Link Discord account · Verify and earn $0.25"
+              title={t('Settings.link_discord')}
               sub={
                 dl.code ? (
                   <>
-                    Your link code is &ldquo;{dl.code}&rdquo; (expires in 15 minutes). Run &ldquo;/link code:{dl.code}&rdquo; on{' '}
+                    {t('Settings.link_code_pre', { code: dl.code })}{' '}
                     <a
                       className="link"
                       href={DISCORD_INVITE_URL}
@@ -602,13 +622,13 @@ function RewardsSection({ info, busy }: { info: UsageInfo; busy: boolean }) {
                         openExternal(DISCORD_INVITE_URL);
                       }}
                     >
-                      our Discord server
+                      {t('Settings.our_discord_server')}
                     </a>{' '}
-                    to earn {usd(dl.reward ?? 0.25)} balance.
+                    {t('Settings.link_code_post', { reward: usd(dl.reward ?? 0.25) })}
                   </>
                 ) : (
                   <>
-                    Link your Discord account once to verify your account and earn {usd(dl.reward ?? 0.25)} added to your permanent balance. The Discord account has to be at least {ver?.minAgeDays ?? 30} days old. Generate a code and run /link on{' '}
+                    {t('Settings.link_discord_sub', { reward: usd(dl.reward ?? 0.25), days: ver?.minAgeDays ?? 30 })}{' '}
                     <a
                       className="link"
                       href={DISCORD_INVITE_URL}
@@ -617,7 +637,7 @@ function RewardsSection({ info, busy }: { info: UsageInfo; busy: boolean }) {
                         openExternal(DISCORD_INVITE_URL);
                       }}
                     >
-                      our Discord server
+                      {t('Settings.our_discord_server')}
                     </a>.
                   </>
                 )
@@ -625,8 +645,8 @@ function RewardsSection({ info, busy }: { info: UsageInfo; busy: boolean }) {
             >
               {dl.code ? (
                 <>
-                  <CopyButton text={dl.code} label="Copy code" />
-                  <CopyButton text={`/link ${dl.code}`} label="Copy /link" />
+                  <CopyButton text={dl.code} label={t('Settings.copy_code')} />
+                  <CopyButton text={`/link ${dl.code}`} label={t('Settings.copy_link_command')} />
                   <button
                     type="button"
                     className="button"
@@ -634,18 +654,18 @@ function RewardsSection({ info, busy }: { info: UsageInfo; busy: boolean }) {
                     onClick={() =>
                       act('usageChange', {
                         body: { action: 'generate-discord-code' },
-                        said: 'Generated new Discord linking code.',
+                        said: t('Settings.generated_new_code'),
                       })
                     }
                   >
-                    New code
+                    {t('Settings.new_code')}
                   </button>
                   <button
                     type="button"
                     className="button"
                     onClick={() => openExternal(DISCORD_INVITE_URL)}
                   >
-                    Open Discord
+                    {t('Settings.open_discord')}
                   </button>
                 </>
               ) : (
@@ -657,18 +677,18 @@ function RewardsSection({ info, busy }: { info: UsageInfo; busy: boolean }) {
                     onClick={() =>
                       act('usageChange', {
                         body: { action: 'generate-discord-code' },
-                        said: 'Generated Discord linking code.',
+                        said: t('Settings.generated_code'),
                       })
                     }
                   >
-                    Get link code
+                    {t('Settings.get_link_code')}
                   </button>
                   <button
                     type="button"
                     className="button"
                     onClick={() => openExternal(DISCORD_INVITE_URL)}
                   >
-                    Join Discord
+                    {t('Settings.join_discord')}
                   </button>
                 </>
               )}
@@ -683,8 +703,9 @@ function RewardsSection({ info, busy }: { info: UsageInfo; busy: boolean }) {
 function UsageLimits() {
   const { hasKey } = useView('cfg');
   const { info, busy, message } = useView('usage');
-  if (!hasKey) return <p className="muted">Sign in to ScoutCode to see your credit and limits.</p>;
-  const plan = (p: { limit: number; left: number } | null | undefined): [string, string] => (p ? [usd(p.left), `left of ${usd(p.limit)}`] : ['Unlimited', 'Requests are free']);
+  const { t } = useTranslation();
+  if (!hasKey) return <p className="muted">{t('Settings.sign_in_credit')}</p>;
+  const plan = (p: { limit: number; left: number } | null | undefined): [string, string] => (p ? [t('AccountMenu.used_pct', { pct: usedPct(p.left, p.limit) }), ''] : [t('Settings.unlimited'), t('Settings.requests_free')]);
   const bankedMoney = Array.isArray(info?.bankedMoney) ? info.bankedMoney : [];
   const bankedResets = Array.isArray(info?.bankedResets) ? info.bankedResets : [];
   return (
@@ -692,28 +713,28 @@ function UsageLimits() {
       {info ? (
         <>
           <div className="tiles three">
-            <Tile label="Desktop credit this week (browser sign-in)" value={plan(info.cli)[0]} sub={plan(info.cli)[1]} />
+            <Tile label={t('Settings.desktop_credit_week_label')} value={plan(info.cli)[0]} sub={plan(info.cli)[1]} />
             {info.cliWindow && (
               <Tile
-                label="This 5-hour window"
-                value={usd(info.cliWindow.left)}
-                sub={`left of ${usd(info.cliWindow.limit)}${info.cliWindow.resetsAt ? `, resets ${clock(info.cliWindow.resetsAt)}` : ''}`}
+                label={t('Settings.five_hour_window')}
+                value={t('AccountMenu.used_pct', { pct: usedPct(info.cliWindow.left, info.cliWindow.limit) })}
+                sub={info.cliWindow.resetsAt ? t('Settings.resets_at', { time: clock(info.cliWindow.resetsAt) }).replace(/^[,，、،]\s*/, '') : ''}
               />
             )}
-            <Tile label="Money (API keys)" value={plan(info.money)[0]} sub={plan(info.money)[1]} />
+            <Tile label={t('Settings.money_api_keys')} value={plan(info.money)[0]} sub={plan(info.money)[1]} />
           </div>
           <div className="tiles three">
-            <Tile label="Banked" value={usd(bankedMoney.reduce((n, b) => n + num(b.amount), 0))} sub="Spent next, runs out" />
-            <Tile label="Balance" value={usd(info.balance)} sub="Spent last, doesn't reset" />
+            <Tile label={t('Settings.banked')} value={usd(bankedMoney.reduce((n, b) => n + num(b.amount), 0))} sub={t('Settings.banked_sub')} />
+            <Tile label={t('Settings.balance')} value={usd(info.balance)} sub={t('Settings.balance_sub')} />
           </div>
           <div className="tiny dim">
-            {info.cliResetsAt && `Desktop credit resets ${isoDay(info.cliResetsAt)} UTC. `}{info.resetsAt && <>Money resets {isoDay(info.resetsAt)} UTC.</>}
+            {info.cliResetsAt && `${t('Settings.desktop_resets', { date: isoDay(info.cliResetsAt) })} `}{info.resetsAt && t('Settings.money_resets', { date: isoDay(info.resetsAt) })}
           </div>
-          {bankedMoney.map((b, i) => <SettingRow key={i} title={`${usd(b.amount)} banked`} sub={`Expires ${isoDay(b.expiresAt)} UTC`} />)}
+          {bankedMoney.map((b, i) => <SettingRow key={i} title={t('Settings.banked_amount', { amount: usd(b.amount) })} sub={t('Settings.expires_utc', { date: isoDay(b.expiresAt) })} />)}
           {bankedResets.map((r, i) => (
-            <SettingRow key={i} title="Banked reset" sub={`Clears your spending this month. Expires ${isoDay(r.expiresAt)} UTC.`}>
+            <SettingRow key={i} title={t('Settings.banked_reset_lower')} sub={t('Settings.banked_reset_row_sub', { date: isoDay(r.expiresAt) })}>
               {/* The one that runs out soonest goes first, so only the first row has the button. */}
-              {i === 0 && <button type="button" className="button primary" disabled={busy} onClick={() => act('usageChange', { body: { action: 'use-banked-reset' }, said: 'Your usage this month is back to zero.' })}>Use</button>}
+              {i === 0 && <button type="button" className="button primary" disabled={busy} onClick={() => act('usageChange', { body: { action: 'use-banked-reset' }, said: t('Settings.usage_back_to_zero') })}>{t('Settings.use')}</button>}
             </SettingRow>
           ))}
           <RewardsSection info={info} busy={busy} />
@@ -729,27 +750,28 @@ type UsageLog = { today: [number, number]; week: [number, number]; month: [numbe
 
 function Usage() {
   const [log, setLog] = useState<UsageLog | null>(null);
+  const { t } = useTranslation();
   useEffect(() => { invoke<UsageLog>('usage_log').then(setLog); act('usageRefresh'); }, []);
   const max = Math.max(1, ...(log?.days ?? []).map((d) => d.tokens));
   return (
     <>
-      <Heading title="Usage" sub="What you have left this month, each provider's limits, and the tokens Scout used each day on this PC. Days and months are UTC." />
+      <Heading title={t('Settings.usage')} sub={t('Settings.usage_sub')} />
       <UsageLimits />
       <ProviderQuotas />
       {log && (
         <div className="stack usage-log">
           <div className="tiles three">
-            {([['Today', log.today], ['Last 7 days', log.week], ['Last 30 days', log.month]] as const).map(([label, [t, c]]) => <Tile key={label} label={label} value={`${shortTokens(t)} tokens`} sub={usd(c)} />)}
+            {([[t('Settings.today'), log.today], [t('Settings.last_7_days'), log.week], [t('Settings.last_30_days'), log.month]] as const).map(([label, [tokens, c]]) => <Tile key={label} label={label} value={t('Settings.tokens', { n: shortTokens(tokens) })} sub={usd(c)} />)}
           </div>
           <div className="usage-chart">
             {log.days.map((d) => (
-              <div key={d.day} className="usage-bar" title={`${shortDate(d.day)}\n${num(d.tokens).toLocaleString()} tokens\n${usd(d.cost)}\n${d.requests} requests`}>
+              <div key={d.day} className="usage-bar" title={t('Settings.usage_bar_title', { date: shortDate(d.day), tokens: num(d.tokens).toLocaleString(), cost: usd(d.cost), requests: d.requests })}>
                 <span style={{ height: `${d.tokens ? Math.max(2, (d.tokens / max) * 100) : 0}%` }} />
               </div>
             ))}
           </div>
           <div className="row tiny dim"><span className="grow">{log.days[0] && shortDate(log.days[0].day)}</span><span>{log.days.length > 0 && shortDate(log.days[log.days.length - 1].day)}</span></div>
-          <div className="tiny dim">{log.seededOn ? `Days before ${shortDate(log.seededOn)} are estimated from saved chats: each chat counts on the day it was last used.` : "Counted from each request as it's answered."}</div>
+          <div className="tiny dim">{log.seededOn ? t('Settings.usage_seeded', { date: shortDate(log.seededOn) }) : t('Settings.usage_counted')}</div>
         </div>
       )}
     </>
@@ -760,6 +782,7 @@ function Usage() {
 export function UsagePopup() {
   const open = useUi((u) => u.usageOpen);
   const close = () => ui.set({ usageOpen: false });
+  const { t } = useTranslation();
   useEffect(() => {
     if (!open) return;
     const key = (e: KeyboardEvent) => {
@@ -774,19 +797,19 @@ export function UsagePopup() {
   if (!open) return null;
   return (
     <div className="modal-back usage-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
-      <div className="modal settings settings-modal usage-modal" role="dialog" aria-modal aria-label="Usage">
+      <div className="modal settings settings-modal usage-modal" role="dialog" aria-modal aria-label={t('Settings.usage')}>
         <header className="settings-bar">
           <Icon name="chart" size={15} />
-          <b className="chat-title">Usage</b>
+          <b className="chat-title">{t('Settings.usage')}</b>
           <span className="grow" />
-          <span className="tiny dim usage-exit-hint">Press <kbd>Esc</kbd> or click outside to close</span>
-          <button type="button" className="settings-close" onClick={close} title="Close (Esc)" aria-label="Close usage"><Icon name="close" size={14} /></button>
+          <span className="tiny dim usage-exit-hint">{t('Settings.press')} <kbd>Esc</kbd> {t('Settings.or_click_outside')}</span>
+          <button type="button" className="settings-close" onClick={close} title={t('Settings.close_esc')} aria-label={t('Settings.close_usage')}><Icon name="close" size={14} /></button>
         </header>
         <div className="settings-scroll">
           <div className="settings-page">
-            <ErrorBoundary what="The Usage page"><Usage /></ErrorBoundary>
+            <ErrorBoundary what={t('Settings.usage_page_error')}><Usage /></ErrorBoundary>
             <div className="usage-exit-foot">
-              <button type="button" className="button" onClick={close}>Done</button>
+              <button type="button" className="button" onClick={close}>{t('Settings.done')}</button>
             </div>
           </div>
         </div>
@@ -800,28 +823,29 @@ export function UsagePopup() {
 function Account() {
   const cfg = useView('cfg');
   const { info, busy, message } = useView('usage');
+  const { t } = useTranslation();
   useEffect(() => { if (cfg.hasKey) act('usageRefresh'); }, [cfg.hasKey]);
-  const name = cfg.username ?? (cfg.hasKey ? 'Unknown until the model list loads' : 'Not signed in');
+  const name = cfg.username ?? (cfg.hasKey ? t('Settings.unknown_until_models') : t('Settings.not_signed_in'));
   const account = () => openExternal(`${cfg.baseUrl.replace(/\/v1$/, '')}/account`);
   return (
     <>
-      <Heading title="Account" sub="The ScoutCode account this app uses. Other providers' accounts and keys are under Providers." />
+      <Heading title={t('Settings.tab_account')} sub={t('Settings.account_sub')} />
       {cfg.guest ? (
         <>
-          <SettingRow title="Without an account" sub={GUEST_NOTE}><button type="button" className="button" onClick={() => { act('setGuest', { on: false }); ui.set({ settings: null }); }}>Stop</button></SettingRow>
+          <SettingRow title={t('Settings.without_account')} sub={t(GUEST_NOTE)}><button type="button" className="button" onClick={() => { act('setGuest', { on: false }); ui.set({ settings: null }); }}>{t('Settings.stop')}</button></SettingRow>
           <div className="field-420 stack">
             <BrowserEntry />
           </div>
         </>
       ) : (
         <>
-          <SettingRow title="Signed in as" sub={name} />
-          {cfg.team && <SettingRow title="Team" sub={`${cfg.team.name}, Scout Enterprise (${cfg.team.role === 'admin' ? 'admin' : 'member'}). Code review is free.`} />}
-          <SettingRow title="Browser sign-in" sub="Uses your weekly desktop credit, then any banked money and balance." />
-          <SettingRow title="Account page" sub="Keys, balance and billing on scoutcode.dev."><button type="button" className="button" onClick={account}>Open</button></SettingRow>
+          <SettingRow title={t('Settings.signed_in_as')} sub={name} />
+          {cfg.team && <SettingRow title={t('Settings.team')} sub={t('Settings.team_sub', { team: cfg.team.name, role: cfg.team.role === 'admin' ? t('Settings.role_admin') : t('Settings.role_member') })} />}
+          <SettingRow title={t('Settings.browser_sign_in')} sub={t('Settings.browser_sign_in_sub')} />
+          <SettingRow title={t('Settings.account_page')} sub={t('Settings.account_page_sub')}><button type="button" className="button" onClick={account}>{t('Settings.open')}</button></SettingRow>
           {info && <RewardsSection info={info} busy={busy} />}
           {message && <div className={`small ${message[0] ? 'green' : 'red'}`}>{message[1]}</div>}
-          <SettingRow title="Sign out" sub="Forgets the login on this PC."><button type="button" className="button" onClick={() => { act('signOut'); ui.set({ settings: null }); }}>Sign out</button></SettingRow>
+          <SettingRow title={t('Settings.sign_out')} sub={t('Settings.sign_out_sub')}><button type="button" className="button" onClick={() => { act('signOut'); ui.set({ settings: null }); }}>{t('Settings.sign_out')}</button></SettingRow>
         </>
       )}
     </>
@@ -833,19 +857,20 @@ function Account() {
 function OpenRouterKeys() {
   const { openrouterKeys: keys } = useView('cfg');
   const [name, setName] = useState('');
+  const { t } = useTranslation();
   return (
     <>
-      <p className="small dim">Tried from the top. If one fails, the next one is used. Saved on this PC. Models on OpenRouter bill your OpenRouter account, and can only be used in a custom agent: add them to a route under Custom agents.</p>
+      <p className="small dim">{t('Settings.openrouter_sub')}</p>
       {keys.map((k, i) => (
         <SettingRow key={i} title={`${i + 1}. ${k.name}`} sub={k.masked}>
-          {i > 0 && <button type="button" className="button" onClick={() => act('editOpenrouterKey', { at: i, op: 'up' })}>Up</button>}
-          {i + 1 < keys.length && <button type="button" className="button" onClick={() => act('editOpenrouterKey', { at: i, op: 'down' })}>Down</button>}
-          <button type="button" className="button" onClick={() => act('editOpenrouterKey', { at: i, op: 'remove' })}>Unlink</button>
+          {i > 0 && <button type="button" className="button" onClick={() => act('editOpenrouterKey', { at: i, op: 'up' })}>{t('Settings.up')}</button>}
+          {i + 1 < keys.length && <button type="button" className="button" onClick={() => act('editOpenrouterKey', { at: i, op: 'down' })}>{t('Settings.down')}</button>}
+          <button type="button" className="button" onClick={() => act('editOpenrouterKey', { at: i, op: 'remove' })}>{t('Settings.unlink')}</button>
         </SettingRow>
       ))}
       <div className="field-420 stack">
-        <input className="input" placeholder="Name, e.g. Work" value={name} onChange={(e) => setName(e.target.value)} />
-        <KeyField hint="sk-or-…" button={keys.length ? 'Add another key' : 'Link with a key'} onSave={(key) => { act('addOpenrouterKey', { name: name.trim(), key }); setName(''); }} />
+        <input className="input" placeholder={t('Settings.name_example')} value={name} onChange={(e) => setName(e.target.value)} />
+        <KeyField hint="sk-or-…" button={keys.length ? t('Settings.add_another_key') : t('Settings.link_with_key')} onSave={(key) => { act('addOpenrouterKey', { name: name.trim(), key }); setName(''); }} />
       </div>
     </>
   );
@@ -854,14 +879,15 @@ function OpenRouterKeys() {
 type OwnWhich = 'copilot' | 'devin' | 'kiro' | 'antigravity' | 'vibe' | 'codex' | 'claude';
 
 function OwnAccount({ which, title, note, who, planText, planUrl }: { which: OwnWhich; title: string; note: string; who: string | null; planText: string; planUrl: string }) {
-  const rowTitle = which === 'copilot' ? 'GitHub account' : which === 'antigravity' ? 'Google account' : which === 'vibe' ? 'Mistral account' : `${title} account`;
+  const { t } = useTranslation();
+  const rowTitle = which === 'copilot' ? t('Settings.github_account') : which === 'antigravity' ? t('Settings.google_account') : which === 'vibe' ? t('Settings.mistral_account') : t('Settings.provider_account', { name: title });
   return (
     <>
       <p className="small dim">{note}</p>
       {who ? (
         <SettingRow title={rowTitle} sub={who}>
-          <button type="button" className="button" onClick={() => act('signOutOf', { which, uninstall: false })}>Sign out</button>
-          <button type="button" className="button" onClick={() => act('signOutOf', { which, uninstall: true })}>Sign out and uninstall</button>
+          <button type="button" className="button" onClick={() => act('signOutOf', { which, uninstall: false })}>{t('Settings.sign_out')}</button>
+          <button type="button" className="button" onClick={() => act('signOutOf', { which, uninstall: true })}>{t('Settings.sign_out_uninstall')}</button>
         </SettingRow>
       ) : <div className="field-420"><SignInEntry which={which} /></div>}
       {who && (which === 'codex' || which === 'claude' || which === 'copilot') && <AgentAccountList which={which} />}
@@ -874,19 +900,20 @@ function OwnAccount({ which, title, note, who, planText, planUrl }: { which: Own
 function AgentAccountList({ which }: { which: AccountProvider }) {
   const p = useView('cfg').agentAccounts[which];
   const busy = !!useView('login')[which];
+  const { t } = useTranslation();
   return (
     <>
       {p.list.length >= 2 && p.list.map((a, i) => (
-        <SettingRow key={a.id} title={accountLabel(a, i)} sub={a.id === p.active ? 'In use' : 'Saved on this PC'}>
-          {a.id !== p.active && <button type="button" className="button" disabled={busy} onClick={() => act('switchAccount', { which, id: a.id })}>Switch</button>}
-          <button type="button" className="button" disabled={busy} onClick={() => act('removeAccount', { which, id: a.id })}>{a.id === p.active ? 'Sign out' : 'Remove'}</button>
+        <SettingRow key={a.id} title={accountLabel(a, i)} sub={a.id === p.active ? t('Settings.in_use') : t('Settings.saved_on_pc')}>
+          {a.id !== p.active && <button type="button" className="button" disabled={busy} onClick={() => act('switchAccount', { which, id: a.id })}>{t('Settings.switch')}</button>}
+          <button type="button" className="button" disabled={busy} onClick={() => act('removeAccount', { which, id: a.id })}>{a.id === p.active ? t('Settings.sign_out') : t('Settings.remove')}</button>
         </SettingRow>
       ))}
       {busy
         ? <div className="field-420"><SignInEntry which={which} /></div>
         : (
-          <SettingRow title="Add another account" sub={p.list.length >= 2 ? 'Pick which account runs from the model menu, or here.' : 'Sign in to a second account, then switch between them from the model menu.'}>
-            <button type="button" className="button" onClick={() => act('addAccount', { which })}>Add</button>
+          <SettingRow title={t('Settings.add_another_account')} sub={p.list.length >= 2 ? t('Settings.pick_account') : t('Settings.second_account')}>
+            <button type="button" className="button" onClick={() => act('addAccount', { which })}>{t('Settings.add')}</button>
           </SettingRow>
         )}
     </>
@@ -897,6 +924,7 @@ type ProviderEntry = { id: string; name: string; linked: boolean; status: string
 
 function ProviderRow({ p, open, onToggle }: { p: ProviderEntry; open: boolean; onToggle: () => void }) {
   const unlinkedStatus = !p.linked ? providerStatus(p.id) : null;
+  const { t } = useTranslation();
   return (
     <div className={`provider-row ${open ? 'open' : ''}`}>
       <button type="button" className="provider-head" aria-expanded={open} onClick={onToggle}>
@@ -905,7 +933,7 @@ function ProviderRow({ p, open, onToggle }: { p: ProviderEntry; open: boolean; o
           <div className="setting-title">{p.name}</div>
           {p.linked && <div className="small dim ellipsis">{p.status}</div>}
         </div>
-        {p.linked ? <span className="badge">Linked</span> : <span className={`badge ${unlinkedStatus === 'Paid' ? 'paid' : ''}`}>{unlinkedStatus}</span>}
+        {p.linked ? <span className="badge">{t('Settings.linked')}</span> : <span className={`badge ${unlinkedStatus === 'Paid' ? 'paid' : ''}`}>{unlinkedStatus && statusLabel(unlinkedStatus)}</span>}
         <Icon name={open ? 'chevronDown' : 'chevronRight'} />
       </button>
       {open && <div className="provider-body stack">{p.body}</div>}
@@ -920,28 +948,29 @@ function Providers() {
   const local = useView('local');
   const { plans, kiloWarning, additionalProviders } = useCore((s) => s.statics);
   const [open, setOpen] = useState<string | null>(null);
-  const own = (which: OwnWhich, name: string, note: string, on: boolean, planText: string, who = 'Signed in'): ProviderEntry => ({
-    id: which, name, linked: on, status: login[which] ? 'Signing in…' : on ? who : providerStatus(which),
+  const { t } = useTranslation();
+  const own = (which: OwnWhich, name: string, note: string, on: boolean, planText: string, who = t('Settings.signed_in')): ProviderEntry => ({
+    id: which, name, linked: on, status: login[which] ? t('Settings.signing_in') : on ? who : statusLabel(providerStatus(which)),
     body: <OwnAccount which={which} title={name} note={note} who={on ? who : null} planText={planText} planUrl={plans[which]} />,
   });
   // The account in use, by its email once known, with how many there are.
   const activeAccount = (w: AccountProvider) => {
     const p = cfg.agentAccounts[w];
     const at = p.list.findIndex((a) => a.id === p.active);
-    const name = p.list[at]?.name ?? 'Signed in';
-    return p.list.length >= 2 ? `${name} (${at + 1} of ${p.list.length} accounts)` : name;
+    const name = p.list[at]?.name ?? t('Settings.signed_in');
+    return p.list.length >= 2 ? t('Settings.account_of', { name, n: at + 1, total: p.list.length }) : name;
   };
-  const keyRow = (title: string, masked: string, onRemove: () => void) => <SettingRow title={title} sub={masked}><button type="button" className="button" onClick={onRemove}>Unlink</button></SettingRow>;
+  const keyRow = (title: string, masked: string, onRemove: () => void) => <SettingRow title={title} sub={masked}><button type="button" className="button" onClick={onRemove}>{t('Settings.unlink')}</button></SettingRow>;
   const all: ProviderEntry[] = [
     {
       id: 'scoutcode', name: 'ScoutCode', linked: cfg.hasKey || cfg.guest,
-      status: cfg.hasKey ? 'Signed in' : cfg.guest ? 'Free models only' : providerStatus('scoutcode'),
+      status: cfg.hasKey ? t('Settings.signed_in') : cfg.guest ? t('Settings.free_models_only') : statusLabel(providerStatus('scoutcode')),
       body: (
         <>
-          <p className="small dim">{GUEST_NOTE}</p>
+          <p className="small dim">{t(GUEST_NOTE)}</p>
           {cfg.hasKey ? (
-            <SettingRow title="ScoutCode account" sub={cfg.username ?? 'Signed in'}>
-              <button type="button" className="button" onClick={() => act('signOut')}>Sign out</button>
+            <SettingRow title={t('Settings.scoutcode_account')} sub={cfg.username ?? t('Settings.signed_in')}>
+              <button type="button" className="button" onClick={() => act('signOut')}>{t('Settings.sign_out')}</button>
             </SettingRow>
           ) : (
             <div className="field-420 stack">
@@ -952,132 +981,132 @@ function Providers() {
         </>
       ),
     },
-    own('claude', 'Claude Code', CLAUDE_NOTE, cfg.claude, "See Claude's plans", activeAccount('claude')),
-    own('codex', 'Codex', CODEX_NOTE, cfg.codex, "See Codex in ChatGPT's plans", activeAccount('codex')),
-    own('copilot', 'GitHub Copilot', COPILOT_NOTE, cfg.copilot, 'No Copilot plan yet? Turn on the free one', activeAccount('copilot')),
+    own('claude', 'Claude Code', t(CLAUDE_NOTE), cfg.claude, t('Settings.see_claude_plans'), activeAccount('claude')),
+    own('codex', 'Codex', t(CODEX_NOTE), cfg.codex, t('Settings.see_codex_plans'), activeAccount('codex')),
+    own('copilot', 'GitHub Copilot', t(COPILOT_NOTE), cfg.copilot, t('Settings.copilot_plan'), activeAccount('copilot')),
     {
       id: 'openrouter', name: 'OpenRouter', linked: cfg.openrouterKeys.length > 0,
-      status: cfg.openrouterKeys.length ? `${cfg.openrouterKeys.length} key${cfg.openrouterKeys.length === 1 ? '' : 's'}` : providerStatus('openrouter'),
+      status: cfg.openrouterKeys.length ? (cfg.openrouterKeys.length === 1 ? t('Settings.key_one', { n: 1 }) : t('Settings.key_many', { n: cfg.openrouterKeys.length })) : statusLabel(providerStatus('openrouter')),
       body: <OpenRouterKeys />,
     },
     {
-      id: 'nvidia', name: 'NVIDIA NIM', linked: !!cfg.nvidiaKey, status: cfg.nvidiaKey ?? providerStatus('nvidia'),
+      id: 'nvidia', name: 'NVIDIA NIM', linked: !!cfg.nvidiaKey, status: cfg.nvidiaKey ?? statusLabel(providerStatus('nvidia')),
       body: (
         <>
-          <p className="small dim">Saved on this PC. Models on NVIDIA NIM use your NVIDIA account.</p>
-          {cfg.nvidiaKey ? keyRow('NVIDIA key', cfg.nvidiaKey, () => act('saveNvidiaKey', { key: null })) : <div className="field-420"><NvidiaEntry /></div>}
+          <p className="small dim">{t('Settings.nvidia_sub')}</p>
+          {cfg.nvidiaKey ? keyRow(t('Settings.nvidia_key'), cfg.nvidiaKey, () => act('saveNvidiaKey', { key: null })) : <div className="field-420"><NvidiaEntry /></div>}
         </>
       ),
     },
     {
       id: 'opencode', name: 'OpenCode', linked: cfg.opencode,
-      status: login.opencode ? 'Signing in…' : !cfg.opencode ? providerStatus('opencode') : cfg.opencodeSignedIn ? 'Signed in' : 'Free models only',
+      status: login.opencode ? t('Settings.signing_in') : !cfg.opencode ? providerStatus('opencode') : cfg.opencodeSignedIn ? t('Settings.signed_in') : t('Settings.free_models_only'),
       body: (
         <>
-          <p className="small dim">{OPENCODE_NOTE}</p>
+          <p className="small dim">{t(OPENCODE_NOTE)}</p>
           {cfg.opencode ? (
             <>
-              <SettingRow title="OpenCode account" sub={cfg.opencodeSignedIn ? activeAccount('opencode') : 'Not signed in: free models only'}>
-                {cfg.opencodeSignedIn && <button type="button" className="button" onClick={() => act('signOutOf', { which: 'opencode', uninstall: false })}>Sign out</button>}
-                <button type="button" className="button" onClick={() => act('setOpencode', { on: false, uninstall: false })}>Turn off</button>
-                <button type="button" className="button" onClick={() => act('setOpencode', { on: false, uninstall: true })}>Turn off and uninstall</button>
+              <SettingRow title={t('Settings.opencode_account')} sub={cfg.opencodeSignedIn ? activeAccount('opencode') : t('Settings.not_signed_in_free')}>
+                {cfg.opencodeSignedIn && <button type="button" className="button" onClick={() => act('signOutOf', { which: 'opencode', uninstall: false })}>{t('Settings.sign_out')}</button>}
+                <button type="button" className="button" onClick={() => act('setOpencode', { on: false, uninstall: false })}>{t('Settings.turn_off')}</button>
+                <button type="button" className="button" onClick={() => act('setOpencode', { on: false, uninstall: true })}>{t('Settings.turn_off_uninstall')}</button>
               </SettingRow>
               {!cfg.opencodeSignedIn && <div className="field-420"><SignInEntry which="opencode" /></div>}
               {cfg.opencodeSignedIn && <AgentAccountList which="opencode" />}
             </>
           ) : <div className="field-420"><OpencodeEntry /></div>}
-          <Link href={plans.opencode} className="small">Open the OpenCode console</Link>
+          <Link href={plans.opencode} className="small">{t('Settings.open_opencode_console')}</Link>
         </>
       ),
     },
     {
       id: 'grok', name: 'Grok Build', linked: cfg.grokSignedIn || !!cfg.grokKey,
-      status: login.grok ? 'Signing in…' : cfg.grokSignedIn ? 'Signed in' : cfg.grokKey ?? providerStatus('grok'),
+      status: login.grok ? t('Settings.signing_in') : cfg.grokSignedIn ? t('Settings.signed_in') : cfg.grokKey ?? statusLabel(providerStatus('grok')),
       body: (
         <>
-          <p className="small dim">{GROK_NOTE}</p>
+          <p className="small dim">{t(GROK_NOTE)}</p>
           {cfg.grokSignedIn || cfg.grokKey ? (
             <>
-              <SettingRow title="Grok account" sub={cfg.grokSignedIn ? activeAccount('grok') : 'Not signed in'}>
-                {cfg.grokSignedIn && <button type="button" className="button" onClick={() => act('signOutOf', { which: 'grok', uninstall: false })}>Sign out</button>}
-                <button type="button" className="button" onClick={() => act('signOutOf', { which: 'grok', uninstall: true })}>Remove and uninstall</button>
+              <SettingRow title={t('Settings.grok_account')} sub={cfg.grokSignedIn ? activeAccount('grok') : t('Settings.not_signed_in')}>
+                {cfg.grokSignedIn && <button type="button" className="button" onClick={() => act('signOutOf', { which: 'grok', uninstall: false })}>{t('Settings.sign_out')}</button>}
+                <button type="button" className="button" onClick={() => act('signOutOf', { which: 'grok', uninstall: true })}>{t('Settings.remove_uninstall')}</button>
               </SettingRow>
               {!cfg.grokSignedIn && <div className="field-420"><SignInEntry which="grok" /></div>}
               {cfg.grokSignedIn && <AgentAccountList which="grok" />}
               {cfg.grokKey
-                ? keyRow('xAI key', cfg.grokSignedIn ? `${cfg.grokKey}: used when signed out` : cfg.grokKey, () => act('saveGrokKey', { key: null }))
+                ? keyRow('xAI key', cfg.grokSignedIn ? t('Settings.used_when_signed_out', { key: cfg.grokKey }) : cfg.grokKey, () => act('saveGrokKey', { key: null }))
                 : !login.grok && <div className="field-420"><GrokKeyEntry /></div>}
             </>
           ) : <div className="field-420"><GrokEntry /></div>}
-          <Link href={plans.grok} className="small">Open the xAI console</Link>
+          <Link href={plans.grok} className="small">{t('Settings.open_xai_console')}</Link>
         </>
       ),
     },
     {
       id: 'hermes', name: 'Hermes', linked: cfg.hermesSignedIn || !!cfg.hermesKey,
-      status: login.hermes ? 'Signing in…' : cfg.hermesSignedIn ? 'Signed in' : cfg.hermesKey ?? providerStatus('hermes'),
+      status: login.hermes ? t('Settings.signing_in') : cfg.hermesSignedIn ? t('Settings.signed_in') : cfg.hermesKey ?? statusLabel(providerStatus('hermes')),
       body: (
         <>
-          <p className="small dim">{HERMES_NOTE}</p>
+          <p className="small dim">{t(HERMES_NOTE)}</p>
           {cfg.hermesSignedIn || cfg.hermesKey ? (
             <>
               {cfg.hermesSignedIn
-                ? <SettingRow title="Nous Portal account" sub="Signed in"><button type="button" className="button" onClick={() => act('signOutOf', { which: 'hermes', uninstall: false })}>Sign out</button></SettingRow>
+                ? <SettingRow title={t('Settings.nous_account')} sub={t('Settings.signed_in')}><button type="button" className="button" onClick={() => act('signOutOf', { which: 'hermes', uninstall: false })}>{t('Settings.sign_out')}</button></SettingRow>
                 : <div className="field-420"><SignInEntry which="hermes" /></div>}
               {cfg.hermesKey
-                ? keyRow('Nous Portal key', cfg.hermesSignedIn ? `${cfg.hermesKey}: used when signed out` : cfg.hermesKey, () => act('saveHermesKey', { key: null }))
+                ? keyRow(t('Settings.nous_key'), cfg.hermesSignedIn ? t('Settings.used_when_signed_out', { key: cfg.hermesKey }) : cfg.hermesKey, () => act('saveHermesKey', { key: null }))
                 : !login.hermes && <div className="field-420"><HermesKeyEntry /></div>}
             </>
           ) : <div className="field-420"><HermesEntry /></div>}
-          <Link href={plans.hermes} className="small">Open Nous Portal</Link>
+          <Link href={plans.hermes} className="small">{t('Settings.open_nous_portal')}</Link>
         </>
       ),
     },
     {
-      id: 'local', name: 'Local models (llama.cpp)', linked: cfg.local.models.length > 0,
+      id: 'local', name: t('Settings.local_models'), linked: cfg.local.models.length > 0,
       status: localStatus(cfg.local, local),
       body: <LocalSetup mode="settings" />,
     },
-    own('devin', 'Devin', DEVIN_NOTE, cfg.devin, "See Devin's plans"),
-    own('kiro', 'Kiro', KIRO_NOTE, cfg.kiro, "See Kiro's plans"),
-    own('antigravity', 'Antigravity', ANTIGRAVITY_NOTE, cfg.antigravity, 'Open Antigravity'),
-    own('vibe', 'Mistral Vibe', VIBE_NOTE, cfg.vibe, 'Open the Mistral console'),
+    own('devin', 'Devin', t(DEVIN_NOTE), cfg.devin, t('Settings.see_devin_plans')),
+    own('kiro', 'Kiro', t(KIRO_NOTE), cfg.kiro, t('Settings.see_kiro_plans')),
+    own('antigravity', 'Antigravity', t(ANTIGRAVITY_NOTE), cfg.antigravity, t('Settings.open_antigravity')),
+    own('vibe', 'Mistral Vibe', t(VIBE_NOTE), cfg.vibe, t('Settings.open_mistral_console')),
     ...additionalProviders.map((a): ProviderEntry => {
       const l = cfg.additional.find((x) => x.id === a.id);
       if (a.custom) {
         return { id: a.id, name: a.name, linked: true, status: a.note, body: <CustomProviderDetails p={a.custom} masked={l?.masked ?? null} /> };
       }
       return {
-        id: a.id, name: a.name, linked: !!l, status: l ? l.masked ?? 'Free, no key' : providerStatus(a.id),
+        id: a.id, name: a.name, linked: !!l, status: l ? l.masked ?? t('Settings.free_no_key') : statusLabel(providerStatus(a.id)),
         body: (
           <>
             <p className="small dim">{a.note}</p>
             {l ? (
               <>
-                {keyRow(l.masked ? `${a.name} key` : 'Free, no key', l.masked ?? 'Add a key below for higher limits.', () => act('unlinkAdditional', { id: a.id }))}
+                {keyRow(l.masked ? t('Settings.provider_key', { name: a.name }) : t('Settings.free_no_key'), l.masked ?? t('Settings.add_key_higher_limits'), () => act('unlinkAdditional', { id: a.id }))}
                 {/* Linked without a key, so one is only for higher limits. */}
                 {!l.masked && <div className="field-420"><AdditionalKey id={a.id} /></div>}
               </>
             ) : a.needsKey
               ? <div className="field-420"><AdditionalKey id={a.id} /></div>
-              : <div className="field-420"><button type="button" className="button wide" onClick={() => act('linkAdditional', { id: a.id, key: null })}>Use {a.name} for free</button></div>}
+              : <div className="field-420"><button type="button" className="button wide" onClick={() => act('linkAdditional', { id: a.id, key: null })}>{t('Settings.use_for_free', { name: a.name })}</button></div>}
           </>
         ),
       };
     }),
     {
       // Its free models need nothing, so it's always linked; a key only adds the paid ones.
-      id: 'kilo', name: 'Kilo Code', linked: true, status: cfg.kiloKey ? `Free and paid models, key ${cfg.kiloKey}` : 'Free models, no key',
+      id: 'kilo', name: 'Kilo Code', linked: true, status: cfg.kiloKey ? t('Settings.kilo_key_status', { key: cfg.kiloKey }) : t('Settings.kilo_free_status'),
       body: (
         <>
-          <p className="small dim">Its free models need no account or key, so they're always in the model menu. {kiloWarning}</p>
-          {cfg.kiloKey ? keyRow('Kilo key', cfg.kiloKey, () => act('removeKiloKey')) : (
+          <p className="small dim">{t('Settings.kilo_sub', { warning: kiloWarning })}</p>
+          {cfg.kiloKey ? keyRow(t('Settings.kilo_key'), cfg.kiloKey, () => act('removeKiloKey')) : (
             <div className="field-420 stack">
-              <p className="small dim">Optional: a key from your Kilo account, for its paid models.</p>
-              <KeyField hint="Kilo API key" button="Save Kilo key" onSave={(key) => act('saveKilo', { enabled: true, key })} />
+              <p className="small dim">{t('Settings.kilo_optional')}</p>
+              <KeyField hint={t('Settings.kilo_api_key')} button={t('Settings.save_kilo_key')} onSave={(key) => act('saveKilo', { enabled: true, key })} />
             </div>
           )}
-          <div><button type="button" className="button" onClick={() => act('checkKilo')}>Test connection</button></div>
+          <div><button type="button" className="button" onClick={() => act('checkKilo')}>{t('Settings.test_connection')}</button></div>
           {login.kiloCheck && <div className={`small ${login.kiloCheck.ok ? 'muted' : 'red'}`}>{login.kiloCheck.message}</div>}
         </>
       ),
@@ -1090,25 +1119,25 @@ function Providers() {
     const allowed = all.filter((p) => cfg.team!.acp.includes(p.id));
     return (
       <>
-        <Heading title="Providers" sub={`${cfg.team.name} manages your providers and models. To add one, ask a team admin.`} />
-        <SectionLabel>From your team</SectionLabel>
+        <Heading title={t('Settings.tab_providers')} sub={t('Settings.team_manages', { team: cfg.team.name })} />
+        <SectionLabel>{t('Settings.from_team')}</SectionLabel>
         {cfg.team.providers.length
-          ? cfg.team.providers.map((id) => <SettingRow key={id} title={names[id] ?? id} sub="Through ScoutCode with your team's key, which isn't kept on this PC." />)
-          : <p className="small dim">Your team hasn't turned on any providers yet.</p>}
-        {allowed.length > 0 && <><SectionLabel>Sign in on this PC</SectionLabel><p className="small dim">Your team allows these. They run on this PC with your own account.</p>{list(allowed)}</>}
+          ? cfg.team.providers.map((id) => <SettingRow key={id} title={names[id] ?? id} sub={t('Settings.through_team_key')} />)
+          : <p className="small dim">{t('Settings.team_no_providers')}</p>}
+        {allowed.length > 0 && <><SectionLabel>{t('Settings.sign_in_on_pc')}</SectionLabel><p className="small dim">{t('Settings.team_allows')}</p>{list(allowed)}</>}
       </>
     );
   }
   const rest = [
     ...all.filter((p) => !p.linked),
-    { id: CUSTOM_NEW, name: 'Your own provider', linked: false, status: '', body: <><p className="small dim">{CUSTOM_NOTE}</p><div className="field-420"><CustomProviderForm onDone={() => setOpen(null)} /></div></> },
+    { id: CUSTOM_NEW, name: t('Settings.your_own_provider'), linked: false, status: '', body: <><p className="small dim">{t(CUSTOM_NOTE)}</p><div className="field-420"><CustomProviderForm onDone={() => setOpen(null)} /></div></> },
   ];
   return (
     <>
-      <Heading title="Providers" sub="Link your own accounts and keys to add their models to the model menu. Unlinking one takes its models out of the menu; your chats stay." />
-      <SectionLabel>Linked</SectionLabel>
+      <Heading title={t('Settings.tab_providers')} sub={t('Settings.providers_sub')} />
+      <SectionLabel>{t('Settings.linked')}</SectionLabel>
       {list(all.filter((p) => p.linked))}
-      {rest.length > 0 && <><SectionLabel>Not linked</SectionLabel>{list(rest)}</>}
+      {rest.length > 0 && <><SectionLabel>{t('Settings.not_linked')}</SectionLabel>{list(rest)}</>}
     </>
   );
 }
@@ -1124,52 +1153,56 @@ function Skills() {
   const [results, setResults] = useState<Listing[] | null>(null);
   const [searching, setSearching] = useState(false);
   const [installing, setInstalling] = useState<string | null>(null);
+  const { t } = useTranslation();
   const search = () => {
     setSearching(true);
     invoke<Listing[]>('skill_search', { query }).then((r) => { setResults(r); setMessage(null); }, (e) => setMessage([false, String(e)])).finally(() => setSearching(false));
   };
   useEffect(search, []); // eslint-disable-line
   const upload = (folder: boolean) => invoke<string[] | null>('skill_upload', { folder }).then((names) => {
-    if (names) setMessage([true, `Added. Type ${names.map((n) => `@${n}`).join(' or ')} in a message to use ${names.length === 1 ? 'it' : 'one'}.`]);
+    if (names) setMessage([true, t('Settings.skill_added', {
+      names: names.map((n) => `@${n}`).join(` ${t('Settings.or')} `),
+      which: names.length === 1 ? t('Settings.word_it') : t('Settings.word_one'),
+    })]);
   }, (e) => setMessage([false, String(e)]));
   return (
     <>
-      <Heading title="Skills" sub="Instructions Scout follows when you ask for them. Type @ and the skill's name in a message to send it along. Skills are written by other people and can tell Scout to run things, so read one before you use it. Scout's permissions still apply." />
+      <Heading title={t('Settings.tab_skills')} sub={t('Settings.skills_sub')} />
       <div className="row">
-        <button type="button" className="button primary" onClick={() => upload(true)}>Upload a folder</button>
-        <button type="button" className="button" onClick={() => upload(false)}>Upload a file</button>
+        <button type="button" className="button primary" onClick={() => upload(true)}>{t('Settings.upload_folder')}</button>
+        <button type="button" className="button" onClick={() => upload(false)}>{t('Settings.upload_file')}</button>
       </div>
       <Message m={message} />
-      <SectionLabel>Installed</SectionLabel>
-      {skills.length === 0 && <p className="small dim">None yet. Upload one, or install one from the directory below.</p>}
+      <SectionLabel>{t('Settings.installed')}</SectionLabel>
+      {skills.length === 0 && <p className="small dim">{t('Settings.skills_none')}</p>}
       {skills.map((s) => (
-        <SettingRow key={s.name} title={`@${s.name}`} sub={s.about || (s.source ? `From ${s.source}` : 'No description')}>
-          <button type="button" className="button" onClick={() => invoke('reveal', { path: `${s.dir}\\SKILL.md` })}>Show files</button>
-          <button type="button" className="button ghost" onClick={() => invoke('skill_remove', { name: s.name }).then(() => setMessage(null), (e) => setMessage([false, String(e)]))}>Remove</button>
+        <SettingRow key={s.name} title={`@${s.name}`} sub={s.about || (s.source ? t('Settings.skill_from', { source: s.source }) : t('Settings.no_description'))}>
+          <button type="button" className="button" onClick={() => invoke('reveal', { path: `${s.dir}\\SKILL.md` })}>{t('Settings.show_files')}</button>
+          <button type="button" className="button ghost" onClick={() => invoke('skill_remove', { name: s.name }).then(() => setMessage(null), (e) => setMessage([false, String(e)]))}>{t('Settings.remove')}</button>
         </SettingRow>
       ))}
-      <SectionLabel>Directory</SectionLabel>
-      <p className="small dim">Skills from <Link href="https://skills.sh">skills.sh</Link>. Open a skill's page to read it and its security audits first.</p>
+      <SectionLabel>{t('Settings.directory')}</SectionLabel>
+      <p className="small dim">{t('Settings.skills_from')} <Link href="https://skills.sh">skills.sh</Link>. {t('Settings.skills_read_first')}</p>
       <div className="row">
-        <input className="input field-280" placeholder="Search skills" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && search()} />
-        <button type="button" className="button" disabled={searching} onClick={search}>Search</button>
+        <input className="input field-280" placeholder={t('Settings.search_skills')} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && search()} />
+        <button type="button" className="button" disabled={searching} onClick={search}>{t('Settings.search')}</button>
         {searching && <Spinner />}
       </div>
-      {results?.length === 0 && !searching && !message && <p className="small dim">Nothing matches.</p>}
+      {results?.length === 0 && !searching && !message && <p className="small dim">{t('Settings.nothing_matches')}</p>}
       {results?.map((l) => {
         const have = skills.some((s) => s.source === l.key);
         return (
-          <SettingRow key={l.key} title={l.name} sub={`${l.source} · ${l.installs} installs`}>
+          <SettingRow key={l.key} title={l.name} sub={t('Settings.installs', { source: l.source, n: l.installs })}>
             {installing === l.key ? <Spinner /> : (
               <button type="button" className="button" disabled={installing !== null} onClick={() => {
                 setInstalling(l.key);
                 setMessage(null);
                 invoke<string>('skill_install', { source: l.source, id: l.id, name: l.name, installs: l.installs })
-                  .then((name) => setMessage([true, `Installed. Type @${name} in a message to use it.`]), (e) => setMessage([false, String(e)]))
+                  .then((name) => setMessage([true, t('Settings.skill_installed', { name })]), (e) => setMessage([false, String(e)]))
                   .finally(() => setInstalling(null));
-              }}>{have ? 'Update' : 'Install'}</button>
+              }}>{have ? t('Settings.update') : t('Settings.install')}</button>
             )}
-            <Link href={l.url} className="small">Read it</Link>
+            <Link href={l.url} className="small">{t('Settings.read_it')}</Link>
           </SettingRow>
         );
       })}
@@ -1182,15 +1215,18 @@ function Skills() {
 type McpFormState = { editing: string | null; name: string; remote: boolean; command: string; args: string; env: string; url: string; headers: string };
 const EMPTY_MCP: McpFormState = { editing: null, name: '', remote: false, command: '', args: '', env: '', url: '', headers: '' };
 
-function McpStateLine(s: McpServer): string {
+function McpStateLine(s: McpServer, t: ReturnType<typeof useTranslation>['t']): string {
   switch (s.state) {
-    case 'off': return 'Off';
-    case 'approval': return 'Waiting for your OK before it connects';
-    case 'connecting': return 'Connecting…';
-    case 'ready': return `Connected${s.signedIn ? ' · signed in' : ''} · ${s.tools.length} tool${s.tools.length === 1 ? '' : 's'}`;
-    case 'signIn': return 'Needs you to sign in';
-    case 'signingIn': return 'Waiting for you to sign in, in your browser…';
-    case 'failed': return `Couldn't connect: ${s.error}`;
+    case 'off': return t('Settings.off');
+    case 'approval': return t('Settings.mcp_approval');
+    case 'connecting': return t('Settings.connecting');
+    case 'ready': return t('Settings.mcp_connected', {
+      signedIn: s.signedIn ? t('Settings.mcp_signed_in') : '',
+      tools: s.tools.length === 1 ? t('Settings.mcp_tools_one', { n: 1 }) : t('Settings.mcp_tools_many', { n: s.tools.length }),
+    });
+    case 'signIn': return t('Settings.mcp_needs_sign_in');
+    case 'signingIn': return t('Settings.mcp_waiting_sign_in');
+    case 'failed': return t('Settings.mcp_failed', { error: s.error });
   }
 }
 
@@ -1198,6 +1234,7 @@ function Mcp() {
   const { error, servers } = useView('mcp');
   const [form, setForm] = useState<McpFormState | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const { t } = useTranslation();
   const field = (label: string, key: keyof McpFormState, hint: string, rows = 1) => (
     <label className="stack">
       <span className="small muted">{label}</span>
@@ -1206,53 +1243,53 @@ function Mcp() {
   );
   return (
     <>
-      <Heading title="MCP servers" sub="Give Scout more tools by connecting it to MCP servers, on this computer or remote. Scout asks before each call until you choose to always allow a tool. A server runs with your access to this computer, so only add ones you trust. Claude Code, Codex, Devin, Kiro, OpenCode and Grok Build use their own tools, so they don't get these." />
+      <Heading title={t('Settings.tab_mcp')} sub={t('Settings.mcp_sub')} />
       {error && <div className="small red">{error}</div>}
-      {servers.length === 0 && <p className="small dim">None yet.</p>}
+      {servers.length === 0 && <p className="small dim">{t('Settings.none_yet')}</p>}
       {servers.map((s) => (
         <div key={s.name} className="stack">
-          <SettingRow title={s.name} sub={`${s.summary}\n${McpStateLine(s)}`}>
-            {s.state === 'approval' && <button type="button" className="button primary" onClick={() => act('mcpAllow', { name: s.name })}>Allow</button>}
-            {s.state === 'signIn' && <button type="button" className="button primary" onClick={() => act('mcpSignIn', { name: s.name })}>Sign in</button>}
-            {s.state === 'signingIn' && <button type="button" className="button" onClick={() => act('mcpCancelSignIn')}>Cancel sign-in</button>}
-            {s.state === 'failed' && s.form.remote && !/^authorization\s*:/im.test(s.form.headers) && <button type="button" className="button" onClick={() => act('mcpSignIn', { name: s.name })}>Sign in</button>}
-            {s.signedIn && s.state !== 'signingIn' && <button type="button" className="button ghost" onClick={() => act('mcpSignOut', { name: s.name })}>Sign out</button>}
-            <button type="button" className="button" onClick={() => { setFormError(null); setForm({ ...s.form, editing: s.name, name: s.name }); }}>Edit</button>
-            <button type="button" className="button ghost" onClick={() => act('mcpRemove', { name: s.name })}>Remove</button>
-            <Toggle label={`Turn ${s.name} on or off`} on={!s.disabled} onChange={(on) => act('mcpSetEnabled', { name: s.name, on })} />
+          <SettingRow title={s.name} sub={`${s.summary}\n${McpStateLine(s, t)}`}>
+            {s.state === 'approval' && <button type="button" className="button primary" onClick={() => act('mcpAllow', { name: s.name })}>{t('Settings.allow')}</button>}
+            {s.state === 'signIn' && <button type="button" className="button primary" onClick={() => act('mcpSignIn', { name: s.name })}>{t('Settings.sign_in')}</button>}
+            {s.state === 'signingIn' && <button type="button" className="button" onClick={() => act('mcpCancelSignIn')}>{t('Settings.cancel_sign_in')}</button>}
+            {s.state === 'failed' && s.form.remote && !/^authorization\s*:/im.test(s.form.headers) && <button type="button" className="button" onClick={() => act('mcpSignIn', { name: s.name })}>{t('Settings.sign_in')}</button>}
+            {s.signedIn && s.state !== 'signingIn' && <button type="button" className="button ghost" onClick={() => act('mcpSignOut', { name: s.name })}>{t('Settings.sign_out')}</button>}
+            <button type="button" className="button" onClick={() => { setFormError(null); setForm({ ...s.form, editing: s.name, name: s.name }); }}>{t('Settings.edit')}</button>
+            <button type="button" className="button ghost" onClick={() => act('mcpRemove', { name: s.name })}>{t('Settings.remove')}</button>
+            <Toggle label={t('Settings.turn_server_on_off', { name: s.name })} on={!s.disabled} onChange={(on) => act('mcpSetEnabled', { name: s.name, on })} />
           </SettingRow>
           {s.tools.length > 0 && <div className="tiny dim">{s.tools.join(', ')}</div>}
         </div>
       ))}
       <div className="row save-row">
-        {!form && <button type="button" className="button primary" onClick={() => { setFormError(null); setForm(EMPTY_MCP); }}>Add a server</button>}
-        <button type="button" className="button" onClick={() => act('mcpReconnect')}>Reconnect all</button>
-        <button type="button" className="button" onClick={() => invoke('mcp_show_file')}>Show mcp.json</button>
+        {!form && <button type="button" className="button primary" onClick={() => { setFormError(null); setForm(EMPTY_MCP); }}>{t('Settings.add_server')}</button>}
+        <button type="button" className="button" onClick={() => act('mcpReconnect')}>{t('Settings.reconnect_all')}</button>
+        <button type="button" className="button" onClick={() => invoke('mcp_show_file')}>{t('Settings.show_mcp_json')}</button>
       </div>
-      <p className="small dim">mcp.json uses the same mcpServers format as other apps, so you can paste a server's setup in, then press Reconnect all.</p>
+      <p className="small dim">{t('Settings.mcp_json_note')}</p>
       {form && (
         <div className="stack">
-          <SectionLabel>{form.editing ? 'Change server' : 'New server'}</SectionLabel>
-          {field('Name', 'name', 'github')}
+          <SectionLabel>{form.editing ? t('Settings.change_server') : t('Settings.new_server')}</SectionLabel>
+          {field(t('Settings.name'), 'name', 'github')}
           <div className="row">
-            <button type="button" className={`button ${form.remote ? 'ghost' : ''}`} onClick={() => setForm({ ...form, remote: false })}>Runs on this computer</button>
-            <button type="button" className={`button ${form.remote ? '' : 'ghost'}`} onClick={() => setForm({ ...form, remote: true })}>Remote (URL)</button>
+            <button type="button" className={`button ${form.remote ? 'ghost' : ''}`} onClick={() => setForm({ ...form, remote: false })}>{t('Settings.runs_on_computer')}</button>
+            <button type="button" className={`button ${form.remote ? '' : 'ghost'}`} onClick={() => setForm({ ...form, remote: true })}>{t('Settings.remote_url')}</button>
           </div>
           {form.remote ? (
             <>
-              {field('URL (Streamable HTTP)', 'url', 'https://example.com/mcp')}
-              {field('Headers, one per line (optional). Leave out Authorization and Scout signs in through your browser if the server asks.', 'headers', 'Authorization: Bearer <token>', 2)}
+              {field(t('Settings.url_streamable'), 'url', 'https://example.com/mcp')}
+              {field(t('Settings.mcp_headers'), 'headers', 'Authorization: Bearer <token>', 2)}
             </>
           ) : (
             <>
-              {field('Command', 'command', 'npx')}
-              {field('Arguments', 'args', '-y @modelcontextprotocol/server-everything')}
-              {field('Environment variables, one per line', 'env', 'API_KEY=...', 2)}
+              {field(t('Settings.command'), 'command', 'npx')}
+              {field(t('Settings.arguments'), 'args', '-y @modelcontextprotocol/server-everything')}
+              {field(t('Settings.env_vars'), 'env', 'API_KEY=...', 2)}
             </>
           )}
           <div className="row">
-            <button type="button" className="button primary" onClick={() => invoke('mcp_save', { form }).then(() => setForm(null), (e) => setFormError(String(e)))}>Save and connect</button>
-            <button type="button" className="button ghost" onClick={() => setForm(null)}>Cancel</button>
+            <button type="button" className="button primary" onClick={() => invoke('mcp_save', { form }).then(() => setForm(null), (e) => setFormError(String(e)))}>{t('Settings.save_connect')}</button>
+            <button type="button" className="button ghost" onClick={() => setForm(null)}>{t('Settings.cancel')}</button>
           </div>
           {formError && <div className="small red">{formError}</div>}
         </div>
@@ -1268,34 +1305,35 @@ function Chatbots() {
   const cfg = useView('cfg');
   const { modes, exe } = useCore((s) => s.statics);
   const [mode, setMode] = useState(link.mode ?? 'default');
+  const { t } = useTranslation();
   const canLink = cfg.hasKey && !!link.cwd;
-  const status = link.status || (!cfg.hasKey ? 'This goes through your ScoutCode account, so sign in first.' : 'Off.');
+  const status = link.status || (!cfg.hasKey ? t('Settings.chatbot_sign_in_first') : t('Settings.off_dot'));
   const address = `${cfg.baseUrl}/mcp`;
   const snippet = JSON.stringify({ mcpServers: { scout: { command: exe, args: ['mcp', '--cwd', link.cwd] } } }, null, 2);
   return (
     <>
-      <Heading title="Chatbots" sub="Let a chatbot use Scout's tools on this computer over MCP: its model does the thinking, and it can reach the files and shell here, in the folder you choose. Nothing is spent on ScoutCode." />
-      <SectionLabel>Web chatbots, like claude.ai and ChatGPT</SectionLabel>
-      <SettingRow title="Folder" sub={link.cwd || 'Open a project first.'} />
-      <SettingRow title="What it may do without asking" sub="The rest waits for your OK here. Turn the link off and on to change this. The link is on unless you turn it off, comes back on when Scout starts, and follows the project you have open.">
+      <Heading title={t('Settings.tab_chatbots')} sub={t('Settings.chatbots_sub')} />
+      <SectionLabel>{t('Settings.web_chatbots')}</SectionLabel>
+      <SettingRow title={t('Settings.folder')} sub={link.cwd || t('Settings.open_project_first')} />
+      <SettingRow title={t('Settings.what_it_may_do')} sub={t('Settings.what_it_may_do_sub')}>
         <Select className="input select" disabled={link.on} value={mode} onChange={(e) => setMode(e.target.value)}>
           {modes.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
         </Select>
       </SettingRow>
-      <SettingRow title="Link" sub={status}><button type="button" className="button" disabled={!link.on && !canLink} onClick={() => act('toggleLink', { mode })}>{link.on ? 'Turn off' : 'Turn on'}</button></SettingRow>
-      {mode === 'yolo' && <p className="small red">Yolo lets the chatbot run any command on this computer without asking.</p>}
-      <SettingRow title="Connector address" sub={address}><CopyButton text={address} /></SettingRow>
-      <p className="small dim">Add this to the chatbot as a connector and sign in when it asks. Unlink a chatbot from your account page.</p>
+      <SettingRow title={t('Settings.link')} sub={status}><button type="button" className="button" disabled={!link.on && !canLink} onClick={() => act('toggleLink', { mode })}>{link.on ? t('Settings.turn_off') : t('Settings.turn_on')}</button></SettingRow>
+      {mode === 'yolo' && <p className="small red">{t('Settings.yolo_warning')}</p>}
+      <SettingRow title={t('Settings.connector_address')} sub={address}><CopyButton text={address} /></SettingRow>
+      <p className="small dim">{t('Settings.connector_note')}</p>
       <ClaudeSetup address={address} disabled={!cfg.hasKey} />
       <ClaudeSetup address={address} disabled={!cfg.hasKey} bot="gemini" />
       {link.log.length > 0 && (
         <div className="stack">
-          <div className="small dim">Latest calls</div>
+          <div className="small dim">{t('Settings.latest_calls')}</div>
           {[...link.log].reverse().map((c, i) => <div key={i} className="mono small code-text ellipsis">{`${c.tool} ${c.label}`.split('\n')[0].slice(0, 100)}</div>)}
         </div>
       )}
-      <SectionLabel>Chatbot apps on this computer, like Claude Desktop and Cursor</SectionLabel>
-      <p className="small dim">Add this to the app's MCP settings. It's read-only and can't ask you anything. To allow more, add "--mode" and acceptEdits, auto or yolo to args.</p>
+      <SectionLabel>{t('Settings.desktop_chatbots')}</SectionLabel>
+      <p className="small dim">{t('Settings.desktop_chatbots_sub')}</p>
       <CodeBlock code={snippet} />
     </>
   );
@@ -1304,15 +1342,16 @@ function Chatbots() {
 function ScoutMote() {
   const sm = useView('scoutMote');
   const cfg = useView('cfg');
-  const status = !cfg.hasKey ? 'ScoutMote goes through your ScoutCode account, so sign in first.' : sm.status || (sm.on ? 'Connecting…' : 'Off.');
+  const { t } = useTranslation();
+  const status = !cfg.hasKey ? t('Settings.scoutmote_sign_in_first') : sm.status || (sm.on ? t('Settings.connecting') : t('Settings.off_dot'));
   return (
     <>
-      <Part title="ScoutMote" sub="Use Scout on this computer from any browser: start chats, watch them work, answer what it asks and stop it. It works while Scout is open here and this PC is online." />
-      <SettingRow title="Control this PC from the web" sub={status}>
-        <Toggle label="Control this PC from the web" on={sm.on} onChange={(on) => act('setScoutMote', { on })} />
+      <Part title="ScoutMote" sub={t('Settings.scoutmote_sub')} />
+      <SettingRow title={t('Settings.control_pc_web')} sub={status}>
+        <Toggle label={t('Settings.control_pc_web')} on={sm.on} onChange={(on) => act('setScoutMote', { on })} />
       </SettingRow>
-      <SettingRow title="Shows up as" sub={sm.name} />
-      <p className="small dim">Prompts from the web run in this chat's permission mode, like ones typed here. What the mode doesn't allow waits for an OK, which you can give here or in the browser. Only your projects can be opened, and nothing else on your account can reach this PC.</p>
+      <SettingRow title={t('Settings.shows_up_as')} sub={sm.name} />
+      <p className="small dim">{t('Settings.scoutmote_note')}</p>
     </>
   );
 }
@@ -1321,14 +1360,15 @@ function ScoutMote() {
 
 function Privacy() {
   const { usageAnalytics } = useView('cfg');
+  const { t } = useTranslation();
   return (
     <>
-      <Part title="Privacy" sub="What Scout sends to ScoutCode about how the app is used." />
+      <Part title={t('Settings.privacy')} sub={t('Settings.privacy_sub')} />
       <SettingRow
-        title="Send usage analytics"
-        sub="Scout's version, when it opens, and which provider and model each message ran on, so we know what to improve. Never your messages, files, folders or keys."
+        title={t('Settings.send_analytics')}
+        sub={t('Settings.send_analytics_sub')}
       >
-        <Toggle label="Send usage analytics" on={usageAnalytics} onChange={(on) => act('setAnalytics', { on })} />
+        <Toggle label={t('Settings.send_analytics')} on={usageAnalytics} onChange={(on) => act('setAnalytics', { on })} />
       </SettingRow>
     </>
   );
@@ -1339,46 +1379,47 @@ function Updates() {
   const { autoUpdate } = useView('cfg');
   const { anyRunning } = useView('run');
   const dirty = useUi((u) => u.editorDirty);
+  const { t } = useTranslation();
   // The commit it was built from, so this copy can be checked against the source.
-  const built = commit && commit !== 'unknown' ? ` (${commit.slice(0, 7)}${commit.endsWith('-dirty') ? ', uncommitted changes' : ''})` : '';
-  const title = `Scout ${version}${built}`;
+  const built = commit && commit !== 'unknown' ? ` ${commit.endsWith('-dirty') ? t('Settings.build_dirty', { sha: commit.slice(0, 7) }) : t('Settings.build_commit', { sha: commit.slice(0, 7) })}` : '';
+  const title = t('Settings.app_version', { version, built });
   if (!enabled) return (
     <>
-      <Heading title="Updates" sub="Scout checks for new versions when it starts and every few hours. They're signed by ScoutCode and checked before they're installed." />
-      <SettingRow title={title} sub="This copy doesn't update itself. Only the installed app does, not a development build." />
+      <Heading title={t('Settings.tab_updates')} sub={t('Settings.updates_sub')} />
+      <SettingRow title={title} sub={t('Settings.dev_build_no_update')} />
     </>
   );
   const blocker = restartBlocker(anyRunning, dirty);
   let line = '';
   let notes: { summary: string; changelog: string } | null = null;
   switch (status.state) {
-    case 'idle': line = "Hasn't checked yet."; break;
-    case 'checking': line = 'Checking for updates…'; break;
-    case 'upToDate': line = "You're on the latest version."; break;
-    case 'available': line = `Version ${status.version} is available.`; notes = status; break;
-    case 'downloading': line = `Downloading version ${status.version}: ${Math.floor((status.got * 100) / Math.max(1, status.total))}%`; break;
-    case 'ready': line = `Version ${status.version} is ready. It installs when you restart or close Scout.`; notes = status; break;
+    case 'idle': line = t('Settings.not_checked'); break;
+    case 'checking': line = t('Settings.checking'); break;
+    case 'upToDate': line = t('Settings.latest_version'); break;
+    case 'available': line = t('Settings.version_available', { version: status.version }); notes = status; break;
+    case 'downloading': line = t('Settings.downloading_version', { version: status.version, percent: Math.floor((status.got * 100) / Math.max(1, status.total)) }); break;
+    case 'ready': line = t('Settings.version_ready', { version: status.version }); notes = status; break;
     case 'failed': line = status.error; break;
   }
   return (
     <>
-      <Heading title="Updates" sub="Scout checks for new versions when it starts and every few hours. They're signed by ScoutCode and checked before they're installed." />
+      <Heading title={t('Settings.tab_updates')} sub={t('Settings.updates_sub')} />
       <SettingRow title={title} sub={line}>
-        {status.state === 'ready' && <button type="button" className="button primary" disabled={!!blocker} title={blocker ?? undefined} onClick={() => invoke('restart_to_update')}>Restart to update</button>}
-        {status.state === 'available' && <button type="button" className="button primary" onClick={() => act('downloadUpdate')}>Download</button>}
+        {status.state === 'ready' && <button type="button" className="button primary" disabled={!!blocker} title={blocker ?? undefined} onClick={() => invoke('restart_to_update')}>{t('Settings.restart_to_update')}</button>}
+        {status.state === 'available' && <button type="button" className="button primary" onClick={() => act('downloadUpdate')}>{t('Settings.download')}</button>}
         {(status.state === 'checking' || status.state === 'downloading') && <Spinner size={16} />}
-        {(status.state === 'idle' || status.state === 'upToDate' || status.state === 'failed') && <button type="button" className="button" onClick={() => act('checkUpdates')}>Check now</button>}
+        {(status.state === 'idle' || status.state === 'upToDate' || status.state === 'failed') && <button type="button" className="button" onClick={() => act('checkUpdates')}>{t('Settings.check_now')}</button>}
       </SettingRow>
-      <SettingRow title="Download automatically" sub="New versions download in the background and wait for your next restart."><Toggle label="Download automatically" on={autoUpdate} onChange={(on) => act('setAutoUpdate', { on })} /></SettingRow>
+      <SettingRow title={t('Settings.download_auto')} sub={t('Settings.download_auto_sub')}><Toggle label={t('Settings.download_auto')} on={autoUpdate} onChange={(on) => act('setAutoUpdate', { on })} /></SettingRow>
       {notes?.summary.trim() && (
         <div className="stack">
-          <SectionLabel>Update summary</SectionLabel>
+          <SectionLabel>{t('Settings.update_summary')}</SectionLabel>
           <div className="strong">{notes.summary}</div>
         </div>
       )}
       {notes?.changelog.trim() && (
         <div className="stack">
-          <SectionLabel>Changelog</SectionLabel>
+          <SectionLabel>{t('Settings.changelog')}</SectionLabel>
           <div className="muted pre-wrap">{notes.changelog}</div>
         </div>
       )}
@@ -1398,9 +1439,16 @@ function sizeLabel(bytes: number) {
 function LogRow({ entry, n }: { entry: LogEntry; n: number }) {
   const [copied, setCopied] = useState<'idle' | 'busy' | 'done'>('idle');
   const [error, setError] = useState('');
+  const { t } = useTranslation();
   const when = new Date(entry.modified).toLocaleString();
-  const title = entry.current ? 'This session' : n === 1 ? 'Last session' : `${n} sessions ago`;
-  const state = entry.current ? `Running now · ${sizeLabel(entry.bytes)}` : `${entry.closed ? 'Closed normally' : "Didn't close normally (crashed, froze or was ended)"} · last written ${when} · ${sizeLabel(entry.bytes)}`;
+  const title = entry.current ? t('Settings.this_session') : n === 1 ? t('Settings.last_session') : t('Settings.sessions_ago', { n });
+  const state = entry.current
+    ? t('Settings.running_now', { size: sizeLabel(entry.bytes) })
+    : t('Settings.session_state', {
+      state: entry.closed ? t('Settings.closed_normally') : t('Settings.not_closed_normally'),
+      when,
+      size: sizeLabel(entry.bytes),
+    });
   const copy = async () => {
     setCopied('busy');
     setError('');
@@ -1416,27 +1464,28 @@ function LogRow({ entry, n }: { entry: LogEntry; n: number }) {
   const save = () => { setError(''); invoke('logs_save', { name: entry.name }).catch((e) => setError(String(e))); };
   return (
     <SettingRow title={title} sub={<>{state}{error && <><br /><span className="red">{error}</span></>}</>}>
-      <button type="button" className="button" onClick={copy} disabled={copied === 'busy'}><Icon name="copy" />{copied === 'done' ? 'Copied' : 'Copy'}</button>
-      <button type="button" className="button" onClick={save}><Icon name="download" />Save…</button>
+      <button type="button" className="button" onClick={copy} disabled={copied === 'busy'}><Icon name="copy" />{copied === 'done' ? t('Settings.copied') : t('Settings.copy')}</button>
+      <button type="button" className="button" onClick={save}><Icon name="download" />{t('Settings.save_file')}</button>
     </SettingRow>
   );
 }
 
 function Logs() {
   const [logs, setLogs] = useState<LogEntry[] | null>(null);
+  const { t } = useTranslation();
   const load = () => { invoke<LogEntry[]>('logs_list').then(setLogs, () => setLogs([])); };
   useEffect(load, []);
   const crashed = logs?.some((l) => !l.current && !l.closed);
   return (
     <>
-      <Heading title="Logs" sub="Scout keeps a log of each of its last three sessions: what it did, what failed, and any crash. Keys and tokens are taken out. Copy or save one to send it to us on Discord when something went wrong." />
-      {crashed && <p className="small">A recent session didn't close normally. Its log ends just before it stopped, which is what we need to see.</p>}
+      <Heading title={t('Settings.tab_logs')} sub={t('Settings.logs_sub')} />
+      {crashed && <p className="small">{t('Settings.crashed_note')}</p>}
       {logs === null && <Spinner size={16} />}
-      {logs?.length === 0 && <p className="small dim">No logs yet.</p>}
+      {logs?.length === 0 && <p className="small dim">{t('Settings.no_logs')}</p>}
       {logs?.map((l, i) => <LogRow key={l.name} entry={l} n={logs[0]?.current ? i : i + 1} />)}
       <div className="row">
-        <button type="button" className="button ghost" onClick={load}><Icon name="refresh" />Refresh</button>
-        <button type="button" className="button ghost" onClick={() => invoke('logs_open_folder')}><Icon name="folderOpen" />Show in folder</button>
+        <button type="button" className="button ghost" onClick={load}><Icon name="refresh" />{t('Settings.refresh')}</button>
+        <button type="button" className="button ghost" onClick={() => invoke('logs_open_folder')}><Icon name="folderOpen" />{t('Settings.show_in_folder')}</button>
       </div>
     </>
   );
@@ -1445,20 +1494,22 @@ function Logs() {
 /** The smaller choices about how Scout behaves, on one page. */
 function Closing() {
   const { confirmClose } = useView('cfg');
+  const { t } = useTranslation();
   return (
     <>
-      <Part title="Closing" sub="What happens when you close Scout's window." />
-      <SettingRow title="Ask before closing" sub="Closing the window asks first, and says if a chat is still running.">
-        <Toggle label="Ask before closing" on={confirmClose} onChange={(on) => act('setConfirmClose', { on })} />
+      <Part title={t('Settings.closing')} sub={t('Settings.closing_sub')} />
+      <SettingRow title={t('Settings.ask_before_closing')} sub={t('Settings.ask_before_closing_sub')}>
+        <Toggle label={t('Settings.ask_before_closing')} on={confirmClose} onChange={(on) => act('setConfirmClose', { on })} />
       </SettingRow>
     </>
   );
 }
 
 function Preferences() {
+  const { t } = useTranslation();
   return (
     <>
-      <Heading title="Preferences" sub="The language Scout replies in, how it lets you know, what it shares, and the helpers that run beside it." />
+      <Heading title={t('Settings.tab_preferences')} sub={t('Settings.preferences_sub')} />
       <ReplyLanguage />
       <Notifications />
       <Closing />
@@ -1476,6 +1527,7 @@ const GROUPS = ['General', 'Models', 'Tools', 'Scout'];
 export function Settings() {
   const tab = useUi((u) => u.settings);
   const [search, setSearch] = useState('');
+  const { t } = useTranslation();
   const close = () => { ui.set({ settings: null }); setSearch(''); };
   useEffect(() => {
     if (!tab) return;
@@ -1489,40 +1541,41 @@ export function Settings() {
     return () => window.removeEventListener('keydown', key);
   }, [!!tab]); // eslint-disable-line
   if (!tab) return null;
+  const groupLabel = (g: string) => (g === 'General' ? t('Settings.group_general') : g === 'Models' ? t('Settings.group_models') : g === 'Tools' ? t('Settings.group_tools') : g);
   const q = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
   // Every word typed has to appear in the section's title or keywords, in any order.
-  const shown = TABS.filter((t) => q.every((w) => `${t.title.toLowerCase()} ${t.keywords}`.includes(w)));
-  const current = TABS.find((t) => t.id === tab);
+  const shown = TABS.filter((x) => q.every((w) => `${t(x.title).toLowerCase()} ${x.keywords}`.includes(w)));
+  const current = TABS.find((x) => x.id === tab);
   return (
     <div className="modal-back settings-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
-    <div className="modal settings settings-modal" role="dialog" aria-modal aria-label="Settings">
+    <div className="modal settings settings-modal" role="dialog" aria-modal aria-label={t('Settings.title')}>
       <header className="settings-bar">
-        <b className="chat-title">Settings{current ? ` · ${current.title}` : ''}</b>
+        <b className="chat-title">{current ? t('Settings.header_with', { name: t(current.title) }) : t('Settings.title')}</b>
         <span className="grow" />
-        <button type="button" className="settings-close" onClick={close} title="Close (Esc)" aria-label="Close settings"><Icon name="close" size={14} /></button>
+        <button type="button" className="settings-close" onClick={close} title={t('Settings.close_esc')} aria-label={t('Settings.close_settings')}><Icon name="close" size={14} /></button>
       </header>
       <div className="settings-body">
         <nav className="settings-nav">
-          <div className="side-search"><Icon name="search" /><input placeholder="Search settings" value={search} onChange={(e) => setSearch(e.target.value)} /></div>
+          <div className="side-search"><Icon name="search" /><input placeholder={t('Settings.search_settings')} value={search} onChange={(e) => setSearch(e.target.value)} /></div>
           {GROUPS.map((g) => {
-            const tabs = shown.filter((t) => t.group === g);
+            const tabs = shown.filter((x) => x.group === g);
             if (!tabs.length) return null;
             return (
               <div key={g} className="settings-group">
-                <SectionLabel>{g}</SectionLabel>
-                {tabs.map((t) => (
-                  <button key={t.id} type="button" className={`settings-link ${t.id === tab ? 'selected' : ''}`} onClick={() => ui.set({ settings: t.id })}>
-                    <Icon name={t.icon} />{t.title}
+                <SectionLabel>{groupLabel(g)}</SectionLabel>
+                {tabs.map((x) => (
+                  <button key={x.id} type="button" className={`settings-link ${x.id === tab ? 'selected' : ''}`} onClick={() => ui.set({ settings: x.id })}>
+                    <Icon name={x.icon} />{t(x.title)}
                   </button>
                 ))}
               </div>
             );
           })}
-          {shown.length === 0 && <div className="small dim">Nothing matches.</div>}
+          {shown.length === 0 && <div className="small dim">{t('Settings.nothing_matches')}</div>}
         </nav>
         <div className="settings-scroll">
           <div className="settings-page" key={tab}>
-            <ErrorBoundary what={current ? `The ${current.title} page` : 'This page'}>
+            <ErrorBoundary what={current ? t('Settings.page_error', { name: t(current.title) }) : t('Settings.this_page')}>
             {tab === 'appearance' && <Appearance />}
             {tab === 'preferences' && <Preferences />}
             {tab === 'agents' && <AgentsPage />}

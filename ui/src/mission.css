@@ -113,3 +113,87 @@ button.mc-status-item:hover { background: var(--hover); color: var(--strong); }
 .mc-agent .column, .mc-agent .composer-column { max-width: none; }
 .mc-agent .user-bubble { max-width: 92%; }
 .mc-act.on-quiet { color: var(--strong); }
+
+/* Editor text size (Ctrl+= / Ctrl+-), and lines that just changed on disk. */
+.mc-code .cm-scroller { font-size: var(--mc-font, 13px); }
+.mc-code .cm-line.mc-flash { animation: mc-flash 1.8s var(--ease-out, ease-out); }
+@keyframes mc-flash { from { background: color-mix(in srgb, var(--accent) 26%, transparent); } to { background: transparent; } }
+
+/* Scout's actions over the selection. */
+.cm-tooltip.mc-seltip { display: flex; gap: 2px; padding: 3px; border: 1px solid var(--border-hi); border-radius: 8px; background: var(--surface); box-shadow: var(--shadow-pop); transform: translateY(-4px); }
+.mc-seltip button { height: 22px; padding: 0 8px; border-radius: 5px; font: 500 11.5px var(--sans, inherit); color: var(--muted); white-space: nowrap; }
+.mc-seltip button:first-child { color: var(--accent-hi, var(--accent)); }
+.mc-seltip button:hover { background: var(--menu-hover); color: var(--strong); }
+
+/* Right-click menus. */
+.mc-menu { min-width: 220px; max-width: 320px; z-index: 70; }
+.mc-menu .menu-item { height: 28px; font-size: 12.5px; }
+.mc-menu .menu-item:disabled { opacity: .45; }
+.mc-menu-sep { height: 1px; margin: 4px 6px; background: var(--border); }
+.mc-menu-danger .menu-item { color: var(--red); }
+
+/* Git in the explorer and the tabs. */
+.mc-git-letter { flex: none; width: 14px; text-align: center; font: 600 10.5px var(--mono); }
+.mc-git-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; margin-right: 4px; background: currentColor; opacity: .8; }
+.mc-git-m .mc-tree-name, .mc-git-m .mc-git-letter, .mc-git-m .mc-git-dot, .mc-tab.mc-git-m .mc-tab-name { color: #e2c08d; }
+.mc-git-a .mc-tree-name, .mc-git-a .mc-git-letter, .mc-git-a .mc-git-dot, .mc-tab.mc-git-a .mc-tab-name { color: var(--green); }
+.mc-git-d .mc-tree-name, .mc-git-d .mc-git-letter, .mc-git-d .mc-git-dot { color: var(--red); }
+.mc-git-r .mc-tree-name, .mc-git-r .mc-git-letter, .mc-git-r .mc-git-dot { color: var(--usage, #73a7ff); }
+.mc-git-d .mc-tree-name { text-decoration: line-through; }
+.mc-act-badge { position: absolute; right: 6px; bottom: 6px; min-width: 15px; height: 15px; padding: 0 3px; border-radius: 8px; background: var(--accent); color: #fff; font: 700 9px/15px var(--sans, inherit); text-align: center; }
+
+/* Dragging files into folders, and tabs into a new order. */
+.mc-tree-row.drop, .mc-scroll.drop { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.mc-tab { position: relative; }
+.mc-tab.drop-before { box-shadow: inset 2px 0 0 var(--accent); }
+.mc-tab.drop-after { box-shadow: inset -2px 0 0 var(--accent); }
+.mc-tab-touched { position: absolute; inset: 0; pointer-events: none; animation: mc-flash 2.2s ease-out; }
+.mc-newfile .row { gap: 5px; }
+.mc-newfile .row .input { flex: 1 1 0; min-width: 0; height: 24px; }
+
+/* Search: replace, filters, and dismissing results. */
+.mc-search-wrap { display: flex; align-items: flex-start; gap: 2px; padding: 0 10px 0 4px; }
+.mc-search-twist { flex: none; width: 18px; height: 28px; display: flex; align-items: center; justify-content: center; border-radius: 4px; color: var(--dim); }
+.mc-search-twist:hover { background: var(--hover); color: var(--strong); }
+.mc-search-fields { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.mc-search-fields .mc-search-box { padding: 0; }
+.mc-toggle:disabled { opacity: .4; }
+.mc-filters { display: flex; flex-direction: column; gap: 3px; padding: 0 10px 8px 24px; }
+.mc-filters .input { height: 26px; font-size: 12px; margin-bottom: 4px; }
+.mc-hit-file-row, .mc-hit-row { position: relative; }
+.mc-hit-tools { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); display: none; gap: 2px; background: var(--sidebar); }
+.mc-hit-file-row:hover .mc-hit-tools, .mc-hit-row:hover .mc-hit-tools { display: flex; }
+.mc-hit-file-row:hover .mc-count { visibility: hidden; }
+.mc-hit del { background: color-mix(in srgb, var(--red) 28%, transparent); color: var(--strong); text-decoration: line-through; border-radius: 2px; }
+.mc-hit ins { background: color-mix(in srgb, var(--green) 28%, transparent); color: var(--strong); text-decoration: none; border-radius: 2px; }
+
+/* Outline. */
+.mc-outline .mc-tree-row { height: 23px; }
+
+/* Breadcrumbs that open things. */
+.mc-crumb button { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 4px; border-radius: 4px; color: inherit; font-size: inherit; }
+.mc-crumb button:hover { background: var(--hover); color: var(--strong); }
+.mc-crumb-btn.on { color: var(--accent-hi, var(--accent)); }
+
+/* Quick open's hints and the welcome page's recent files. */
+.mc-pal-hints { padding: 0 16px 6px; }
+.mc-recent { display: flex; flex-direction: column; gap: 1px; width: min(440px, 90%); margin-top: 18px; }
+.mc-recent-head { padding: 0 8px 4px; letter-spacing: .06em; font-weight: 600; }
+.mc-recent-row { display: flex; align-items: center; gap: 7px; height: 26px; padding: 0 8px; border-radius: 6px; font-size: 12.5px; color: var(--text); text-align: left; min-width: 0; }
+.mc-recent-row:hover { background: var(--hover); }
+.mc-welcome { overflow: auto; padding: 20px 0; }
+
+/* The terminal panel, maximized over the editor. */
+.mc-panel.max { flex: 1 1 0; }
+.mc-main:has(> .mc-panel.max) > .mc-editor { display: none; }
+.mc-term-tab .tiny { margin-left: 2px; }
+
+/* Status bar: Scout at work. */
+.mc-status-busy { color: var(--accent-hi, var(--accent)); }
+.mc-status-item.accent { color: var(--accent-hi, var(--accent)); }
+
+/* What's in front, ready to quote to Scout. */
+.mc-agent-context { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 12px 0; }
+.mc-chip { display: inline-flex; align-items: center; gap: 4px; height: 22px; max-width: 100%; padding: 0 8px; border-radius: 11px; border: 1px solid var(--border-hi); font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mc-chip:hover { color: var(--strong); background: var(--hover); }
+.mc-chip .mc-ficon { width: 12px; }

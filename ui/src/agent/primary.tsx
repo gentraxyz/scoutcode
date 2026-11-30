@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { invoke } from '../api';
 import { setAgentIcon, dataUrl } from '../logo';
 import { useView } from '../store';
+import { useTranslation } from '../i18n';
 import { Modal, Select, Spinner } from '../widgets';
 import { avatarSvg, Avatar, AvatarStill, ICON_FACES } from './Avatar';
 import { setPrefs, setPrimaryAgent, useAgents, type Agent, type IconFace } from './store';
@@ -80,6 +81,7 @@ const asked = (username: string) => {
 
 /** After signing in: asks which agent is the primary one, once per account on this PC. */
 export function PrimaryPrompt() {
+  const { t } = useTranslation();
   const { hasKey, username } = useView('cfg');
   const list = useAgents((s) => s.list);
   const synced = useAgents((s) => s.synced);
@@ -111,8 +113,8 @@ export function PrimaryPrompt() {
   };
   return (
     <Modal onClose={close} className="primary-dialog">
-      <b className="strong big">Pick your primary agent</b>
-      <p className="small dim">Its face becomes Scout's icon on the taskbar, the Start menu and your desktop. You can change it later in Settings &gt; Agents.</p>
+      <b className="strong big">{t('Primary.pick_title')}</b>
+      <p className="small dim">{t('Primary.prompt_body')}</p>
       <div className="primary-picks">
         {list.map((a) => (
           <button key={a.id} type="button" className={`primary-pick ${a.id === chosen ? 'on' : ''}`} onClick={() => setPick(a.id)}>
@@ -123,8 +125,8 @@ export function PrimaryPrompt() {
       </div>
       {err && <div className="small red">{err}</div>}
       <div className="row end">
-        <button type="button" className="button" disabled={busy} onClick={close}>Keep Scout's logo</button>
-        <button type="button" className="button primary" disabled={busy} onClick={() => void save()}>{busy ? <Spinner /> : 'Make primary'}</button>
+        <button type="button" className="button" disabled={busy} onClick={close}>{t('Primary.keep_logo')}</button>
+        <button type="button" className="button primary" disabled={busy} onClick={() => void save()}>{busy ? <Spinner /> : t('Primary.make_primary')}</button>
       </div>
     </Modal>
   );
@@ -132,6 +134,7 @@ export function PrimaryPrompt() {
 
 /** Settings > Agents: which agent is the primary one. */
 export function PrimarySetting() {
+  const { t } = useTranslation();
   const list = useAgents((s) => s.list) ?? [];
   const primary = usePrimaryAgent();
   const savedFace = useAgents((s) => s.prefs.iconFace ?? 'dot');
@@ -149,13 +152,13 @@ export function PrimarySetting() {
     <div className="agent-setting column">
       <div className="agent-setting">
         <div>
-          <b>Primary agent</b>
-          <div className="tiny dim">Its face is Scout's icon on the taskbar, the Start menu and your desktop.</div>
+          <b>{t('Agent.primary_agent')}</b>
+          <div className="tiny dim">{t('Primary.setting_about')}</div>
         </div>
         <div className="row">
           {primary && <Avatar shape={primary.shape} color={primary.color} size={26} />}
           <Select className="input select" value={primary?.id ?? ''} disabled={!list.length} onChange={(e) => choose(e.target.value || null)}>
-            <option value="">None (Scout's logo)</option>
+            <option value="">{t('Primary.none')}</option>
             {list.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
           </Select>
         </div>
@@ -163,13 +166,13 @@ export function PrimarySetting() {
       {primary && (
         <div className="agent-setting">
           <div>
-            <b>Icon face</b>
-            <div className="tiny dim">Which expression {primary.name} keeps in Scout's Windows icon.</div>
+            <b>{t('Primary.icon_face')}</b>
+            <div className="tiny dim">{t('Primary.face_about', { name: primary.name })}</div>
           </div>
           <div className="row">
             <AvatarStill shape={primary.shape} color={primary.color} face={face} size={26} />
             <Select className="input select" value={face} onChange={(e) => chooseFace(e.target.value as IconFace)}>
-              {ICON_FACES.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+              {ICON_FACES.map((f) => <option key={f.id} value={f.id}>{t(f.name)}</option>)}
             </Select>
           </div>
         </div>

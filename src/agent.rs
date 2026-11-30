@@ -283,6 +283,26 @@ const KEEP_RECENT_RESULTS: usize = 6;
 /// Providers drop a cached prefix after a few idle minutes; editing history after that costs no extra cache miss.
 const CACHE_TTL: Duration = Duration::from_secs(300);
 const STUB: &str = "[Output cleared to save context";
+/// Longest a coding CLI (Copilot, Devin, Codex, Claude Code…) may go without a word while a turn waits on it. They run
+/// their own long commands, so this is generous; past it the CLI has hung and the turn ends instead of looking busy.
+const CLI_IDLE_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+/// Sub-agent steps that still show a spinner when it returned: every step is settled once it's over.
+const SUB_STEP_UNFINISHED: &str = "didn't finish";
+
+fn cli_stalled() -> ApiError {
+    ApiError { message: format!("The agent stopped responding: nothing for {} minutes, so the turn was ended. Send a message to carry on.", CLI_IDLE_TIMEOUT.as_secs() / 60), status: 0, retry_after: None, aborted: false }
+}
+
+/// Marks every step still open (a tool call that never came back, from a failed or stopped sub-agent) as finished.
+fn settle_steps(steps: &mut [tools::AgentStep]) {
+    for s in steps.iter_mut().filter(|s| !s.done) {
+        s.done = true;
+        s.is_error = true;
+        if s.summary.as_deref().is_none_or(str::is_empty) {
+            s.summary = Some(SUB_STEP_UNFINISHED.into());
+        }
+    }
+}
 
 #[cfg(test)]
 #[test]
@@ -1042,7 +1062,8 @@ impl Agent {
                 return self.run_explore(&d, &p, h);
             }
             let run = self.run_subagent(&d, &p, h);
-            let steps = self.sub.take().map(|(_, s)| s).unwrap_or_default();
+            let mut steps = self.sub.take().map(|(_, s)| s).unwrap_or_default();
+            settle_steps(&mut steps);
             let calls = steps.iter().filter(|s| !s.tool.is_empty()).count();
             let mut result = match run {
                 Ok(a) => ToolResult::ok(if a.is_empty() { "(the sub-agent returned nothing)".into() } else { a }, format!("done · {calls} tool call{}", if calls == 1 { "" } else { "s" })),
@@ -1134,7 +1155,8 @@ impl Agent {
             }
             crate::explore::Step::Fallback(text) => h.send(Ev::Status(text)),
         });
-        let steps = self.sub.take().map(|(_, s)| s).unwrap_or_default();
+        let mut steps = self.sub.take().map(|(_, s)| s).unwrap_or_default();
+        settle_steps(&mut steps);
         let mut result = match run {
             Ok(r) => ToolResult::ok(r.text, format!("explored on {} · {} tool call{} · {} files", r.model, r.calls, if r.calls == 1 { "" } else { "s" }, r.files.len())),
             Err(_) if self.cancelled() => ToolResult::err("Interrupted by the user.", "interrupted"),
@@ -1158,6 +1180,9 @@ impl Agent {
         let model = (on_scout && self.cfg.api_key.is_some() && !config::is_sign_in(self.cfg.api_key.as_deref()) && !self.cfg.subagent_model.is_empty()).then(|| self.cfg.subagent_model.clone());
         let cwd = self.session.cwd.clone();
         for _ in 0..60 {
+            if self.cancelled() {
+                return Err(ApiError::aborted());
+            }
             let r = self.request(&messages, true, true, model.clone(), false, h)?;
             let calls = r.tool_calls.clone();
             messages.push(Message::Assistant { content: (!r.content.is_empty()).then(|| r.content.clone()), tool_calls: (!calls.is_empty()).then(|| calls.clone()), reasoning_content: None, model: None, provider: None });
@@ -1241,12 +1266,24 @@ impl Agent {
         let (system, prompt) = crate::copilot::as_prompt(messages);
         let run = crate::copilot::Run::start(&self.cfg, &model, &self.session.cwd, system, prompt, crate::copilot::newest_images(messages), specs).map_err(fail)?;
         let (mut text, mut resets, mut said) = (String::new(), None, false);
+        let (mut heard, mut quiet_since) = (false, Instant::now());
         let result = loop {
+            if std::mem::take(&mut heard) {
+                quiet_since = Instant::now();
+            }
             if self.cancelled() {
                 run.abort();
                 break Err(ApiError::aborted());
             }
-            let Some(msg) = run.next(Duration::from_millis(100)) else { continue };
+            let Some(msg) = run.next(Duration::from_millis(100)) else {
+                // A CLI that has gone silent would leave the chat "working" forever with nothing happening.
+                if quiet_since.elapsed() >= CLI_IDLE_TIMEOUT {
+                    run.abort();
+                    break Err(cli_stalled());
+                }
+                continue;
+            };
+            heard = true;
             match msg {
                 CopilotMsg::Text(t) => {
                     said = true;
@@ -1369,7 +1406,11 @@ impl Agent {
         // A message sent while it works stops its prompt after the step it's on, and is its next prompt: `stepped` is a
         // step just ended, `interrupted` the stop asked for.
         let (mut stepped, mut interrupted) = (false, false);
+        let (mut heard, mut quiet_since) = (false, Instant::now());
         let result = loop {
+            if std::mem::take(&mut heard) {
+                quiet_since = Instant::now();
+            }
             if self.cancelled() {
                 run.abort();
                 break Err(ApiError::aborted());
@@ -1378,7 +1419,15 @@ impl Agent {
                 run.abort();
                 interrupted = true;
             }
-            let Some(msg) = run.next(Duration::from_millis(100)) else { continue };
+            let Some(msg) = run.next(Duration::from_millis(100)) else {
+                // A CLI that has gone silent would leave the chat "working" forever with nothing happening.
+                if quiet_since.elapsed() >= CLI_IDLE_TIMEOUT {
+                    run.abort();
+                    break Err(cli_stalled());
+                }
+                continue;
+            };
+            heard = true;
             match msg {
                 DevinMsg::Text(t) => {
                     said = true;
@@ -1606,7 +1655,11 @@ impl Agent {
         // step just ended, `interrupted` the stop asked for.
         let (mut stepped, mut interrupted) = (false, false);
         let mut retries = 0;
+        let (mut heard, mut quiet_since) = (false, Instant::now());
         let result = loop {
+            if std::mem::take(&mut heard) {
+                quiet_since = Instant::now();
+            }
             if self.cancelled() {
                 run.abort();
                 break Err(ApiError::aborted());
@@ -1615,7 +1668,15 @@ impl Agent {
                 run.abort();
                 interrupted = true;
             }
-            let Some(msg) = run.next(Duration::from_millis(100)) else { continue };
+            let Some(msg) = run.next(Duration::from_millis(100)) else {
+                // A CLI that has gone silent would leave the chat "working" forever with nothing happening.
+                if quiet_since.elapsed() >= CLI_IDLE_TIMEOUT {
+                    run.abort();
+                    break Err(cli_stalled());
+                }
+                continue;
+            };
+            heard = true;
             match msg {
                 CliMsg::Text(t) => {
                     said = true;

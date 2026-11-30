@@ -4,6 +4,7 @@ import { ui, useView } from './store';
 import { Icon, IconButton, MenuItem, Popover, SectionLabel, Spinner } from './widgets';
 import { Hideable, useHidden } from './Hideable';
 import { useListMotion } from './listMotion';
+import { useTranslation } from './i18n';
 
 const norm = (p: string) => p.replaceAll('\\', '/').replace(/\/+$/, '').toLowerCase();
 const sameDir = (a: string, b: string) => norm(a) === norm(b);
@@ -25,9 +26,10 @@ export function useProjectName() {
 
 /** How a chat is doing, as a small mark after its title. Nothing done yet shows no mark; the first that applies wins. */
 export function SessionDot({ s }: { s: SessionInfo }) {
+  const { t } = useTranslation();
   const state = s.waiting ? 'asking' : s.running ? 'working' : s.errored ? 'error' : s.unread ? 'unread' : 'idle';
   if (state === 'idle') return null;
-  const label = { asking: 'Scout needs your answer', working: 'Scout is working', error: 'The last turn ended in an error', unread: 'Finished, not opened yet' }[state];
+  const label = { asking: t('Sidebar.asking'), working: t('Sidebar.working'), error: t('Sidebar.error'), unread: t('Sidebar.unread') }[state];
   const mark = { asking: '?', error: '!', working: '', unread: '' }[state];
   return <span className={`session-dot ${state}`} title={label} aria-label={label}>{mark}</span>;
 }
@@ -51,6 +53,7 @@ const sameRow = (a: RowProps, b: RowProps) => {
 };
 
 export const SessionRow = memo(function SessionRow({ s, current, project, dnd }: RowProps) {
+  const { t } = useTranslation();
   const busy = s.running || s.waiting;
   return (
     <div
@@ -72,16 +75,16 @@ export const SessionRow = memo(function SessionRow({ s, current, project, dnd }:
       </button>
       <span className="row-actions">
         {s.done
-          ? <IconButton icon="back" tip="Move back to Recent" size={24} onClick={() => act('setDone', { id: s.id, done: false })} />
-          : <IconButton icon="check" tip={busy ? 'Scout is still working on this chat' : 'Mark as done'} size={24} disabled={busy} onClick={() => act('setDone', { id: s.id, done: true })} />}
-        <Popover width={160} trigger={(_, toggle) => <IconButton icon="more" tip="More" size={24} onClick={toggle} />}>
+          ? <IconButton icon="back" tip={t('Sidebar.move_back')} size={24} onClick={() => act('setDone', { id: s.id, done: false })} />
+          : <IconButton icon="check" tip={busy ? t('Sidebar.still_working') : t('Sidebar.mark_done')} size={24} disabled={busy} onClick={() => act('setDone', { id: s.id, done: true })} />}
+        <Popover width={160} trigger={(_, toggle) => <IconButton icon="more" tip={t('Sidebar.more')} size={24} onClick={toggle} />}>
           {(close) => (
             <>
               {s.done
-                ? <MenuItem onClick={() => { close(); act('setDone', { id: s.id, done: false }); }}>Move back to Recent</MenuItem>
-                : <MenuItem disabled={busy} onClick={() => { close(); act('setDone', { id: s.id, done: true }); }}>Mark as done</MenuItem>}
+                ? <MenuItem onClick={() => { close(); act('setDone', { id: s.id, done: false }); }}>{t('Sidebar.move_back')}</MenuItem>
+                : <MenuItem disabled={busy} onClick={() => { close(); act('setDone', { id: s.id, done: true }); }}>{t('Sidebar.mark_done')}</MenuItem>}
               {/* The chat Scout is working in stays until it's done. */}
-              <MenuItem disabled={s.running} onClick={() => { close(); ui.set({ deleting: { id: s.id, title: s.title } }); }}>Delete…</MenuItem>
+              <MenuItem disabled={s.running} onClick={() => { close(); ui.set({ deleting: { id: s.id, title: s.title } }); }}>{t('Sidebar.delete')}</MenuItem>
             </>
           )}
         </Popover>
@@ -125,6 +128,7 @@ function ChatList({ done }: { done: boolean }) {
   const sessions = useView('sessions');
   const chat = useView('chat');
   const projectName = useProjectName();
+  const { t } = useTranslation();
   const rows = sessions.filter((s) => !!s.done === done);
   const byId = new Map(rows.map((r) => [r.id, r]));
   const listRef = useRef<HTMLDivElement>(null);
@@ -243,7 +247,7 @@ function ChatList({ done }: { done: boolean }) {
           />
         );
       })}
-      {rows.length === 0 && <div className="small dim no-chats">{done ? 'Nothing marked done yet.' : 'No chats yet. Start one above.'}</div>}
+      {rows.length === 0 && <div className="small dim no-chats">{done ? t('Sidebar.nothing_done') : t('Sidebar.no_chats')}</div>}
       {/* Rows that just left, fading out where they were. React never renders anything in here. */}
       <div ref={motion.ghosts} className="side-ghosts" aria-hidden />
     </div>
@@ -252,6 +256,7 @@ function ChatList({ done }: { done: boolean }) {
 
 /** Chats matching the sidebar search, across every project: titles at once, then text once the search ends. */
 function SearchResults({ query }: { query: string }) {
+  const { t } = useTranslation();
   const sessions = useView('sessions');
   const chat = useView('chat');
   const projectName = useProjectName();
@@ -266,10 +271,10 @@ function SearchResults({ query }: { query: string }) {
   const rows = sessions.filter((s) => (found ? found.has(s.id) : s.title.toLowerCase().includes(q.toLowerCase())));
   return (
     <>
-      <div className="row side-label"><SectionLabel>Results</SectionLabel>{!found && <Spinner size={11} />}</div>
+      <div className="row side-label"><SectionLabel>{t('Sidebar.results')}</SectionLabel>{!found && <Spinner size={11} />}</div>
       <div className="side-scroll">
         {rows.map((s) => <SessionRow key={s.id} s={s} current={s.id === chat.id} project={projectName(s.cwd)} />)}
-        {rows.length === 0 && found && <div className="small dim no-chats">No chats match.</div>}
+        {rows.length === 0 && found && <div className="small dim no-chats">{t('Sidebar.no_match')}</div>}
       </div>
     </>
   );
@@ -277,15 +282,16 @@ function SearchResults({ query }: { query: string }) {
 
 /** Shown in the sidebar when today's daily login reward can be claimed. */
 function DailyRewardBanner() {
+  const { t } = useTranslation();
   const { hasKey } = useView('cfg');
   const { info, busy } = useView('usage');
   const dr = info?.dailyReward;
   if (!hasKey || !dr?.canClaim) return null;
   return (
     <div className="daily-reward-bar">
-      <button type="button" className="daily-reward-info grow min0" onClick={() => ui.set({ usageOpen: true })} title="Open Usage & rewards">
-        <div className="strong small ellipsis">Daily reward · Day {dr.nextDay}</div>
-        <div className="tiny dim ellipsis">+{usd(dr.amount)} to your balance</div>
+      <button type="button" className="daily-reward-info grow min0" onClick={() => ui.set({ usageOpen: true })} title={t('Sidebar.open_usage')}>
+        <div className="strong small ellipsis">{t('Sidebar.daily_reward', { n: dr.nextDay })}</div>
+        <div className="tiny dim ellipsis">{t('Sidebar.to_balance', { amount: usd(dr.amount) })}</div>
       </button>
       <button
         type="button"
@@ -293,7 +299,7 @@ function DailyRewardBanner() {
         disabled={busy}
         onClick={() => act('usageChange', { body: { action: 'claim-daily-reward' }, said: `Claimed ${usd(dr.amount)} daily login reward (day ${dr.nextDay}).` })}
       >
-        Claim {usd(dr.amount)}
+        {t('Sidebar.claim', { amount: usd(dr.amount) })}
       </button>
     </div>
   );
@@ -301,16 +307,17 @@ function DailyRewardBanner() {
 
 /** Shown in the sidebar when a Scout Season reward is unlocked and not claimed yet. */
 function SeasonRewardBanner() {
+  const { t } = useTranslation();
   const { hasKey } = useView('cfg');
   const season = useView('usage').info?.season;
   if (!hasKey || !season?.season || !season.claimable) return null;
   return (
     <div className="daily-reward-bar">
-      <button type="button" className="daily-reward-info grow min0" onClick={() => ui.set({ seasonOpen: true })} title="Open the Scout Season">
-        <div className="strong small ellipsis">{season.season.name} · Tier {season.season.tier}</div>
-        <div className="tiny dim ellipsis">{season.claimable === 1 ? 'A reward is' : `${season.claimable} rewards are`} ready to claim</div>
+      <button type="button" className="daily-reward-info grow min0" onClick={() => ui.set({ seasonOpen: true })} title={t('Sidebar.open_season')}>
+        <div className="strong small ellipsis">{t('Sidebar.season_tier', { name: season.season.name, tier: season.season.tier })}</div>
+        <div className="tiny dim ellipsis">{season.claimable === 1 ? t('Sidebar.reward_one') : t('Sidebar.reward_many', { n: season.claimable })}</div>
       </button>
-      <button type="button" className="button primary compact" onClick={() => ui.set({ seasonOpen: true })}>Open</button>
+      <button type="button" className="button primary compact" onClick={() => ui.set({ seasonOpen: true })}>{t('Sidebar.open')}</button>
     </div>
   );
 }
@@ -329,7 +336,10 @@ export function openChatSearch() {
 
 /** The Code section of the sidebar: New chat, search and your chats. It sits under your agents on the home page and
  *  fills the same column on the Code screen (see AgentSidebar). */
-export function CodeSection({ label = 'Code', newLabel = 'New chat' }: { label?: string; newLabel?: string } = {}) {
+export function CodeSection({ label, newLabel }: { label?: string; newLabel?: string } = {}) {
+  const { t } = useTranslation();
+  const shownLabel = label ?? t('Sidebar.code');
+  const shownNewLabel = newLabel ?? t('Sidebar.new_chat');
   const [search, setSearchState] = useState(lastSearch);
   const setSearch = (s: string) => { lastSearch = s; setSearchState(s); };
   // The search box only shows once the search button is pressed (or Ctrl+K); Esc, the button or its X closes it.
@@ -355,42 +365,42 @@ export function CodeSection({ label = 'Code', newLabel = 'New chat' }: { label?:
   return (
     <div className="side-code">
       <div className="side-head" data-tauri-drag-region>
-        <SectionLabel>{label}</SectionLabel>
+        <SectionLabel>{shownLabel}</SectionLabel>
         <span className="grow" data-tauri-drag-region />
         <Hideable id="side.search">
-          <IconButton icon="search" tip="Search chats (Ctrl+K)" active={searchOpen} onClick={() => {
+          <IconButton icon="search" tip={t('Sidebar.search_tip')} active={searchOpen} onClick={() => {
             if (searchOpen) return closeSearch();
             setSearchOpen(true);
           }} />
         </Hideable>
       </div>
       <Hideable id="side.newChat"><button type="button" className="new-chat" onClick={() => { ui.set({ page: 'chat' }); act('newChat'); }}>
-        <Icon name="plus" /><span className="grow">{newLabel}</span><span className="tiny dim">Ctrl+N</span>
+        <Icon name="plus" /><span className="grow">{shownNewLabel}</span><span className="tiny dim">Ctrl+N</span>
       </button></Hideable>
       {searchOpen && !hidden.includes('side.search') && (
         <div className="side-search">
           <Icon name="search" />
           <input
             autoFocus
-            placeholder="Search chats"
+            placeholder={t('Sidebar.search_placeholder')}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeSearch(); } }}
           />
-          <IconButton icon="close" tip="Close search" size={24} onClick={closeSearch} />
+          <IconButton icon="close" tip={t('Sidebar.close_search')} size={24} onClick={closeSearch} />
         </div>
       )}
       {searching ? <SearchResults query={search} /> : (
         <>
           <div className="row side-label">
             {showDone
-              ? <button type="button" className="side-back" onClick={() => setShowDone(false)}><Icon name="back" size={13} /><SectionLabel>Done</SectionLabel></button>
-              : <SectionLabel>Recent</SectionLabel>}
+              ? <button type="button" className="side-back" onClick={() => setShowDone(false)}><Icon name="back" size={13} /><SectionLabel>{t('Sidebar.done')}</SectionLabel></button>
+              : <SectionLabel>{t('Sidebar.recent')}</SectionLabel>}
           </div>
           <ChatList key={showDone ? 'done' : 'recent'} done={showDone} />
           {!showDone && (
-            <button type="button" className="done-footer" onClick={() => setShowDone(true)} title="Chats you marked as done">
-              <span className="grow">Done</span>
+            <button type="button" className="done-footer" onClick={() => setShowDone(true)} title={t('Sidebar.done_tip')}>
+              <span className="grow">{t('Sidebar.done')}</span>
               <span className="dim">{doneCount}</span>
               <Icon name="chevronRight" size={13} />
             </button>

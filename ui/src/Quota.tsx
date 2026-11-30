@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { act, openExternal, shortDate, usd, type QuotaMeter, type QuotaSnapshot, type View } from './api';
 import { ui, useCore, useView } from './store';
 import { Icon } from './widgets';
+import { t, useTranslation, type TranslationKey } from './i18n';
 
 /** How each provider tells Scout its limits: Scout can ask, it says so in its answers, or it doesn't say. */
 const HOW: Record<string, 'asks' | 'answers' | 'never'> = {
@@ -10,31 +11,40 @@ const HOW: Record<string, 'asks' | 'answers' | 'never'> = {
   devin: 'never', kiro: 'never', antigravity: 'never', vibe: 'never', opencode: 'never',
 };
 
-const TIERS: Record<string, string> = { guest: 'Without an account', desktop: 'Without an account', starter: 'Free account', paying: 'Account with money' };
+const TIERS: Record<string, TranslationKey> = {
+  guest: 'Quota.tier_no_account',
+  desktop: 'Quota.tier_no_account',
+  starter: 'Quota.tier_free',
+  paying: 'Quota.tier_paying',
+};
+/** A plan's tier name in the interface language; a tier Scout doesn't know is shown as it comes. */
+const tierName = (tier: string, tr: (key: TranslationKey) => string) => (TIERS[tier] ? tr(TIERS[tier]) : tier);
 
 const amount = (n: number, unit: QuotaMeter['unit']) => (unit === 'USD' ? usd(n) : unit === '%' ? `${Math.round(n)}%` : Math.round(n).toLocaleString());
 
 /** "312 of 400 left", "$7.50 of $10.00 left", "60% left", "Unlimited". */
 export function meterText(m: QuotaMeter): string {
-  if (m.left === null) return m.note ?? 'Unknown';
-  if (m.unit === '%') return `${amount(m.left, '%')} left`;
-  return m.limit !== null ? `${amount(m.left, m.unit)} of ${amount(m.limit, m.unit)} left` : `${amount(m.left, m.unit)} left`;
+  if (m.left === null) return m.note ?? t('Quota.unknown');
+  if (m.unit === '%') return t('Quota.left', { n: amount(m.left, '%') });
+  return m.limit !== null
+    ? t('Quota.of_left', { left: amount(m.left, m.unit), limit: amount(m.limit, m.unit) })
+    : t('Quota.left', { n: amount(m.left, m.unit) });
 }
 
 /** "resets in 40s", "resets in 3h", "resets Nov 5". */
 function resetText(at: number | null, now: number): string | null {
   if (at === null || !Number.isFinite(at)) return null;
   const s = Math.round((at - now) / 1000);
-  if (s <= 0) return 'reset now';
-  if (s < 90) return `resets in ${s}s`;
-  if (s < 5400) return `resets in ${Math.round(s / 60)} min`;
-  if (s < 86_400) return `resets in ${Math.round(s / 3600)}h`;
-  return `resets ${shortDate(new Date(at).toISOString().slice(0, 10))}`;
+  if (s <= 0) return t('Quota.reset_now');
+  if (s < 90) return t('Quota.resets_in_s', { n: s });
+  if (s < 5400) return t('Quota.resets_in_min', { n: Math.round(s / 60) });
+  if (s < 86_400) return t('Quota.resets_in_h', { n: Math.round(s / 3600) });
+  return t('Quota.resets_on', { date: shortDate(new Date(at).toISOString().slice(0, 10)) });
 }
 
 function ago(at: number, now: number): string {
   const s = Math.max(0, Math.round((now - at) / 1000));
-  return s < 60 ? 'just now' : s < 3600 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)}h ago`;
+  return s < 60 ? t('Quota.just_now') : s < 3600 ? t('Quota.ago_min', { n: Math.round(s / 60) }) : t('Quota.ago_h', { n: Math.round(s / 3600) });
 }
 
 /** Ticks every few seconds, so "resets in" and "ago" stay true. */
@@ -98,18 +108,19 @@ export function useFreeLimit(): { top: QuotaMeter; snapshots: QuotaSnapshot[] } 
 
 /** The free model's limits, with every provider's limits a click away. Opened from the composer's usage ring. */
 export function FreeLimits({ snapshots, close }: { snapshots: QuotaSnapshot[]; close: () => void }) {
+  const { t } = useTranslation();
   const now = useNow();
   const tier = snapshots[0]?.tier;
   return (
     <div className="stack">
-      <b className="strong">Limits{tier ? ` · ${TIERS[tier] ?? tier}` : ''}</b>
+      <b className="strong">{t('Quota.limits')}{tier ? ` · ${tierName(tier, t)}` : ''}</b>
       {snapshots.map((s) => (
         <div key={s.account ?? ''} className="stack">
           {s.account && <div className="tiny muted">{s.account}</div>}
           {s.meters.map((m) => <MeterRow key={m.label} m={m} now={now} />)}
         </div>
       ))}
-      <button type="button" className="link small quota-all" onClick={() => { close(); ui.set({ usageOpen: true }); }}>Every provider's limits</button>
+      <button type="button" className="link small quota-all" onClick={() => { close(); ui.set({ usageOpen: true }); }}>{t('Quota.every_provider')}</button>
     </div>
   );
 }
@@ -145,16 +156,17 @@ export function useUsageShare(): { frac: number; low: boolean; tip: string } {
     return { frac, low: frac >= 0.9, tip: `${plan.top.label}: ${meterText(plan.top)}` };
   }
   const frac = b !== undefined && b >= 0 && totals.cost + b > 0 ? Math.min(1, totals.cost / (totals.cost + b)) : 0;
-  return { frac, low: false, tip: b !== undefined && b >= 0 ? `${usd(b)} left` : '' };
+  return { frac, low: false, tip: b !== undefined && b >= 0 ? t('Quota.left', { n: usd(b) }) : '' };
 }
 
 /** Every meter of a provider's snapshots, for a popover. */
 export function PlanLimits({ snapshots }: { snapshots: QuotaSnapshot[] }) {
+  const { t } = useTranslation();
   const now = useNow();
   const tier = snapshots[0]?.tier;
   return (
     <div className="stack">
-      <b className="strong">Plan limits{tier ? ` · ${TIERS[tier] ?? tier}` : ''}</b>
+      <b className="strong">{t('Quota.plan_limits')}{tier ? ` · ${tierName(tier, t)}` : ''}</b>
       {snapshots.map((s) => (
         <div key={s.account ?? ''} className="stack">
           {s.account && <div className="tiny muted">{s.account}</div>}
@@ -191,6 +203,7 @@ function linkedProviders(cfg: View['cfg'], additional: { id: string; name: strin
 
 /** Settings > Usage: what each provider has said about its limits. */
 export function ProviderQuotas() {
+  const { t } = useTranslation();
   const cfg = useView('cfg');
   const quotas = useView('quotas');
   const { plans, additionalProviders } = useCore((s) => s.statics);
@@ -201,10 +214,10 @@ export function ProviderQuotas() {
   return (
     <div className="stack quota-providers">
       <div className="row">
-        <b className="strong grow">Limits by provider</b>
-        <button type="button" className="button" onClick={() => act('quotaRefresh')}><Icon name="refresh" size={13} />Refresh</button>
+        <b className="strong grow">{t('Quota.limits_by_provider')}</b>
+        <button type="button" className="button" onClick={() => act('quotaRefresh')}><Icon name="refresh" size={13} />{t('Quota.refresh')}</button>
       </div>
-      <div className="tiny dim">What each provider last told Scout. Some only say in their answers, so they show after the next request.</div>
+      <div className="tiny dim">{t('Quota.what_each_told')}</div>
       {providers.map((p) => {
         const mine = quotas.filter((s) => s.provider === p.id);
         const how = HOW[p.id] ?? 'answers';
@@ -213,7 +226,7 @@ export function ProviderQuotas() {
           <div key={p.id} className="quota-provider stack">
             <div className="row">
               <span className="strong grow">{p.name}</span>
-              {mine[0]?.tier && <span className="tiny muted">{TIERS[mine[0].tier] ?? mine[0].tier}</span>}
+              {mine[0]?.tier && <span className="tiny muted">{tierName(mine[0].tier, t)}</span>}
               {mine.length > 0 && <span className="tiny dim">{ago(Math.max(...mine.map((s) => s.at)), now)}</span>}
             </div>
             {mine.map((s) => (
@@ -225,11 +238,11 @@ export function ProviderQuotas() {
             {mine.length === 0 && (
               <div className="small dim">
                 {how === 'never'
-                  ? `${p.name} doesn't tell Scout its limits.`
+                  ? t('Quota.never_tells', { name: p.name })
                   : how === 'asks'
-                    ? 'Asking…'
-                    : `Shows after ${p.name} answers a request, if it sends its limits.`}
-                {plan && <> <button type="button" className="link small" onClick={() => openExternal(plan)}>See your plan</button></>}
+                    ? t('Quota.asking')
+                    : t('Quota.shows_after', { name: p.name })}
+                {plan && <> <button type="button" className="link small" onClick={() => openExternal(plan)}>{t('Quota.see_plan')}</button></>}
               </div>
             )}
           </div>

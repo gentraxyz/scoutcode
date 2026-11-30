@@ -9,6 +9,7 @@ import { ModelChip } from '../ModelMenu';
 import { CodeSection } from '../Sidebar';
 import { Markdown } from '../Transcript';
 import { WorkingOn } from '../WorkingOn';
+import { useTranslation } from '../i18n';
 import { ui, useView } from '../store';
 import { Icon, IconButton } from '../widgets';
 import { Avatar } from './Avatar';
@@ -26,17 +27,18 @@ export function openCodeAgent(id: string) {
 
 /** The Code agent's row at the top of the Agents list. */
 export function CodeAgentItem({ on }: { on: boolean }) {
+  const { t } = useTranslation();
   const { busy, status, messages } = useView('codeAgent');
   const sessions = useView('sessions');
   const working = sessions.filter((s) => s.running).length;
   const last = messages.filter((m) => m.role === 'agent' || m.role === 'started' || m.role === 'confirm').at(-1);
   const waiting = last?.role === 'confirm' && last.launch?.state === 'pending';
-  const sub = busy ? status || 'Thinking…' : waiting ? 'Waiting for you to confirm a Code Agent' : working ? `${working} Code Agent${working === 1 ? '' : 's'} working` : last ? (last.role === 'started' || last.launch?.state === 'approved' ? `Started: ${last.text}` : last.text) : 'Starts Code Agents after you confirm';
+  const sub = busy ? status || t('CodeAgent.thinking') : waiting ? t('CodeAgent.waiting_confirm') : working ? t(working === 1 ? 'CodeAgent.working_one' : 'CodeAgent.working_many', { n: working }) : last ? (last.role === 'started' || last.launch?.state === 'approved' ? t('CodeAgent.started', { text: last.text }) : last.text) : t('CodeAgent.starts_after_confirm');
   return (
     <button type="button" className={`agent-item code-agent-item ${on ? 'on' : ''}`} onClick={() => ui.set({ page: 'code' })}>
       <Avatar shape="code" color={CODE_AGENT_COLOR} status={busy ? 'thinking' : working ? 'working' : 'idle'} kind="code" size={32} />
       <span className="agent-item-text">
-        <span className="agent-item-name">Code</span>
+        <span className="agent-item-name">{t('CodeAgent.name')}</span>
         <span className={`agent-item-sub ${busy || working ? 'st-working' : ''}`}>{sub}</span>
       </span>
     </button>
@@ -62,6 +64,7 @@ export function CodeAgentPage() {
 }
 
 function CodeAgentChat({ signedIn }: { signedIn: boolean }) {
+  const { t } = useTranslation();
   const { messages, busy, status } = useView('codeAgent');
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
@@ -75,14 +78,14 @@ function CodeAgentChat({ signedIn }: { signedIn: boolean }) {
       <header className="agent-head">
         <Avatar shape="code" color={CODE_AGENT_COLOR} status={busy ? 'thinking' : 'idle'} kind="code" size={30} />
         <div className="agent-head-text">
-          <b>Code</b>
+          <b>{t('CodeAgent.name')}</b>
           <span className="tiny dim ellipsis">
-            Starts Code Agents after you confirm
+            {t('CodeAgent.starts_after_confirm')}
             {busy && status && <> · <span className="st-working">{status}</span></>}
           </span>
         </div>
         <span className="grow" />
-        {busy && <IconButton icon="stop" tip="Stop what it’s doing" size={28} onClick={() => act('codeStop')} />}
+        {busy && <IconButton icon="stop" tip={t('CodeAgent.stop_tip')} size={28} onClick={() => act('codeStop')} />}
       </header>
       <div
         className="agent-scroll"
@@ -96,8 +99,8 @@ function CodeAgentChat({ signedIn }: { signedIn: boolean }) {
           {!messages.length && !busy && (
             <div className="agent-hero">
               <Avatar shape="code" color={CODE_AGENT_COLOR} status="idle" kind="code" size={96} />
-              <b>Code</b>
-              <span className="dim">Tell me what to build or fix. I’ll set up a Code Agent, and you confirm the folder, model and prompt before it starts.</span>
+              <b>{t('CodeAgent.name')}</b>
+              <span className="dim">{t('CodeAgent.hero')}</span>
             </div>
           )}
           {messages.map((m, i) => (
@@ -150,6 +153,7 @@ function ConfirmWidget({ m }: { m: CodeAgentMsg }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const lock = useRef(false);
+  const { t } = useTranslation();
   const decide = async (approve: boolean, v?: { folder: string; key: string; provider: string; prompt: string }) => {
     if (lock.current) return;
     lock.current = true;
@@ -168,7 +172,7 @@ function ConfirmWidget({ m }: { m: CodeAgentMsg }) {
     return (
       <div className="code-confirm cancelled">
         <Icon name="close" size={14} />
-        <span>Cancelled. Nothing started.</span>
+        <span>{t('CodeAgent.cancelled')}</span>
       </div>
     );
   }
@@ -177,7 +181,7 @@ function ConfirmWidget({ m }: { m: CodeAgentMsg }) {
     <div className="code-confirm pending">
       <div className="agent-card-head">
         <Icon name="code" size={14} />
-        <span>Confirm before it starts</span>
+        <span>{t('CodeAgent.confirm_before')}</span>
       </div>
       <CodeConfirmForm
         initial={{ folder: launch.folder, key: launch.key, provider: launch.provider, label: launch.label, prompt: launch.prompt }}
@@ -198,6 +202,7 @@ function StartedWidget({ m }: { m: CodeAgentMsg }) {
 function CodeComposer({ signedIn, busy }: { signedIn: boolean; busy: boolean }) {
   const [text, setText] = useState('');
   const area = useRef<HTMLTextAreaElement>(null);
+  const { t } = useTranslation();
   useEffect(() => area.current?.focus(), []);
   const send = () => {
     const t = text.trim();
@@ -216,8 +221,8 @@ function CodeComposer({ signedIn, busy }: { signedIn: boolean; busy: boolean }) 
     <div className="agent-composer code-agent-composer">
       {!signedIn && (
         <div className="code-agent-signin tiny">
-          <span className="grow">Sign in to ScoutCode to talk to the Code agent. Your Code Agents on the right still work without it.</span>
-          <button type="button" className="button compact" onClick={() => ui.set({ onboarding: true, onboardingMode: 'agent' })}>Sign in</button>
+          <span className="grow">{t('CodeAgent.signin_note')}</span>
+          <button type="button" className="button compact" onClick={() => ui.set({ onboarding: true, onboardingMode: 'agent' })}>{t('CodeAgent.sign_in')}</button>
         </div>
       )}
       <div className="agent-composer-box">
@@ -226,16 +231,16 @@ function CodeComposer({ signedIn, busy }: { signedIn: boolean; busy: boolean }) 
           rows={1}
           value={text}
           disabled={!signedIn}
-          placeholder={busy ? 'Message Code (it hears you once it’s done with this step)…' : 'What should we build?'}
+          placeholder={busy ? t('CodeAgent.placeholder_busy') : t('CodeAgent.placeholder')}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={key}
         />
-        <button type="button" className="agent-send" aria-label="Send" disabled={!text.trim() || !signedIn} onClick={send}>
+        <button type="button" className="agent-send" aria-label={t('CodeAgent.send')} disabled={!text.trim() || !signedIn} onClick={send}>
           <Icon name="arrowUp" size={16} />
         </button>
       </div>
       {/* For the Code Agents it starts, not for the Code agent itself. */}
-      <div className="code-agent-controls" title="Where and how the Code Agents it starts work">
+      <div className="code-agent-controls" title={t('CodeAgent.controls_tip')}>
         <WorkingOn />
         <ModelChip />
         <ComposerSettings />

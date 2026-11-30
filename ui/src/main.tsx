@@ -8,6 +8,7 @@ import { connect } from './store';
 import { startUiLog, uiLog } from './uiLog';
 import { installTooltips } from './Tooltip';
 import { installLinuxPaste } from './clipboard';
+import { useTranslation } from './i18n';
 import './styles.css';
 import './theme';
 
@@ -37,13 +38,14 @@ else connect().then(() => {
 });
 
 function StartupError({ error }: { error: unknown }) {
-  const text = `${error instanceof Error ? `${error.name}: ${error.message}\n\n${error.stack ?? ''}` : String(error)}\n\nUser agent: ${navigator.userAgent}`;
+  const { t } = useTranslation();
+  const text =`${error instanceof Error ? `${error.name}: ${error.message}\n\n${error.stack ?? ''}` : String(error)}\n\nUser agent: ${navigator.userAgent}`;
   return (
     <div className="error-screen root" role="alert">
-      <b className="strong">Scout couldn't start</b>
-      <p className="small dim">Copy the details below and send them to us on Discord, so we can fix it.</p>
+      <b className="strong">{t('main.startup_heading')}</b>
+      <p className="small dim">{t('main.send_details')}</p>
       <pre className="error-details">{text}</pre>
-      <div className="row"><button type="button" className="button primary" onClick={() => location.reload()}>Try again</button></div>
+      <div className="row"><button type="button" className="button primary" onClick={() => location.reload()}>{t('main.try_again')}</button></div>
     </div>
   );
 }

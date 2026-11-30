@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { useEffect, useState } from 'react';
 import { act } from './api';
+import { useTranslation } from './i18n';
 import { useView } from './store';
 import { CopyButton, Select, Spinner } from './widgets';
 
@@ -48,6 +49,7 @@ const NO_EXTENSION_SECS = 20;
  * browser extension does it. Signing in to ScoutCode, and the final Link, stay with the user.
  */
 export function ClaudeSetup({ address, disabled, bare, bot = 'claude' }: { address: string; disabled?: boolean; bare?: boolean; bot?: SetupBot }) {
+  const { t } = useTranslation();
   const [job, setS] = useState<SetupStatus>({ state: 'idle' });
   // Scout runs one setup at a time: one for another chatbot shows as nothing here.
   const s: SetupStatus = (job.bot ?? 'claude') === bot ? job : { state: 'idle' };
@@ -73,8 +75,8 @@ export function ClaudeSetup({ address, disabled, bare, bot = 'claude' }: { addre
     let on = true;
     const tick = () => invoke<SetupStatus>('claude_setup_status').then((x) => on && setS(x), () => {});
     tick();
-    const t = setInterval(tick, active ? 1000 : 4000);
-    return () => { on = false; clearInterval(t); };
+    const timer = setInterval(tick, active ? 1000 : 4000);
+    return () => { on = false; clearInterval(timer); };
   }, [active]);
 
   const start = () => {
@@ -88,62 +90,62 @@ export function ClaudeSetup({ address, disabled, bare, bot = 'claude' }: { addre
   const setUpExtension = () => invoke<string>('claude_setup_extension').then(setFolder, (e) => setError(String(e)));
   const noExtension = s.mode === 'extension' && s.state === 'waiting' && !s.extensionSeen && (s.waitedSecs ?? 0) >= NO_EXTENSION_SECS;
   const finish = s.label === `Added to ${site}`
-    ? `Finish in the ScoutCode window ${site} opened: sign in if it asks, then approve Link.`
+    ? t('ClaudeSetup.finish_added', { site })
     : /^already/i.test(s.label ?? '')
-      ? `${site} already has Scout. If it isn't linked yet, connect it there and approve Link in ScoutCode.`
-      : 'Click Connect next to Scout on claude.ai, sign in to ScoutCode, then approve Link.';
+      ? t('ClaudeSetup.finish_already', { site })
+      : t('ClaudeSetup.finish_default');
 
   return (
     <div className="stack">
       <div className="row">
         {/* `bare`: the place showing it already says what it does. */}
         <div className="stack tight grow min0">
-          {!bare && <b className="strong small">Add to {site} for me</b>}
+          {!bare && <b className="strong small">{t('ClaudeSetup.add_to_site', { site })}</b>}
           <span className="tiny dim">{bare
-            ? `Opens ${site} and adds Scout while you watch. Hands off the browser until it’s done (Esc pauses).${bot === 'gemini' ? ' It accepts Gemini’s notice and Google’s account link for you;' : ''} You click Link at the end.`
-            : `Opens ${site} in your browser and adds the connector while you watch, with Scout's own cursor. The browser ignores your clicks and keys while it works; press Esc or Pause to take over.${bot === 'gemini' ? ' It ticks Gemini’s notice about custom apps and agrees to Google’s account link for you.' : ''} You approve the final Link yourself.`}</span>
+            ? t(bot === 'gemini' ? 'ClaudeSetup.bare_hint_gemini' : 'ClaudeSetup.bare_hint', { site })
+            : t(bot === 'gemini' ? 'ClaudeSetup.full_hint_gemini' : 'ClaudeSetup.full_hint', { site })}</span>
         </div>
         {active && native && s.state === 'running' && (
-          <button type="button" className="button compact" onClick={() => pause(!s.paused)}>{s.paused ? 'Resume' : 'Pause'}</button>
+          <button type="button" className="button compact" onClick={() => pause(!s.paused)}>{s.paused ? t('ClaudeSetup.resume') : t('ClaudeSetup.pause')}</button>
         )}
         {active
-          ? <button type="button" className="button compact" onClick={stop}>Stop</button>
-          : <button type="button" className="button compact primary" disabled={disabled} onClick={start}>{s.state === 'done' ? 'Run again' : 'Start'}</button>}
+          ? <button type="button" className="button compact" onClick={stop}>{t('ClaudeSetup.stop')}</button>
+          : <button type="button" className="button compact primary" disabled={disabled} onClick={start}>{s.state === 'done' ? t('ClaudeSetup.run_again') : t('ClaudeSetup.start')}</button>}
       </div>
       {browsers.length > 0 && (
         <label className="row tiny dim">
-          <span>Browser</span>
+          <span>{t('ClaudeSetup.browser')}</span>
           <Select className="input select compact" value={chosen} disabled={active} onChange={(e) => pick(e.target.value)}>
-            <option value="">{fallback ? `Default (${fallback.name})` : 'Default browser'}</option>
+            <option value="">{fallback ? t('ClaudeSetup.default_browser_named', { name: fallback.name }) : t('ClaudeSetup.default_browser')}</option>
             {others.map((b) => <option key={b.path} value={b.path}>{b.name}</option>)}
           </Select>
         </label>
       )}
-      {s.state === 'waiting' && !noExtension && <div className="row tiny dim"><Spinner />Couldn't find the browser in front, so Scout is waiting for the Scout extension on {site}…</div>}
+      {s.state === 'waiting' && !noExtension && <div className="row tiny dim"><Spinner />{t('ClaudeSetup.waiting_extension', { site })}</div>}
       {s.state === 'running' && (s.paused
-        ? <div className="tiny dim">{s.note || 'Paused.'}</div>
-        : <div className="row tiny dim"><Spinner /><span className="ellipsis">{s.label || `Adding Scout on ${site}…`}</span></div>)}
+        ? <div className="tiny dim">{s.note || t('ClaudeSetup.paused')}</div>
+        : <div className="row tiny dim"><Spinner /><span className="ellipsis">{s.label || t('ClaudeSetup.adding_on', { site })}</span></div>)}
       {s.state === 'done' && (/completely ready/i.test(s.label ?? '')
-        ? <div className="tiny green">{site} is completely ready. Scout opened a new chat there: ask it to work on your project.</div>
+        ? <div className="tiny green">{t('ClaudeSetup.completely_ready', { site })}</div>
         : /linked to scout/i.test(s.label ?? '')
-        ? <div className="tiny green">{site} is linked to Scout. Turn the link on here, then ask {site} to work on your project.</div>
-        : <div className="tiny green">Added to {site}. {s.label && /^waiting/i.test(s.label) ? 'Finish in the ScoutCode window.' : finish}</div>)}
-      {s.state === 'failed' && <div className="tiny red">{s.error || 'The setup stopped.'}</div>}
-      {s.state === 'stopped' && <div className="tiny dim">Stopped.</div>}
+        ? <div className="tiny green">{t('ClaudeSetup.linked', { site })}</div>
+        : <div className="tiny green">{t('ClaudeSetup.added_to', { site })} {s.label && /^waiting/i.test(s.label) ? t('ClaudeSetup.finish_in_window') : finish}</div>)}
+      {s.state === 'failed' && <div className="tiny red">{s.error || t('ClaudeSetup.setup_stopped')}</div>}
+      {s.state === 'stopped' && <div className="tiny dim">{t('ClaudeSetup.stopped')}</div>}
       {noExtension && (
         <div className="card-note">
-          <div className="small"><b className="strong">Scout couldn't work the browser itself, and hasn't heard from the Scout extension.</b> <span className="dim">Keep {site} in front and press Start again, or install the extension below and open <span className="mono">{CONNECTORS}</span> in that browser.</span></div>
+          <div className="small"><b className="strong">{t('ClaudeSetup.no_ext_title')}</b> <span className="dim">{t('ClaudeSetup.no_ext_keep', { site })} <span className="mono">{CONNECTORS}</span> {t('ClaudeSetup.no_ext_browser')}</span></div>
         </div>
       )}
       <details className="stack tight" open={noExtension || undefined}>
-        <summary className="small">If that doesn't work: the Scout browser extension (Chrome or Edge)</summary>
+        <summary className="small">{t('ClaudeSetup.extension_summary')}</summary>
         <ol className="small ds-steps">
-          <li><button type="button" className="button compact" onClick={setUpExtension}>Set up the extension</button> <span className="dim">writes it to a folder and shows it.</span></li>
-          <li>Open <span className="mono">chrome://extensions</span> or <span className="mono">edge://extensions</span>, and turn on Developer mode.</li>
-          <li>Click Load unpacked and pick that folder. If Scout is already there, click its Reload instead.</li>
-          <li>Press Start above. If Scout can't work the browser itself, the extension takes over on <span className="mono">{CONNECTORS}</span>.</li>
+          <li><button type="button" className="button compact" onClick={setUpExtension}>{t('ClaudeSetup.setup_extension')}</button> <span className="dim">{t('ClaudeSetup.writes_folder')}</span></li>
+          <li>{t('ClaudeSetup.step_open')} <span className="mono">chrome://extensions</span> {t('ClaudeSetup.step_or')} <span className="mono">edge://extensions</span>{t('ClaudeSetup.step_dev_mode')}</li>
+          <li>{t('ClaudeSetup.step_load')}</li>
+          <li>{t('ClaudeSetup.step_press_start')} <span className="mono">{CONNECTORS}</span>.</li>
         </ol>
-        {(folder || s.extensionPath) && <div className="row wrap tiny dim"><span className="mono ellipsis grow">{folder ?? s.extensionPath}</span><CopyButton text={(folder ?? s.extensionPath)!} label="Copy path" /></div>}
+        {(folder || s.extensionPath) && <div className="row wrap tiny dim"><span className="mono ellipsis grow">{folder ?? s.extensionPath}</span><CopyButton text={(folder ?? s.extensionPath)!} label={t('ClaudeSetup.copy_path')} /></div>}
       </details>
       {error && <div className="tiny red">{error}</div>}
     </div>

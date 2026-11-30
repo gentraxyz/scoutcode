@@ -79,7 +79,8 @@ export type Message = {
   id: number;
   role: 'user' | 'agent' | 'card';
   text: string;
-  data: (Card & { files?: undefined }) | { files: AgentFile[] } | null;
+  /** User messages: their attachments, and the emoji the agent reacted with. */
+  data: (Card & { files?: undefined; reactions?: undefined }) | { files?: AgentFile[]; reactions?: string[] } | null;
   created_at: string;
   /** Only on this PC: a message still on its way, or one that didn't make it (with why). */
   local?: { state: 'sending' | 'failed'; error?: string };

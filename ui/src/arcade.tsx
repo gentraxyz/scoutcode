@@ -1,5 +1,6 @@
 // What the canvas games share: saved bests, little synth sounds, the theme's colours and a crisp canvas.
 import { useState } from 'react';
+import { useTranslation } from './i18n';
 import { IconButton } from './widgets';
 
 export function loadNum(key: string) {
@@ -134,6 +135,7 @@ export function loop(step: (dt: number) => void, draw: (now: number) => void) {
 
 /** Turns the games' sounds on and off, for every game at once. */
 export function SoundToggle() {
+  const { t } = useTranslation();
   const [on, setOn] = useState(isSoundOn);
-  return <IconButton icon={on ? 'volume' : 'volumeOff'} tip={on ? 'Mute' : 'Sound on'} size={26} onClick={() => { setSound(!on); setOn(!on); }} />;
+  return <IconButton icon={on ? 'volume' : 'volumeOff'} tip={on ? t('arcade.mute') : t('arcade.sound_on')} size={26} onClick={() => { setSound(!on); setOn(!on); }} />;
 }

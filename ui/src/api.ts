@@ -303,6 +303,14 @@ export function usd(v: number | null | undefined): string {
   return Math.abs(Number(cents) - n) < 1e-9 ? `$${cents}` : `$${money(n)}`;
 }
 
+/** Share of a usage limit already used, as a whole percent from 0 to 100 (at least 1 once anything is used). */
+export function usedPct(left: number | null | undefined, limit: number | null | undefined): number {
+  const l = num(limit);
+  if (!(l > 0)) return 0;
+  const used = Math.max(0, Math.min(1, 1 - num(left) / l));
+  return used === 0 ? 0 : Math.min(100, Math.max(1, Math.round(used * 100)));
+}
+
 /** Up to four decimals, without trailing zeros. */
 export function money(v: number | null | undefined): string {
   return num(v).toFixed(4).replace(/0+$/, '').replace(/\.$/, '');

@@ -1,6 +1,7 @@
 // Scout's logo in the variants Settings > Appearance offers. Classic is the app's own icon; the rest are drawn from the
 // same mark, so they stay sharp at any size. The one picked also becomes the taskbar icon (drawn here, sent to Rust).
 import { invoke } from './api';
+import { t, type TranslationKey } from './i18n';
 import { getTheme, subscribeTheme, themeColor, useTheme } from './theme';
 import classic from '../../assets/icon.png';
 
@@ -33,6 +34,13 @@ export const LOGOS: LogoVariant[] = [
 ];
 
 export const logoById = (id: string) => LOGOS.find((l) => l.id === id) ?? LOGOS[0];
+
+const NAME_KEYS: Record<string, TranslationKey> = {
+  classic: 'logo.classic', theme: 'logo.theme', graphite: 'logo.graphite', paper: 'logo.paper', sunset: 'logo.sunset',
+  ocean: 'logo.ocean', mint: 'logo.mint', outline: 'logo.outline', glass: 'logo.glass',
+};
+/** A variant's name in the interface language (`name` stays English for anything that doesn't translate it). */
+export const logoName = (v: LogoVariant) => (NAME_KEYS[v.id] ? t(NAME_KEYS[v.id]) : v.name);
 
 /** A theme color name ("primary") as its value now; anything else as it is. */
 const color = (c: string) => (/^[a-z-]+$/.test(c) && c !== 'transparent' && c !== 'white' ? themeColor(c) || c : c);

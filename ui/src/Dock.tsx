@@ -16,6 +16,7 @@ import { GamesTab } from './Games';
 import { ReviewTab } from './ReviewTab';
 import { closeDockTab, DockTabStrip, isDockKey, isNewTab, isShellTab, isTaskTab, isTermTab, NewTabPage, setTermFolder, ShellTab, TaskTab } from './DockTabs';
 import { Resizer } from './Sidebar';
+import { useTranslation } from './i18n';
 import { ui, useUi, useView, type DockTab } from './store';
 import { subscribeTheme, themeColor } from './theme';
 import { DiffBody, Icon, IconButton, Modal, Spinner } from './widgets';
@@ -329,6 +330,7 @@ function charWidth(font: string) {
 
 /** One shell, in one of the terminal's tabs. Stays mounted while hidden, so its screen survives switching tabs. */
 export function TerminalSession({ id, cwd, visible, onExit, onFolder }: { id: number; cwd: string; visible: boolean; onExit: () => void; onFolder: (dir: string) => void }) {
+  const { t } = useTranslation();
   const host = useRef<HTMLDivElement>(null);
   const term = useRef<{ xterm: XTerm; fit: FitAddon } | null>(null);
   const [exited, setExited] = useState(false);
@@ -393,7 +395,7 @@ export function TerminalSession({ id, cwd, visible, onExit, onFolder }: { id: nu
     invoke<string>('terminal_start', { id, cwd, rows: xterm.rows, cols: xterm.cols, output, exited: done })
       // The spare was just taken: start the next one, so a new tab opens at once too.
       .then(() => { if (current) invoke('terminal_prewarm', { cwd, rows: xterm.rows, cols: xterm.cols }); })
-      .catch((e) => { if (current) setError(`The shell didn't start: ${String(e).replace(/\s*\(os error \d+\)$/, '')}`); });
+      .catch((e) => { if (current) setError(t('Dock.shell_didnt_start', { error: String(e).replace(/\s*\(os error \d+\)$/, '') })); });
     const observer = new ResizeObserver(() => { if (host.current?.offsetWidth) fit.fit(); });
     observer.observe(host.current!);
     const unsubscribe = subscribeTheme(() => { xterm.options.theme = terminalTheme(); });
@@ -424,8 +426,8 @@ export function TerminalSession({ id, cwd, visible, onExit, onFolder }: { id: nu
       <div className="terminal-host" ref={host} onMouseDown={() => term.current?.xterm.focus()} />
       {(exited || error) && (
         <div className="terminal-exit">
-          <span className={error ? 'red' : 'muted'}>{error ?? 'The shell has exited.'}</span>
-          <button type="button" className="button compact" onClick={restart}>Restart</button>
+          <span className={error ? 'red' : 'muted'}>{error ?? t('Dock.shell_exited')}</span>
+          <button type="button" className="button compact" onClick={restart}>{t('Dock.restart')}</button>
         </div>
       )}
     </div>
@@ -491,6 +493,7 @@ function ChangeRow({ c, repo }: { c: Change; repo: string }) {
 }
 
 export function ChangesTab({ cwd }: { cwd: string }) {
+  const { t } = useTranslation();
   const epoch = useView('filesEpoch');
   const [state, setState] = useState<{ repo: string; files: Change[] } | string | null>(null);
   const [tick, setTick] = useState(0);
@@ -502,13 +505,13 @@ export function ChangesTab({ cwd }: { cwd: string }) {
   return (
     <div className="dock-page">
       <div className="dock-actions">
-        <span className="small dim grow">{state && typeof state !== 'string' ? `${state.files.length} changed` : ''}</span>
-        <IconButton icon="refresh" tip="Refresh" size={26} onClick={() => setTick(tick + 1)} />
+        <span className="small dim grow">{state && typeof state !== 'string' ? t('Dock.changed_count', { n: state.files.length }) : ''}</span>
+        <IconButton icon="refresh" tip={t('Dock.refresh')} size={26} onClick={() => setTick(tick + 1)} />
       </div>
       <div className="dock-scroll">
         {state === null && <Spinner />}
         {typeof state === 'string' && <div className="placeholder">{state}</div>}
-        {state && typeof state !== 'string' && state.files.length === 0 && <div className="placeholder">No changes since the last commit.</div>}
+        {state && typeof state !== 'string' && state.files.length === 0 && <div className="placeholder">{t('Dock.no_changes')}</div>}
         {state && typeof state !== 'string' && state.files.map((c) => <ChangeRow key={c.path} c={c} repo={state.repo} />)}
       </div>
     </div>
@@ -567,6 +570,7 @@ export const highlight = syntaxHighlighting(HighlightStyle.define([
 type OpenFile = { path: string; saved: string; crlf: boolean; mtime: number | null; blocked: string | null };
 
 function FilesTab({ cwd }: { cwd: string }) {
+  const { t } = useTranslation();
   const epoch = useView('filesEpoch');
   const request = useUi((u) => u.openFile);
   const dirty = useUi((u) => u.editorDirty);
@@ -711,13 +715,13 @@ function FilesTab({ cwd }: { cwd: string }) {
   return (
     <div className="dock-page" ref={page}>
       <div className="dock-actions">
-        {file && !wide && <IconButton icon="back" tip={showTree ? 'Back to the file' : 'Show the files'} size={26} onClick={() => setShowTree(!showTree)} />}
+        {file && !wide && <IconButton icon="back" tip={showTree ? t('Dock.back_to_file') : t('Dock.show_files')} size={26} onClick={() => setShowTree(!showTree)} />}
         <span className="small ellipsis grow" title={file?.path}>{file ? `${file.path.split(/[\\/]/).pop()}${dirty ? ' •' : ''}` : ''}</span>
-        {file && !file.blocked && <button type="button" className="button small-button" disabled={!dirty} onClick={save}>Save</button>}
-        <IconButton icon="refresh" tip="Refresh" size={26} onClick={() => setTick(tick + 1)} />
-        {file && <IconButton icon="close" tip="Close the file" size={26} onClick={close} />}
+        {file && !file.blocked && <button type="button" className="button small-button" disabled={!dirty} onClick={save}>{t('Dock.save')}</button>}
+        <IconButton icon="refresh" tip={t('Dock.refresh')} size={26} onClick={() => setTick(tick + 1)} />
+        {file && <IconButton icon="close" tip={t('Dock.close_file')} size={26} onClick={close} />}
       </div>
-      {changedOnDisk && <div className="file-banner">This file changed on disk.<button type="button" className="text-button" onClick={() => file && load(file.path)}>Reload it</button></div>}
+      {changedOnDisk && <div className="file-banner">{t('Dock.changed_on_disk')}<button type="button" className="text-button" onClick={() => file && load(file.path)}>{t('Dock.reload_it')}</button></div>}
       {saveError && <div className="file-banner red">{saveError}</div>}
       <div className="file-split">
         {treeShown && tree}
@@ -727,12 +731,12 @@ function FilesTab({ cwd }: { cwd: string }) {
       </div>
       {pending && (
         <Modal onClose={() => setPending(null)}>
-          <b className="strong big">Save your changes?</b>
-          <p className="small dim">{file?.path.split(/[\\/]/).pop()} has edits that aren't saved.</p>
+          <b className="strong big">{t('Dock.unsaved_title')}</b>
+          <p className="small dim">{t('Dock.unsaved_body', { name: file?.path.split(/[\\/]/).pop() ?? '' })}</p>
           <div className="row end">
-            <button type="button" className="button ghost" onClick={() => setPending(null)}>Cancel</button>
-            <button type="button" className="button" onClick={() => finish(pending.open)}>Don't save</button>
-            <button type="button" className="button primary" onClick={async () => { if (await save()) finish(pending.open); else setPending(null); }}>Save</button>
+            <button type="button" className="button ghost" onClick={() => setPending(null)}>{t('Dock.cancel')}</button>
+            <button type="button" className="button" onClick={() => finish(pending.open)}>{t('Dock.dont_save')}</button>
+            <button type="button" className="button primary" onClick={async () => { if (await save()) finish(pending.open); else setPending(null); }}>{t('Dock.save')}</button>
           </div>
         </Modal>
       )}

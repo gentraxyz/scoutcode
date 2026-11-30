@@ -1,6 +1,7 @@
 // Someone who set up only their agent in onboarding is offered ScoutCode's steps (providers, project, options) the first
 // time they open the Code tab, until they run them or dismiss the offer.
 import { useSyncExternalStore } from 'react';
+import { useTranslation } from './i18n';
 import { ScoutLogo } from './logo';
 import { ui } from './store';
 import { Icon } from './widgets';
@@ -41,17 +42,18 @@ function useCodeSetupState(): State {
 }
 
 export function CodeSetupPrompt() {
+  const { t } = useTranslation();
   if (useCodeSetupState() !== 'pending') return null;
   return (
     <div className="code-setup-prompt" role="status">
       <ScoutLogo size={30} />
       <div className="stack tight grow min0">
-        <b className="strong">Finish setting up ScoutCode</b>
-        <span className="small dim">Link free AI providers and pick a project folder so the coding agent can get to work.</span>
+        <b className="strong">{t('CodeSetupPrompt.title')}</b>
+        <span className="small dim">{t('CodeSetupPrompt.body')}</span>
       </div>
-      <button type="button" className="button ghost compact" onClick={markCodeSetupDone}>Not now</button>
+      <button type="button" className="button ghost compact" onClick={markCodeSetupDone}>{t('CodeSetupPrompt.not_now')}</button>
       <button type="button" className="button primary compact" onClick={() => ui.set({ onboarding: true, onboardingMode: 'code' })}>
-        Set up<Icon name="arrowRight" size={13} />
+        {t('CodeSetupPrompt.set_up')}<Icon name="arrowRight" size={13} />
       </button>
     </div>
   );

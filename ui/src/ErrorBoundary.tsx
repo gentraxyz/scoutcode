@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { invoke } from './api';
+import { t } from './i18n';
 import { CopyButton } from './widgets';
 
 type Props = {
@@ -37,13 +38,13 @@ export class ErrorBoundary extends Component<Props, State> {
     ].filter(Boolean).join('\n\n');
     return (
       <div className={`error-screen ${this.props.root ? 'root' : ''}`} role="alert">
-        <b className="strong">{this.props.what} ran into an error</b>
-        <p className="small dim">Copy the details below and send them to us on Discord, so we can fix it.</p>
+        <b className="strong">{t('ErrorBoundary.heading', { what: this.props.what })}</b>
+        <p className="small dim">{t('ErrorBoundary.send_details')}</p>
         <pre className="error-details">{report}</pre>
         <div className="row">
-          <CopyButton text={report} label="Copy details" className="primary" />
-          <button type="button" className="button" onClick={() => this.setState({ error: null, stack: '' })}>Try again</button>
-          {this.props.root && <button type="button" className="button ghost" onClick={() => location.reload()}>Reload Scout</button>}
+          <CopyButton text={report} label={t('ErrorBoundary.copy_details')} className="primary" />
+          <button type="button" className="button" onClick={() => this.setState({ error: null, stack: '' })}>{t('ErrorBoundary.try_again')}</button>
+          {this.props.root && <button type="button" className="button ghost" onClick={() => location.reload()}>{t('ErrorBoundary.reload')}</button>}
         </div>
       </div>
     );

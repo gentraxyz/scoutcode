@@ -1,6 +1,7 @@
 import { Children, Fragment, isValidElement, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { openExternal, type DiffLines, type Display, type Todo } from './api';
+import { t, useTranslation } from './i18n';
 
 // ---------- icons: 16 by 16, stroked in the current color ----------
 
@@ -119,7 +120,8 @@ export function Star({ on }: { on: boolean }) {
 }
 
 export function Spinner({ size = 12 }: { size?: number }) {
-  return <span className="spinner" style={{ width: size, height: size }} aria-label="Working" />;
+  const { t } = useTranslation();
+  return <span className="spinner" style={{ width: size, height: size }} aria-label={t('widgets.working')} />;
 }
 
 export function IconButton({ icon, tip, onClick, size = 30, active, disabled, className = '' }: { icon: string; tip: string; onClick?: (e: React.MouseEvent) => void; size?: number; active?: boolean; disabled?: boolean; className?: string }) {
@@ -424,6 +426,7 @@ export function Modal({ onClose, children, className = '' }: { onClose: () => vo
 // ---------- what tools show ----------
 
 export function DiffBody({ lines }: { lines: DiffLines }) {
+  const { t } = useTranslation();
   return (
     <div className="diff-body">
       {lines.rows.map((l, i) =>
@@ -436,7 +439,7 @@ export function DiffBody({ lines }: { lines: DiffLines }) {
           </div>
         ),
       )}
-      {lines.more > 0 && <div className="diff-gap">… {lines.more} more lines</div>}
+      {lines.more > 0 && <div className="diff-gap">… {t('widgets.more_lines', { n: lines.more })}</div>}
     </div>
   );
 }
@@ -457,13 +460,14 @@ export function TodoList({ todos }: { todos: Todo[] }) {
 function userFacingText(text: string): string {
   if (text.startsWith('The user denied this')) {
     const fb = text.includes(' They said: ') ? text.split(' They said: ')[1] : '';
-    const noun = text.includes('bash call') || text.includes('command') ? 'command' : text.includes('edit') || text.includes('write_file') ? 'edit' : 'call';
-    return fb ? `You denied this ${noun}: ${fb}` : `You denied this ${noun}.`;
+    const noun = text.includes('bash call') || text.includes('command') ? t('widgets.noun_command') : text.includes('edit') || text.includes('write_file') ? t('widgets.noun_edit') : t('widgets.noun_call');
+    return fb ? t('widgets.denied_feedback', { noun, fb }) : t('widgets.denied', { noun });
   }
   return text;
 }
 
 export function ShowDisplay({ d }: { d: Display }) {
+  const { t } = useTranslation();
   switch (d.type) {
     case 'text':
       return <pre className="tool-text">{userFacingText(d.text)}</pre>;
@@ -478,7 +482,7 @@ export function ShowDisplay({ d }: { d: Display }) {
         <div className="diff">
           <div className="diff-head">
             <span className="mono strong ellipsis">{d.path}</span>
-            {d.created && <span className="small dim">new file</span>}
+            {d.created && <span className="small dim">{t('widgets.new_file')}</span>}
             <span className="grow" />
             <span className="mono green">+{d.add}</span>
             <span className="mono red">-{d.del}</span>
@@ -489,23 +493,25 @@ export function ShowDisplay({ d }: { d: Display }) {
   }
 }
 
-export function CopyButton({ text, label = 'Copy', className = '' }: { text: string; label?: string; className?: string }) {
+export function CopyButton({ text, label, className = '' }: { text: string; label?: string; className?: string }) {
+  const { t } = useTranslation();
   const [done, setDone] = useState(false);
   return (
     <button type="button" className={`button ${className}`} onClick={() => {
       navigator.clipboard.writeText(text);
       setDone(true);
       setTimeout(() => setDone(false), 1200);
-    }}>{done ? 'Copied' : label}</button>
+    }}>{done ? t('widgets.copied') : (label ?? t('widgets.copy'))}</button>
   );
 }
 
-export function CopyIconButton({ text, tip = 'Copy', size = 26, className = '' }: { text: string; tip?: string; size?: number; className?: string }) {
+export function CopyIconButton({ text, tip, size = 26, className = '' }: { text: string; tip?: string; size?: number; className?: string }) {
+  const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
   return (
     <IconButton
       icon={copied ? 'check' : 'copy'}
-      tip={copied ? 'Copied' : tip}
+      tip={copied ? t('widgets.copied') : (tip ?? t('widgets.copy'))}
       size={size}
       className={`${className} ${copied ? 'copied' : ''}`}
       onClick={(e) => {

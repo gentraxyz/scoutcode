@@ -6,6 +6,7 @@ import { Chess, ChessPiece } from './Chess';
 import { FlappyIcon, FlappyScout } from './FlappyScout';
 import { DashIcon, ScoutDash } from './ScoutDash';
 import { Snake, SnakeIcon } from './Snake';
+import { t, useTranslation, type TranslationKey } from './i18n';
 import { focusComposer, ui, useUi, useView } from './store';
 import { IconButton } from './widgets';
 
@@ -113,6 +114,7 @@ let current: Board | null = null;
 let focusOnOpen = false;
 
 function Game2048({ onEscape, autoFocus }: { onEscape: () => void; autoFocus: boolean }) {
+  const { t } = useTranslation();
   const [board, setBoard] = useState<Board>(() => (current ??= load()));
   const host = useRef<HTMLDivElement>(null);
   const grid = useRef<HTMLDivElement>(null);
@@ -175,15 +177,15 @@ function Game2048({ onEscape, autoFocus }: { onEscape: () => void; autoFocus: bo
   };
 
   return (
-    <div className="game-2048" ref={host} tabIndex={0} onKeyDown={key} aria-label="2048. Slide the tiles with the arrow keys.">
+    <div className="game-2048" ref={host} tabIndex={0} onKeyDown={key} aria-label={t('Games.board_label')}>
       <div className="row game-scores">
         <div className="game-score">
-          <span>Score</span><b>{board.score}</b>
+          <span>{t('Games.score')}</span><b>{board.score}</b>
           {!!board.gain && <i key={board.moves} className="game-gain" aria-hidden>+{board.gain}</i>}
         </div>
-        <div className="game-score"><span>Best</span><b key={board.best} className={board.gain && board.best === board.score ? 'game-best' : ''}>{board.best}</b></div>
+        <div className="game-score"><span>{t('Games.best')}</span><b key={board.best} className={board.gain && board.best === board.score ? 'game-best' : ''}>{board.best}</b></div>
         <span className="grow" />
-        <button type="button" className="button compact" onClick={restart}>New game</button>
+        <button type="button" className="button compact" onClick={restart}>{t('Games.new_game')}</button>
       </div>
       <div className="game-board" ref={grid} onPointerDown={down} onPointerUp={up} onPointerCancel={() => { swipe.current = null; }}>
         {[...Array(SIZE * SIZE)].map((_, i) => <div key={i} className="game-cell" style={{ '--r': Math.floor(i / SIZE), '--c': i % SIZE } as CSSProperties} />)}
@@ -198,15 +200,15 @@ function Game2048({ onEscape, autoFocus }: { onEscape: () => void; autoFocus: bo
         })}
         {ended && (
           <div className={`game-over ${board.over ? '' : 'won'}`}>
-            <b className="strong big">{board.over ? 'No moves left' : 'You made 2048!'}</b>
+            <b className="strong big">{board.over ? t('Games.no_moves') : t('Games.made_2048')}</b>
             <div className="row">
-              {!board.over && <button type="button" className="button" onClick={() => { update({ ...board, keepGoing: true }); host.current?.focus(); }}>Keep going</button>}
-              <button type="button" className="button primary" onClick={restart}>{board.over ? 'Try again' : 'New game'}</button>
+              {!board.over && <button type="button" className="button" onClick={() => { update({ ...board, keepGoing: true }); host.current?.focus(); }}>{t('Games.keep_going')}</button>}
+              <button type="button" className="button primary" onClick={restart}>{board.over ? t('Games.try_again') : t('Games.new_game')}</button>
             </div>
           </div>
         )}
       </div>
-      <div className="small dim game-hint">Arrow keys, WASD or swipe. Join equal tiles to reach 2048.</div>
+      <div className="small dim game-hint">{t('Games.hint')}</div>
     </div>
   );
 }
@@ -214,15 +216,16 @@ function Game2048({ onEscape, autoFocus }: { onEscape: () => void; autoFocus: bo
 // ---------- picking a game ----------
 
 type GameId = '2048' | 'chess' | 'flappy' | 'dash' | 'snake';
-const GAMES: { id: GameId; name: string; sub: string; art: ReactNode }[] = [
-  { id: '2048', name: '2048', sub: 'Slide and join tiles to reach 2048.', art: '2048' },
-  { id: 'chess', name: 'Chess', sub: 'You play white against Scout.', art: <ChessPiece piece="wn" /> },
-  { id: 'flappy', name: 'Flappy Scout', sub: 'Flap through the gaps in the code.', art: <FlappyIcon /> },
-  { id: 'dash', name: 'Scout Dash', sub: 'Run the data highway. Dodge, jump, slide.', art: <DashIcon /> },
-  { id: 'snake', name: 'Snake', sub: 'Eat, grow, and don\'t hit the walls.', art: <SnakeIcon /> },
+const GAMES: { id: GameId; name: TranslationKey; sub: TranslationKey; art: ReactNode }[] = [
+  { id: '2048', name: 'Games.name_2048', sub: 'Games.sub_2048', art: '2048' },
+  { id: 'chess', name: 'Games.name_chess', sub: 'Games.sub_chess', art: <ChessPiece piece="wn" /> },
+  { id: 'flappy', name: 'Games.name_flappy', sub: 'Games.sub_flappy', art: <FlappyIcon /> },
+  { id: 'dash', name: 'Games.name_dash', sub: 'Games.sub_dash', art: <DashIcon /> },
+  { id: 'snake', name: 'Games.name_snake', sub: 'Games.sub_snake', art: <SnakeIcon /> },
 ];
 
 function GamePicker({ onPick, onEscape, autoFocus }: { onPick: (id: GameId) => void; onEscape: () => void; autoFocus: boolean }) {
+  const { t } = useTranslation();
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (autoFocus) list.current?.querySelector('button')?.focus();
@@ -240,11 +243,11 @@ function GamePicker({ onPick, onEscape, autoFocus }: { onPick: (id: GameId) => v
   };
   return (
     <div className="game-picker" ref={list} onKeyDown={key}>
-      <div className="small dim">What do you want to play?</div>
+      <div className="small dim">{t('Games.picker_question')}</div>
       {GAMES.map((g) => (
         <button key={g.id} type="button" className="game-choice" onClick={() => onPick(g.id)}>
           <span className={`game-art art-${g.id}`} aria-hidden>{g.art}</span>
-          <span className="game-choice-text"><b className="strong">{g.name}</b><span className="small dim">{g.sub}</span></span>
+          <span className="game-choice-text"><b className="strong">{t(g.name)}</b><span className="small dim">{t(g.sub)}</span></span>
         </button>
       ))}
     </div>
@@ -272,7 +275,10 @@ function Play({ id, onEscape, autoFocus }: { id: GameId; onEscape: () => void; a
   return <Game2048 onEscape={onEscape} autoFocus={autoFocus} />;
 }
 
-const gameName = (id: GameId | null) => GAMES.find((g) => g.id === id)?.name ?? 'Games';
+const gameName = (id: GameId | null) => {
+  const g = GAMES.find((x) => x.id === id);
+  return g ? t(g.name) : t('Games.title');
+};
 
 // ---------- where the game shows ----------
 
@@ -298,13 +304,14 @@ export function gameShowing(games: Games) {
 
 /** The games in the panel's Games tab. */
 export function GamesTab() {
+  const { t } = useTranslation();
   const { id, focus, pick } = usePick();
   return (
     <div className="dock-page game-page">
       <div className="game-page-inner">
         {id && (
           <div className="row game-page-bar">
-            <IconButton icon="back" tip="All games" size={26} onClick={() => pick(null)} />
+            <IconButton icon="back" tip={t('Games.all_games')} size={26} onClick={() => pick(null)} />
             <b className="strong">{gameName(id)}</b>
           </div>
         )}
@@ -339,6 +346,7 @@ export function FloatingGame() {
 }
 
 function FloatingCard({ games, open }: { games: Games; open: boolean }) {
+  const { t } = useTranslation();
   const card = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<{ pos: [number, number]; dx: number; dy: number } | null>(null);
   const { id, focus, pick } = usePick();
@@ -371,11 +379,11 @@ function FloatingCard({ games, open }: { games: Games; open: boolean }) {
   };
   return (
     <div className={`game-float ${drag ? 'dragging' : ''} ${open ? '' : 'leaving'}`} ref={card} style={{ left: pos[0], top: pos[1] }}>
-      <div className="game-bar" onPointerDown={start} onPointerMove={moveTo} onPointerUp={end} onPointerCancel={end} title="Drag to move">
-        {id ? <IconButton icon="back" tip="All games" size={24} onClick={() => pick(null)} /> : <span className="game-grip" aria-hidden />}
+      <div className="game-bar" onPointerDown={start} onPointerMove={moveTo} onPointerUp={end} onPointerCancel={end} title={t('Games.drag_tip')}>
+        {id ? <IconButton icon="back" tip={t('Games.all_games')} size={24} onClick={() => pick(null)} /> : <span className="game-grip" aria-hidden />}
         <b className="strong">{gameName(id)}</b>
         <span className="grow" />
-        <IconButton icon="close" tip="Close (Esc)" size={24} onClick={close} />
+        <IconButton icon="close" tip={t('Games.close_tip')} size={24} onClick={close} />
       </div>
       {id ? <Play key={id} id={id} onEscape={close} autoFocus={focus} /> : <GamePicker onPick={pick} onEscape={close} autoFocus={focus} />}
     </div>

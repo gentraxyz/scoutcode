@@ -3,6 +3,7 @@
 // side and a bug swarm gives chase; bump another before it gives up and it catches you.
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { crisp, FONT, loadNum, loop, noise, saveNum, SoundToggle, themeColors, tone, type Colors } from './arcade';
+import { t, useTranslation } from './i18n';
 
 const W = 280;
 const H = 360;
@@ -140,6 +141,8 @@ function groundAt(s: State) {
 }
 
 export function ScoutDash({ onEscape, autoFocus }: { onEscape: () => void; autoFocus: boolean }) {
+  // Re-renders on a language change; the canvas, drawn from an effect, reads the current `t` on each frame.
+  useTranslation();
   const host = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const state = useRef<State>(newState());
@@ -592,7 +595,7 @@ export function ScoutDash({ onEscape, autoFocus }: { onEscape: () => void; autoF
           ctx.fillStyle = '#fff';
           ctx.font = `800 ${Math.round(f.h * 0.5)}px ${FONT}`;
           ctx.textAlign = 'center';
-          ctx.fillText('BUG', f.x + f.w / 2, f.y + f.h * 0.68);
+          ctx.fillText(t('ScoutDash.bug_sign'), f.x + f.w / 2, f.y + f.h * 0.68);
         }
       } else {
         // a firewall: a hanging panel on two posts, slide under it
@@ -941,16 +944,16 @@ export function ScoutDash({ onEscape, autoFocus }: { onEscape: () => void; autoF
 
       if (s.phase === 'play') timers(s);
       else if (s.phase === 'ready') {
-        shout('Scout Dash', W / 2, 52, 28, 'center', C.accentHi);
+        shout(t('ScoutDash.title'), W / 2, 52, 28, 'center', C.accentHi);
         ctx.font = `600 12px ${FONT}`;
         ctx.fillStyle = C.text;
         ctx.textAlign = 'center';
-        ctx.fillText('← →  switch lanes', W / 2, 76);
-        ctx.fillText('↑  jump bugs  ·  ↓  slide under firewalls', W / 2, 93);
-        ctx.fillText('Shift or double-tap  ride a hoverboard', W / 2, 110);
+        ctx.fillText(t('ScoutDash.help_lanes'), W / 2, 76);
+        ctx.fillText(t('ScoutDash.help_jump'), W / 2, 93);
+        ctx.fillText(t('ScoutDash.help_board'), W / 2, 110);
         ctx.fillStyle = C.dim;
         ctx.globalAlpha = 0.6 + 0.4 * Math.sin(s.t * 4);
-        ctx.fillText('Press any arrow, Space or tap to run', W / 2, H - 14);
+        ctx.fillText(t('ScoutDash.press_to_run'), W / 2, H - 14);
         ctx.globalAlpha = 1;
       }
       if (s.flash > 0) {
@@ -1008,11 +1011,11 @@ export function ScoutDash({ onEscape, autoFocus }: { onEscape: () => void; autoF
   };
 
   return (
-    <div className="game-dash" ref={host} tabIndex={0} onKeyDown={key} aria-label="Scout Dash. Arrow keys to switch lanes, jump and slide; Shift for a hoverboard.">
+    <div className="game-dash" ref={host} tabIndex={0} onKeyDown={key} aria-label={t('ScoutDash.label')}>
       <div className="row game-scores">
-        <div className="game-score"><span>Score</span><b>{score}</b></div>
-        <div className="game-score"><span>Tokens</span><b>{coins}</b></div>
-        <div className="game-score"><span>Best</span><b key={best} className={newBest ? 'game-best' : ''}>{best}</b></div>
+        <div className="game-score"><span>{t('ScoutDash.score')}</span><b>{score}</b></div>
+        <div className="game-score"><span>{t('ScoutDash.tokens')}</span><b>{coins}</b></div>
+        <div className="game-score"><span>{t('ScoutDash.best')}</span><b key={best} className={newBest ? 'game-best' : ''}>{best}</b></div>
         <span className="grow" />
         <SoundToggle />
       </div>
@@ -1020,19 +1023,19 @@ export function ScoutDash({ onEscape, autoFocus }: { onEscape: () => void; autoF
         <canvas ref={canvas} />
         {phase === 'over' && (
           <div className="arcade-over">
-            <b className="arcade-title">{caught ? 'The bugs got you' : 'Crashed'}</b>
+            <b className="arcade-title">{caught ? t('ScoutDash.caught') : t('ScoutDash.crashed')}</b>
             <div className="arcade-card">
               <div className="arcade-nums">
-                <span>Score</span><b>{score}</b>
-                <span>Tokens</span><b>{coins}</b>
-                <span>Best {newBest && <i className="arcade-new">New</i>}</span><b>{best}</b>
+                <span>{t('ScoutDash.score')}</span><b>{score}</b>
+                <span>{t('ScoutDash.tokens')}</span><b>{coins}</b>
+                <span>{t('ScoutDash.best')} {newBest && <i className="arcade-new">{t('ScoutDash.new')}</i>}</span><b>{best}</b>
               </div>
             </div>
-            <span className="small dim">Space or tap to run again</span>
+            <span className="small dim">{t('ScoutDash.run_again')}</span>
           </div>
         )}
       </div>
-      <div className="small dim game-hint">Arrows/WASD or swipe; Shift or double-tap for a hoverboard. Run up ramps onto the racks.</div>
+      <div className="small dim game-hint">{t('ScoutDash.hint')}</div>
     </div>
   );
 }

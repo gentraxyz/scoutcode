@@ -6,6 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, typ
 import { act, invoke, openExternal, type MusicTrack } from './api';
 import { FRAME_HEIGHT, scActive, scPause, scPlace, scPlay, scResume, scSeek, scStep, scToggle, scVolume, type NowSound } from './soundcloud';
 import { core, focusComposer, ui, useUi, useView } from './store';
+import { t, useTranslation } from './i18n';
 import { Icon, IconButton, Spinner } from './widgets';
 
 type Tab = 'library' | 'sc';
@@ -109,7 +110,7 @@ function getAudio(): HTMLAudioElement {
     const src = a.getAttribute('src');
     if (!src || !mine()) return; // cleared on purpose, or another player took over
     const seq = loadSeq;
-    setPlayer({ playing: false, loading: false, error: 'Could not play this file.' });
+    setPlayer({ playing: false, loading: false, error: t('Music.error_play_file') });
     // The media element doesn't say why; ask the scheme for its error text.
     fetch(src, { headers: { Range: 'bytes=0-0' } })
       .then(async (r) => (r.ok ? null : (await r.text()).trim()))
@@ -149,7 +150,7 @@ const scHandlers = {
     setPlayer({ sound: s, duration: s.duration || state.duration });
     updateMediaSession(s.title || state.current!.title, s.artist || state.current!.artist, s.artwork ?? state.current!.thumbnail);
   },
-  error: () => isSc(state.current) && setPlayer({ playing: false, loading: false, error: 'SoundCloud couldn’t play this. It may be private, removed or blocked in your country.' }),
+  error: () => isSc(state.current) && setPlayer({ playing: false, loading: false, error: t('Music.error_sc_play') }),
 };
 
 // ---------- shared ----------
@@ -222,7 +223,7 @@ export function playTrack(track: MusicTrack) {
   if (isSc(track)) {
     stopAudio();
     if (!track.embed) {
-      setPlayer({ loading: false, error: 'This SoundCloud entry has no player link. Remove it and add it again.' });
+      setPlayer({ loading: false, error: t('Music.error_sc_no_link') });
       return;
     }
     scPlay(track.embed, scHandlers).catch((e) => {
@@ -354,6 +355,7 @@ function Thumb({ track, active, playing, loading }: { track: MusicTrack; active:
 }
 
 function TrackRow({ track, action }: { track: MusicTrack; action: ReactNode }) {
+  const { t } = useTranslation();
   const p = usePlayer((s) => s);
   const active = p.current?.id === track.id;
   const playlist = track.embed?.includes('/playlists/');
@@ -368,7 +370,7 @@ function TrackRow({ track, action }: { track: MusicTrack; action: ReactNode }) {
             {track.duration ? ` · ${formatTime(track.duration)}` : ''}
           </span>
         </div>
-        <span className={`music-badge ${track.kind}`}>{track.kind === 'mp3' ? 'MP3' : playlist ? 'Playlist' : 'SoundCloud'}</span>
+        <span className={`music-badge ${track.kind}`}>{track.kind === 'mp3' ? 'MP3' : playlist ? t('Music.badge_playlist') : 'SoundCloud'}</span>
       </button>
       {action}
     </div>
@@ -376,6 +378,7 @@ function TrackRow({ track, action }: { track: MusicTrack; action: ReactNode }) {
 }
 
 export function FloatingMusic() {
+  const { t } = useTranslation();
   const { music } = useView('cfg');
   const open = useUi((u) => u.musicOpen);
   const p = usePlayer((s) => s);
@@ -478,7 +481,7 @@ export function FloatingMusic() {
     if (!isSoundCloudLink(q)) {
       // No key-free search exists, so search happens on soundcloud.com and the link comes back here.
       openExternal(`https://soundcloud.com/search/sounds?q=${encodeURIComponent(q)}`);
-      setPlayer({ scHint: 'Search opened in your browser. Copy a song’s link (Share → Copy link) and paste it here.' });
+      setPlayer({ scHint: t('Music.sc_search_opened') });
       return;
     }
     setPlayer({ scBusy: true, error: null, scHint: null });
@@ -542,20 +545,20 @@ export function FloatingMusic() {
         }
       }}
     >
-      <div className="game-bar" onPointerDown={start} onPointerMove={moveTo} onPointerUp={end} onPointerCancel={end} title="Drag to move">
+      <div className="game-bar" onPointerDown={start} onPointerMove={moveTo} onPointerUp={end} onPointerCancel={end} title={t('Music.drag_tip')}>
         <span className="game-grip" aria-hidden />
         <Icon name="music" size={14} />
-        <b className="strong">Music</b>
+        <b className="strong">{t('Music.title')}</b>
         <div className="music-tabs">
           <button type="button" className={`music-tab ${p.tab === 'library' ? 'on' : ''}`} onClick={() => setTab('library')}>
-            Library{p.tracks.length > 0 ? ` (${p.tracks.length})` : ''}
+            {p.tracks.length > 0 ? t('Music.library_count', { n: p.tracks.length }) : t('Music.library')}
           </button>
           <button type="button" className={`music-tab ${p.tab === 'sc' ? 'on' : ''}`} onClick={() => setTab('sc')}>
             SoundCloud
           </button>
         </div>
         <span className="grow" />
-        <IconButton icon="close" tip="Close (music keeps playing)" size={24} onClick={close} />
+        <IconButton icon="close" tip={t('Music.close_tip')} size={24} onClick={close} />
       </div>
 
       <div className="music-body">
@@ -569,12 +572,12 @@ export function FloatingMusic() {
               </div>
             )}
             <div className="stack tight grow min0">
-              <div className="strong small ellipsis">{title ?? 'Nothing playing'}</div>
-              <div className="tiny dim ellipsis">{p.current ? artist : 'Upload an MP3 or add a SoundCloud link'}</div>
+              <div className="strong small ellipsis">{title ?? t('Music.nothing_playing')}</div>
+              <div className="tiny dim ellipsis">{p.current ? artist : t('Music.empty_now')}</div>
             </div>
             {p.current &&
               (sc && page ? (
-                <button type="button" className="music-badge sc" title="Open on SoundCloud" onClick={() => openExternal(page)}>
+                <button type="button" className="music-badge sc" title={t('Music.open_on_sc')} onClick={() => openExternal(page)}>
                   SoundCloud ↗
                 </button>
               ) : (
@@ -595,26 +598,26 @@ export function FloatingMusic() {
               disabled={!p.current || duration <= 0}
               value={Math.min(p.currentTime, duration || 100)}
               onChange={(e) => seekTo(Number(e.target.value))}
-              aria-label="Seek position"
+              aria-label={t('Music.seek_label')}
             />
             <span className="tiny dim mono">{formatTime(duration)}</span>
           </div>
 
           <div className="row music-controls">
-            <IconButton icon="skipBack" tip="Previous" size={26} disabled={!p.current && p.tracks.length === 0} onClick={() => playAdjacent(-1)} />
+            <IconButton icon="skipBack" tip={t('Music.previous')} size={26} disabled={!p.current && p.tracks.length === 0} onClick={() => playAdjacent(-1)} />
             <button
               type="button"
               className="button primary music-play-btn"
               disabled={!p.current && p.tracks.length === 0}
               onClick={togglePlayPause}
-              title={p.playing ? 'Pause' : 'Play'}
+              title={p.playing ? t('Music.pause') : t('Music.play')}
             >
               {p.loading ? <Spinner size={13} /> : <Icon name={p.playing ? 'pause' : 'play'} size={15} />}
             </button>
-            <IconButton icon="skipForward" tip="Next" size={26} disabled={!p.current && p.tracks.length === 0} onClick={() => playAdjacent(1)} />
+            <IconButton icon="skipForward" tip={t('Music.next')} size={26} disabled={!p.current && p.tracks.length === 0} onClick={() => playAdjacent(1)} />
             <IconButton
               icon="repeat"
-              tip={p.repeat ? 'Repeat: On' : 'Repeat: Off'}
+              tip={p.repeat ? t('Music.repeat_on') : t('Music.repeat_off')}
               size={26}
               active={p.repeat}
               onClick={() => setPlayer({ repeat: !p.repeat })}
@@ -622,7 +625,7 @@ export function FloatingMusic() {
             <span className="grow" />
             <IconButton
               icon={p.muted || (music.volume ?? 0.8) === 0 ? 'volumeOff' : 'volume'}
-              tip={p.muted ? 'Unmute' : 'Mute'}
+              tip={p.muted ? t('Music.unmute') : t('Music.mute')}
               size={24}
               onClick={toggleMute}
             />
@@ -634,7 +637,7 @@ export function FloatingMusic() {
               step={0.02}
               value={p.muted ? 0 : (music.volume ?? 0.8)}
               onChange={(e) => handleVolume(Number(e.target.value))}
-              aria-label="Volume"
+              aria-label={t('Music.volume_label')}
             />
           </div>
         </div>
@@ -642,7 +645,7 @@ export function FloatingMusic() {
         {p.error && (
           <div className="music-error tiny red row">
             <span className="grow">{p.error}</span>
-            <IconButton icon="close" tip="Dismiss" size={18} onClick={() => setPlayer({ error: null })} />
+            <IconButton icon="close" tip={t('Music.dismiss')} size={18} onClick={() => setPlayer({ error: null })} />
           </div>
         )}
 
@@ -651,23 +654,23 @@ export function FloatingMusic() {
             <div className="row music-actions">
               <button type="button" className="button compact primary" disabled={uploading} onClick={handleUploadMp3}>
                 {uploading ? <Spinner size={12} /> : <Icon name="upload" size={13} />}
-                Upload MP3
+                {t('Music.upload_mp3')}
               </button>
               <button type="button" className="button compact" onClick={() => setTab('sc')}>
                 <Icon name="plus" size={13} />
-                Add from SoundCloud
+                {t('Music.add_from_sc')}
               </button>
             </div>
 
             <div className="music-list">
               {p.tracks.length === 0 ? (
-                <div className="music-empty small dim">Your library is empty. Upload an MP3, or add songs and playlists from SoundCloud.</div>
+                <div className="music-empty small dim">{t('Music.library_empty')}</div>
               ) : (
-                p.tracks.map((t) => (
+                p.tracks.map((track) => (
                   <TrackRow
-                    key={t.id}
-                    track={t}
-                    action={<IconButton icon="close" tip="Remove from library" size={22} onClick={() => void handleRemoveTrack(t.id)} />}
+                    key={track.id}
+                    track={track}
+                    action={<IconButton icon="close" tip={t('Music.remove_tip')} size={22} onClick={() => void handleRemoveTrack(track.id)} />}
                   />
                 ))
               )}
@@ -679,21 +682,18 @@ export function FloatingMusic() {
               <input
                 ref={input}
                 className="input grow"
-                placeholder="Paste a SoundCloud link, or type to search"
+                placeholder={t('Music.sc_placeholder')}
                 value={p.scInput}
                 onChange={(e) => setPlayer({ scInput: e.target.value, scHint: null })}
                 onPaste={handleScPaste}
               />
               <button type="submit" className="button primary compact" disabled={p.scBusy || !p.scInput.trim()}>
-                {p.scBusy ? <Spinner size={12} /> : isSoundCloudLink(p.scInput) ? 'Add' : 'Search'}
+                {p.scBusy ? <Spinner size={12} /> : isSoundCloudLink(p.scInput) ? t('Music.add') : t('Music.search')}
               </button>
             </form>
             <div className="music-empty small dim">
               {p.scHint ?? (
-                <>
-                  Paste a link to a SoundCloud song or playlist to add it to your library. Typing a name searches on soundcloud.com in your
-                  browser, where you can copy a song’s link.
-                </>
+                t('Music.sc_help')
               )}
             </div>
           </div>

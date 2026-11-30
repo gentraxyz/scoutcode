@@ -35,7 +35,7 @@ export const core = createStore<CoreState>(null as unknown as CoreState);
 
 /** A tab in the panel: one of its pages, the New Tab page, a sub-agent's work (by its tool item's id) or a background shell. */
 export type DockTab = 'terminal' | `terminal:${number}` | 'changes' | 'files' | 'games' | 'review' | 'new' | `new:${number}` | `task:${number}` | `shell:${string}`;
-export type SettingsTab = 'appearance' | 'preferences' | 'agents' | 'providers' | 'router' | 'skills' | 'mcp' | 'chatbots' | 'account' | 'updates' | 'logs';
+export type SettingsTab = 'appearance' | 'preferences' | 'agents' | 'providers' | 'router' | 'skills' | 'mcp' | 'account' | 'updates' | 'logs';
 
 export const ui = createStore({
   sidebar: true,

@@ -325,11 +325,118 @@
 
 /* ---------- the Code agent (CodeAgent.tsx) ---------- */
 /* Its Code Agents on the right: the same list Code had (search, Recent, Done), each one a widget card. */
-.code-agents-panel { width: 280px; flex: none; display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--border); }
-.code-agents-panel .side-code { flex: 1; min-height: 0; display: flex; flex-direction: column; min-width: 0; padding: 12px 10px; }
-.code-agents-panel .session-row { border: 1px solid var(--border); border-radius: 12px; margin-bottom: 6px; background: var(--surface); transition: border-color 0.15s, background 0.15s; }
-.code-agents-panel .session-row:hover { border-color: var(--border-hi); background: var(--hover); }
-.code-agents-panel .session-row .session-open { padding: 8px 10px; }
+.code-agents-panel { width: 300px; flex: none; display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--border); }
+/* ---------- the Code Agents panel (CodeAgentsPanel.tsx): projects as folders, one compact row per agent ---------- */
+.cap { --cap-work: #8b6cff; --cap-ask: var(--usage); --cap-rest: var(--green); flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.cap-head { display: flex; align-items: center; gap: 2px; height: 46px; flex: none; padding: 0 8px 0 16px; }
+.cap-title { font-size: 13px; font-weight: 600; color: var(--strong); letter-spacing: 0.005em; }
+.cap-badge { margin-left: 7px; min-width: 18px; height: 18px; padding: 0 5px; display: inline-grid; place-items: center; border-radius: 999px; font: 600 10.5px/1 var(--mono); color: var(--muted); background: var(--surface); border: 1px solid var(--border); }
+
+/* The fleet at a glance: one bar split by state, and a legend under it. */
+.cap-fleet { flex: none; display: flex; flex-direction: column; gap: 7px; padding: 0 16px 12px; }
+.cap-fleet-bar { display: flex; gap: 2px; height: 5px; border-radius: 999px; overflow: hidden; background: var(--border); }
+.cap-fleet-bar i { display: block; height: 100%; border-radius: 999px; transition: width 0.35s var(--ease); }
+.cap-fleet-bar i.ask { background: var(--cap-ask); }
+.cap-fleet-bar i.work { background: linear-gradient(90deg, var(--cap-work), #b3a0ff, var(--cap-work)); background-size: 200% 100%; animation: cap-flow 2.4s linear infinite; }
+.cap-fleet-bar i.rest { background: color-mix(in srgb, var(--cap-rest) 55%, var(--border-hi)); }
+@keyframes cap-flow { to { background-position: -200% 0; } }
+.cap-fleet-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font: 10.5px/1.2 var(--mono); color: var(--dim); }
+.cap-fleet-legend span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.cap-fleet-legend i { width: 6px; height: 6px; border-radius: 2px; background: var(--border-hi); }
+.cap-fleet-legend .ask.on { color: var(--cap-ask); }
+.cap-fleet-legend .ask.on i { background: var(--cap-ask); }
+.cap-fleet-legend .work.on { color: var(--cap-work); }
+.cap-fleet-legend .work.on i { background: var(--cap-work); box-shadow: 0 0 6px var(--cap-work); animation: cap-pulse 1.4s ease-in-out infinite; }
+.cap-fleet-legend .rest i { background: color-mix(in srgb, var(--cap-rest) 55%, var(--border-hi)); }
+
+.cap-search { display: flex; align-items: center; gap: 7px; margin: 0 12px 10px; padding: 0 9px; height: 30px; border-radius: 9px; border: 1px solid var(--border-hi); background: var(--surface); color: var(--dim); flex: none; transition: border-color var(--fast) var(--ease); }
+.cap-search:focus-within { border-color: var(--focus); }
+.cap-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: 12.5px; }
+
+/* Open / Done: underlined tabs across the panel. */
+.cap-tabs { display: flex; gap: 16px; flex: none; padding: 0 16px; border-bottom: 1px solid var(--border); }
+.cap-tabs button { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; transition: color var(--fast) var(--ease); }
+.cap-tabs button span { min-width: 16px; padding: 0 4px; border-radius: 999px; font: 10px/15px var(--mono); color: var(--dim); background: var(--surface); text-align: center; }
+.cap-tabs button::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; border-radius: 2px 2px 0 0; background: var(--strong); transform: scaleX(0); transition: transform var(--fast) var(--ease); }
+.cap-tabs button.on { color: var(--strong); }
+.cap-tabs button.on::after { transform: scaleX(1); }
+.cap-tabs button:not(.on):hover { color: var(--text); }
+
+.cap-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 8px 12px; }
+
+/* A section: Needs you, Working, Idle. */
+.cap-sec { --tone: var(--dim); margin-bottom: 6px; }
+.cap-sec.ask { --tone: var(--cap-ask); }
+.cap-sec.work { --tone: var(--cap-work); }
+.cap-sec.rest { --tone: color-mix(in srgb, var(--cap-rest) 70%, var(--dim)); }
+.cap-sec.ask { padding: 2px; border-radius: 12px; background: color-mix(in srgb, var(--cap-ask) 6%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cap-ask) 20%, transparent); }
+.cap-sec-head { display: flex; align-items: center; gap: 7px; width: 100%; height: 26px; padding: 0 8px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); font: 600 10.5px/1 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; text-align: left; cursor: pointer; }
+.cap-sec-head:hover { color: var(--text); }
+.cap-sec-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--tone); }
+.cap-sec.ask .cap-sec-label { color: var(--cap-ask); }
+.cap-sec-count { color: var(--dim); font-weight: 500; letter-spacing: 0; }
+.cap-chev { display: grid; color: var(--dim); opacity: 0; transition: transform var(--fast) var(--ease), opacity var(--fast) var(--ease); }
+.cap-sec-head:hover .cap-chev, .cap-sec-head[aria-expanded='false'] .cap-chev { opacity: 1; }
+.cap-chev.open { transform: rotate(90deg); }
+@keyframes cap-pulse { 50% { opacity: 0.35; } }
+
+/* One Code Agent. */
+.cap-row { position: relative; display: flex; align-items: flex-start; gap: 10px; margin: 1px 0; padding: 8px 8px 8px 8px; border-radius: 10px; transition: background-color var(--fast) var(--ease); }
+.cap-row:hover { background: var(--menu-hover); }
+.cap-row.current { background: var(--hover); }
+.cap-row.current::before { content: ''; position: absolute; left: -2px; top: 10px; bottom: 10px; width: 3px; border-radius: 3px; background: var(--strong); }
+.cap-row.done .cap-name, .cap-row.idle .cap-name { color: var(--text); }
+.cap-row.done .cap-name { color: var(--muted); }
+
+/* Its state tile: a ring of to-do progress while it works, a mark otherwise. */
+.cap-tile { --t: var(--dim); position: relative; flex: none; display: grid; place-items: center; width: 26px; height: 26px; margin-top: 1px; border-radius: 8px; background: color-mix(in srgb, var(--t) 13%, transparent); color: var(--t); font: 700 12px/1 var(--mono); }
+.cap-tile.working { --t: var(--cap-work); border-radius: 50%; background: color-mix(in srgb, var(--t) 9%, transparent); }
+.cap-tile.asking { --t: var(--cap-ask); }
+.cap-tile.error { --t: var(--red); }
+.cap-tile.ready { --t: var(--cap-rest); }
+.cap-tile.done { --t: var(--cap-rest); opacity: 0.7; }
+.cap-tile.idle i { width: 6px; height: 6px; border-radius: 50%; background: var(--border-hi); }
+.cap-tile.asking::after { content: ''; position: absolute; inset: -1px; border-radius: inherit; box-shadow: 0 0 0 1px var(--cap-ask); animation: cap-pulse 1.6s ease-in-out infinite; }
+.cap-tile svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+.cap-tile svg.spin { animation: cap-spin 1.1s linear infinite; }
+.cap-tile circle { fill: none; stroke-width: 2.5; }
+.cap-tile .track { stroke: color-mix(in srgb, var(--cap-work) 20%, transparent); }
+.cap-tile .arc { stroke: var(--cap-work); stroke-linecap: round; transition: stroke-dashoffset 0.4s var(--ease); }
+@keyframes cap-spin { to { transform: rotate(270deg); } from { transform: rotate(-90deg); } }
+
+.cap-open { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.cap-line { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.cap-name { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 500; color: var(--strong); }
+.cap-ago { flex: none; font: 10.5px var(--mono); color: var(--dim); transition: opacity var(--fast) var(--ease); }
+.cap-row:hover .cap-ago, .cap-row:focus-within .cap-ago { opacity: 0; }
+.cap-sub { font-size: 11.5px; line-height: 1.4; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }
+.cap-row.asking .cap-sub { color: var(--text); }
+/* What it's doing right now: a soft shimmer runs across it. */
+.cap-sub.live { background: linear-gradient(90deg, var(--muted) 0%, var(--muted) 40%, var(--strong) 50%, var(--muted) 60%, var(--muted) 100%); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: cap-shimmer 2.2s linear infinite; }
+@keyframes cap-shimmer { from { background-position: 100% 0; } to { background-position: -150% 0; } }
+.cap-meta { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: 1px; font: 10.5px/1.3 var(--mono); color: var(--dim); }
+.cap-chip { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 55%; padding: 1px 6px 1px 5px; border-radius: 5px; background: var(--surface); border: 1px solid var(--border); color: var(--muted); }
+.cap-chip .icon { flex: none; opacity: 0.75; }
+.cap-model { min-width: 0; max-width: 40%; }
+.cap-by { display: grid; color: var(--cap-work); }
+.cap-todo { flex: none; color: var(--cap-work); }
+.cap-row:not(.working) .cap-todo { color: var(--muted); }
+.cap-rename { flex: 1; min-width: 0; height: 26px; padding: 0 8px; border-radius: 7px; border: 1px solid var(--focus); background: var(--surface); color: var(--strong); font: inherit; font-size: 12.5px; outline: 0; }
+/* Its actions show on hover, in the row's top right where the time was, fading in over the title. */
+.cap-actions { position: absolute; top: 4px; right: 4px; display: flex; gap: 1px; padding-left: 18px; border-radius: 8px; background: linear-gradient(var(--menu-hover), var(--menu-hover)), var(--bg); -webkit-mask-image: linear-gradient(to right, transparent, #000 16px); mask-image: linear-gradient(to right, transparent, #000 16px); opacity: 0; pointer-events: none; transition: opacity var(--fast) var(--ease); }
+.cap-row.current .cap-actions { background: linear-gradient(var(--hover), var(--hover)), var(--bg); }
+.cap-row:hover .cap-actions, .cap-actions:focus-within { opacity: 1; pointer-events: auto; }
+.cap-empty { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 40px 20px; color: var(--dim); font-size: 12px; line-height: 1.5; text-align: center; }
+.cap-empty-icon { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); color: var(--muted); }
+.cap-foot { display: flex; gap: 6px; flex: none; padding: 10px 12px 12px; border-top: 1px solid var(--border); }
+.cap-ai { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 30px; border-radius: 9px; border: 1px solid var(--border-hi); background: var(--surface); color: var(--text); font: inherit; font-size: 11.5px; font-weight: 500; cursor: pointer; transition: border-color var(--fast) var(--ease), background-color var(--fast) var(--ease), color var(--fast) var(--ease); }
+.cap-ai .icon { color: var(--cap-work); }
+.cap-ai:hover:not(:disabled) { color: var(--strong); border-color: color-mix(in srgb, var(--cap-work) 50%, transparent); background: color-mix(in srgb, var(--cap-work) 9%, var(--surface)); }
+.cap-ai:disabled { opacity: 0.45; cursor: default; }
+@media (prefers-reduced-motion: reduce) {
+  .cap-fleet-bar i.work, .cap-fleet-legend i, .cap-tile svg.spin, .cap-tile.asking::after, .cap-sub.live { animation: none; }
+  .cap-sub.live { color: var(--muted); background: none; }
+}
 /* A Code Agent card (CodeAgentCard.tsx). While it works, an ASCII ring runs around its edge. */
 .ca-card { position: relative; display: flex; align-items: center; gap: 12px; width: min(440px, 100%); margin: 6px 0; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--border-hi); background: var(--surface); color: var(--text); text-align: left; cursor: pointer; overflow: hidden; transition: border-color 0.15s, background 0.15s; }
 .ca-card:hover { background: var(--hover); border-color: var(--focus); }
@@ -570,3 +677,20 @@
 /* Length warning under the Agent composer (limits.ts). */
 .agent-prompt-limit { padding: 4px 16px 0; font-size: 11px; color: var(--dim, #8a8a8a); }
 .agent-prompt-limit.red { color: var(--red, #e5484d); }
+
+/* Tasks: sub-agents the user watches (TaskCard.tsx). */
+.agent-card.kind-task { gap: 8px; }
+.task-head { display: flex; align-items: center; gap: 8px; width: 100%; padding: 0; border: 0; background: none; color: var(--strong); font: inherit; text-align: left; cursor: pointer; }
+.task-state { display: inline-flex; width: 16px; justify-content: center; flex: none; color: var(--muted); }
+.task-done .task-state { color: var(--accent); }
+.task-failed .task-state { color: var(--danger, #e5484d); }
+.task-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.task-meta { display: flex; gap: 8px; color: var(--muted); flex: none; }
+.task-model { padding: 1px 7px; border-radius: 999px; background: var(--bg); border: 1px solid var(--border); }
+.task-body { display: flex; flex-direction: column; gap: 8px; }
+.task-steps { margin: 0; padding: 6px 10px 6px 28px; max-height: 180px; overflow-y: auto; background: var(--bg); border-radius: 8px; font-size: 12.5px; color: var(--muted); line-height: 1.6; }
+.task-steps li.now { color: var(--strong); }
+.task-result { font-size: 13px; border-left: 2px solid var(--border-hi); padding-left: 10px; max-height: 320px; overflow-y: auto; }
+.task-prompt { color: var(--muted); }
+.task-prompt summary { cursor: pointer; }
+.task-prompt div { white-space: pre-wrap; margin-top: 4px; }

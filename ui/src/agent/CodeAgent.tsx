@@ -6,7 +6,6 @@ import { memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent 
 import { act, invoke, type CodeAgentMsg } from '../api';
 import { ComposerSettings } from '../Composer';
 import { ModelChip } from '../ModelMenu';
-import { CodeSection } from '../Sidebar';
 import { Markdown } from '../Transcript';
 import { WorkingOn } from '../WorkingOn';
 import { useTranslation } from '../i18n';
@@ -14,6 +13,7 @@ import { ui, useView } from '../store';
 import { Icon, IconButton } from '../widgets';
 import { Avatar } from './Avatar';
 import { CodeAgentCard } from './CodeAgentCard';
+import { CodeAgentsPanel } from './CodeAgentsPanel';
 import { CodeConfirmForm } from './CodeConfirm';
 import './agent.css';
 
@@ -57,7 +57,7 @@ export function CodeAgentPage() {
         <CodeAgentChat signedIn={hasKey} />
       </section>
       <aside className="code-agents-panel">
-        <CodeSection label="Code Agents" newLabel="New Code Agent" />
+        <CodeAgentsPanel />
       </aside>
     </div>
   );

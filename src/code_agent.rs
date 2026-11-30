@@ -279,6 +279,12 @@ impl CodeAgent {
         });
     }
 
+    /// Something it did to the Code Agents (marked done, renamed), as a quiet line in its chat.
+    pub fn notice(&mut self, text: String) {
+        self.push("notice", text, None);
+        self.save();
+    }
+
     pub fn said(&mut self, text: String) {
         self.push("agent", text, None);
         self.save();
@@ -337,7 +343,15 @@ pub fn tools() -> Vec<Value> {
             json!({ "task": { "type": "string", "description": "The full task for the Code Agent: its first message." } }),
             &["task"],
         ),
-        tool("list_code_agents", "Lists the user's Code Agents, newest first, with their ids, folders and whether they're working.", json!({ "limit": { "type": "integer", "description": "How many. Default 15." } }), &[]),
+        tool(
+            "list_code_agents",
+            "Lists the user's open Code Agents, newest first, with their ids, folders and state (working, waiting for the user to answer it, idle, or done).",
+            json!({
+                "limit": { "type": "integer", "description": "How many. Default 15." },
+                "include_done": { "type": "boolean", "description": "Also list the ones marked done. Default false." }
+            }),
+            &[],
+        ),
         tool("read_code_agent", "What a Code Agent is doing or did: its state, the last thing it was asked and its latest messages.", json!({ "id": id }), &["id"]),
         tool(
             "message_code_agent",
@@ -346,6 +360,23 @@ pub fn tools() -> Vec<Value> {
             &["id", "message"],
         ),
         tool("stop_code_agent", "Stops a Code Agent that's working.", json!({ "id": id }), &["id"]),
+        tool(
+            "mark_code_agent_done",
+            "Marks Code Agents done (moves them to the Done list in the Code Agents panel), or back to open with done=false. \
+             Only idle ones can be marked done: stop a working one first. Any new message to one brings it back on its own.",
+            json!({
+                "id": id,
+                "ids": { "type": "array", "items": { "type": "string" }, "description": "Several Code Agent ids at once." },
+                "done": { "type": "boolean", "description": "False moves them back to open. Default true." }
+            }),
+            &[],
+        ),
+        tool(
+            "rename_code_agent",
+            "Gives a Code Agent a short, clear title, as shown in the Code Agents panel.",
+            json!({ "id": id, "title": { "type": "string", "description": "A few words, at most 80 characters." } }),
+            &["id", "title"],
+        ),
     ]
 }
 
@@ -374,6 +405,11 @@ pub fn system_prompt(folder: &str, model: &str, mode: &str) -> String {
          - After starting or messaging one, say so in one line and stop. You'll get an [Event] message when it \
          finishes: then tell the user what it did or found, in a few lines (read_code_agent if you need more).\n\
          - Big work that splits cleanly into parts that don't touch the same files can go to several Code Agents.\n\
+         - You manage the Code Agents panel. When one you started has finished its task and you've reported it (it \
+         isn't asking anything and nothing is left to do), mark it done with mark_code_agent_done. If the user asks \
+         you to tidy up, clean up or close agents, list them and mark the finished ones done. Rename one with \
+         rename_code_agent when its title doesn't say what it's doing. Stop one with stop_code_agent when asked, or \
+         when it's clearly going the wrong way.\n\
          - [Event] messages come from the app, not the user."
     )
 }
@@ -470,6 +506,14 @@ mod tests {
         trim_history(&mut h);
         assert!(h.len() <= KEEP_HISTORY);
         assert_eq!(h[0]["role"], "user");
+    }
+
+    #[test]
+    fn it_can_mark_code_agents_done_and_rename_them() {
+        let names: Vec<String> = tools().iter().map(|t| t["function"]["name"].as_str().unwrap().to_string()).collect();
+        assert!(names.iter().any(|n| n == "mark_code_agent_done"));
+        assert!(names.iter().any(|n| n == "rename_code_agent"));
+        assert!(system_prompt("C:/p", "m", "auto").contains("mark_code_agent_done"));
     }
 
     #[test]

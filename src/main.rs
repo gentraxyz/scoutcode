@@ -61,6 +61,7 @@ mod tpm;
 mod update;
 mod quota;
 mod redact;
+mod relay;
 mod secrets;
 mod transfer;
 mod usage;

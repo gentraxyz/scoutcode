@@ -33,8 +33,10 @@ function Dot({ tone }: { tone: 'on' | 'wait' | 'off' }) {
   return <span className={`link-dot ${tone}`} aria-hidden />;
 }
 
+/** The chatbot link is a part of Settings > Providers: open it there, scrolled to that part. */
 function openSettings() {
-  ui.set({ settings: 'chatbots' });
+  ui.set({ settings: 'providers' });
+  setTimeout(() => document.getElementById('settings-chatbots')?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 60);
 }
 
 /** The chatbots Scout can add itself to (ClaudeSetup.tsx), by id; the rest get their steps. */

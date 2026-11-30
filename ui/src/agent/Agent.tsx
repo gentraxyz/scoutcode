@@ -7,9 +7,9 @@ import { invoke, openExternal } from '../api';
 import { ui, useUi, useView } from '../store';
 import { t, tOr, useTranslation, type TranslationKey } from '../i18n';
 import { Markdown } from '../Transcript';
-import { ScoutLogo } from '../logo';
 import { CodeAgentItem } from './CodeAgent';
 import { CodeStartCard } from './CodeConfirm';
+import { TaskCard } from './TaskCard';
 import { SidebarFoot } from './ConnectApps';
 import { Icon, IconButton, Modal, Spinner, Toggle } from '../widgets';
 import { AGENT_COLORS, AGENT_SHAPES, Avatar } from './Avatar';
@@ -128,11 +128,10 @@ export function AgentSidebar() {
   );
 }
 
-/** The Agents header: the Scout logo, then the controls passed in. */
+/** The Agents header: the controls passed in. */
 function AgentsHead({ children }: { children?: ReactNode }) {
   return (
     <div className="agent-list-head">
-      <span className="agent-head-logo"><ScoutLogo size={20} /></span>
       {children}
     </div>
   );
@@ -555,6 +554,7 @@ function CardView({ m, agentId }: { m: Message; agentId: string }) {
   };
   const answered = 'answer' in card ? card.answer : undefined;
   if (card.kind === 'code') return <CodeStartCard agentId={agentId} msgId={m.id} card={card} />;
+  if (card.kind === 'task') return <TaskCard agentId={agentId} msgId={m.id} card={card} />;
   if (card.kind === 'permission') return card.setting === 'localAccess' ? <PermissionCard setting={card.setting} text={m.text} /> : null;
   if (card.kind === 'alarm') return <AlarmCard m={m} card={card} />;
   if (card.kind === 'secret') return <SecretCard m={m} card={card} agentId={agentId} />;

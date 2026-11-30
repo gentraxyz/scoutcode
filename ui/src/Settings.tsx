@@ -21,11 +21,10 @@ const TABS: { id: SettingsTab; title: TranslationKey; icon: string; group: strin
   { id: 'appearance', title: 'Settings.tab_appearance' as TranslationKey, icon: 'palette', group: 'General', keywords: 'appearance theme themes colors colours background dark black midnight forest mocha plum buttons look style language interface translation logo material glass mica hidden games game 2048 chess flappy bird scout dash runner play fun waiting music mp3 soundcloud audio song player' },
   { id: 'preferences', title: 'Settings.tab_preferences' as TranslationKey, icon: 'sliders', group: 'General', keywords: 'preferences notifications alerts taskbar flash toast windows attention discord rich presence profile status share activity explore explorer sub-agent subagent search research free qwen save plan tokens limits cheaper scoutmote remote control browser web phone away online computer pc privacy analytics telemetry usage data tracking posthog statistics opt out close closing quit exit confirm ask language reply replies responses russian english' },
   { id: 'agents', title: 'Settings.tab_agents' as TranslationKey, icon: 'chat', group: 'General', keywords: 'agents agent local access commands pc computer auto accept approve ask browser openrouter key memory epsilon' },
-  { id: 'providers', title: 'Settings.tab_providers' as TranslationKey, icon: 'layers', group: 'Models', keywords: 'providers link unlink connect sign in sign out key claude code codex chatgpt anthropic openai copilot github openrouter nvidia opencode grok xai hermes nous devin kiro antigravity google gemini mistral vibe devstral kilo models local llama llama.cpp gguf gpu offload offline ollama tools small model' },
+  { id: 'providers', title: 'Settings.tab_providers' as TranslationKey, icon: 'layers', group: 'Models', keywords: 'providers link unlink connect sign in sign out key claude code codex chatgpt anthropic openai copilot github openrouter nvidia opencode grok xai hermes nous devin kiro antigravity google gemini mistral vibe devstral kilo models local llama llama.cpp gguf gpu offload offline ollama tools small model chatbots chatbot web connector link mcp claude.ai cursor claude desktop' },
   { id: 'router', title: 'Settings.tab_router' as TranslationKey, icon: 'route', group: 'Models', keywords: 'custom agents agent router routing route fallback fallbacks backup fails failed error retry jev rate limit 429 provider models intelligence tier' },
   { id: 'skills', title: 'Settings.tab_skills' as TranslationKey, icon: 'file', group: 'Tools', keywords: 'skills upload directory skills.sh install instructions @ mention' },
   { id: 'mcp', title: 'Settings.tab_mcp' as TranslationKey, icon: 'terminal', group: 'Tools', keywords: 'mcp servers custom tools connect add command url http stdio integrations' },
-  { id: 'chatbots', title: 'Settings.tab_chatbots' as TranslationKey, icon: 'chat', group: 'Tools', keywords: 'chatbots mcp connector link claude chatgpt cursor tools server' },
   { id: 'account', title: 'Settings.tab_account' as TranslationKey, icon: 'user', group: 'Scout', keywords: 'account scoutcode sign in sign out login key username billing rewards daily streak claim referral referrals invite code bonus credit season scout points battle pass tiers scoutpass' },
   { id: 'updates', title: 'Settings.tab_updates' as TranslationKey, icon: 'download', group: 'Scout', keywords: 'updates version upgrade download restart release notes about' },
   { id: 'logs', title: 'Settings.tab_logs' as TranslationKey, icon: 'files', group: 'Scout', keywords: 'logs log crash crashed crashes error errors bug report debug diagnostics support copy save session' },
@@ -1125,6 +1124,7 @@ function Providers() {
           ? cfg.team.providers.map((id) => <SettingRow key={id} title={names[id] ?? id} sub={t('Settings.through_team_key')} />)
           : <p className="small dim">{t('Settings.team_no_providers')}</p>}
         {allowed.length > 0 && <><SectionLabel>{t('Settings.sign_in_on_pc')}</SectionLabel><p className="small dim">{t('Settings.team_allows')}</p>{list(allowed)}</>}
+        <Chatbots />
       </>
     );
   }
@@ -1138,6 +1138,7 @@ function Providers() {
       <SectionLabel>{t('Settings.linked')}</SectionLabel>
       {list(all.filter((p) => p.linked))}
       {rest.length > 0 && <><SectionLabel>{t('Settings.not_linked')}</SectionLabel>{list(rest)}</>}
+      <Chatbots />
     </>
   );
 }
@@ -1298,7 +1299,7 @@ function Mcp() {
   );
 }
 
-// ---------- chatbots ----------
+// ---------- chatbots (a part of the Providers page) ----------
 
 function Chatbots() {
   const link = useView('link');
@@ -1311,8 +1312,8 @@ function Chatbots() {
   const address = `${cfg.baseUrl}/mcp`;
   const snippet = JSON.stringify({ mcpServers: { scout: { command: exe, args: ['mcp', '--cwd', link.cwd] } } }, null, 2);
   return (
-    <>
-      <Heading title={t('Settings.tab_chatbots')} sub={t('Settings.chatbots_sub')} />
+    <div id="settings-chatbots" className="stack">
+      <Part icon="chat" title={t('Settings.tab_chatbots')} sub={t('Settings.chatbots_sub')} />
       <SectionLabel>{t('Settings.web_chatbots')}</SectionLabel>
       <SettingRow title={t('Settings.folder')} sub={link.cwd || t('Settings.open_project_first')} />
       <SettingRow title={t('Settings.what_it_may_do')} sub={t('Settings.what_it_may_do_sub')}>
@@ -1335,7 +1336,7 @@ function Chatbots() {
       <SectionLabel>{t('Settings.desktop_chatbots')}</SectionLabel>
       <p className="small dim">{t('Settings.desktop_chatbots_sub')}</p>
       <CodeBlock code={snippet} />
-    </>
+    </div>
   );
 }
 
@@ -1583,7 +1584,6 @@ export function Settings() {
             {tab === 'router' && <AgentRouterPage />}
             {tab === 'skills' && <Skills />}
             {tab === 'mcp' && <Mcp />}
-            {tab === 'chatbots' && <Chatbots />}
             {tab === 'account' && <Account />}
             {tab === 'updates' && <Updates />}
             {tab === 'logs' && <Logs />}

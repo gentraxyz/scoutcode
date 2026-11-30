@@ -1787,9 +1787,22 @@ pub fn stream_chat(cfg: &Config, req: ChatRequest, on: &mut dyn FnMut(Delta), ca
         body["reasoning_effort"] = json!(e);
     }
     // Waiting for the headers can take a long while for a reasoning model, so a stop doesn't wait for them.
-    let request = auth(http().post(&format!("{}/chat/completions", cfg.base_url)), cfg)?.header("Content-Type", "application/json");
     let payload = serde_json::to_vec(&body).unwrap_or_default();
-    let res = abortable_for(cancel, Some(HEADERS_TIMEOUT), move || request.send(payload))?.map_err(transport)?;
+    let send = |base: &str, payload: Vec<u8>| -> Result<Result<ureq::http::Response<ureq::Body>, ureq::Error>, ApiError> {
+        let request = auth(http().post(&format!("{base}/chat/completions")), cfg)?.header("Content-Type", "application/json");
+        abortable_for(cancel, Some(HEADERS_TIMEOUT), move || request.send(payload))
+    };
+    // ScoutCode's chats stream through a relay on Epsilon first, and go to the site itself when no relay takes them.
+    let res = match crate::relay::pick(&cfg.base_url) {
+        Some(r) => match send(r, payload.clone())? {
+            Ok(res) if !crate::relay::refused(&res) => res,
+            _ => {
+                crate::relay::mark_down(r);
+                send(&cfg.base_url, payload)?.map_err(transport)?
+            }
+        },
+        None => send(&cfg.base_url, payload)?.map_err(transport)?,
+    };
     observe_quota(cfg, &res);
     if !res.status().is_success() {
         let mut e = error_from(res);

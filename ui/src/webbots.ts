@@ -68,7 +68,7 @@ export const WEB_BOTS: WebBot[] = [
     steps: [
       { title: 'Find custom MCP / connector settings', detail: 'Open your chatbot or client settings where remote MCP servers or custom connectors are added.', imageCaption: 'Custom MCP server settings in your client' },
       { title: 'Add the Scout MCP endpoint', detail: 'Create a new connector and paste the Scout MCP URL below.', imageCaption: 'Enter the remote MCP server URL' },
-      { title: 'Sign in when prompted', detail: 'Sign in with your ScoutCode account over OAuth. For local apps like Cursor or Claude Desktop, see Settings → Chatbots.', imageCaption: 'Complete OAuth sign-in to link your project' },
+      { title: 'Sign in when prompted', detail: 'Sign in with your ScoutCode account over OAuth. For local apps like Cursor or Claude Desktop, see Settings → Providers.', imageCaption: 'Complete OAuth sign-in to link your project' },
     ],
   },
 ];

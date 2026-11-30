@@ -219,7 +219,9 @@ export type View = {
   questions: Question[] | null;
   queue: { text: string; files: number }[];
   steering: string[];
-  sessions: { id: string; cwd: string; title: string; ago: string; updated?: number; running: boolean; waiting: boolean; unread: boolean; errored: boolean; done?: boolean }[];
+  sessions: { id: string; cwd: string; title: string; ago: string; updated?: number; running: boolean; waiting: boolean; unread: boolean; errored: boolean; done?: boolean;
+    /** What it's doing right now (while it works), its model, to-dos done/total, its latest words, and whether the Code agent started it. */
+    status?: string; model?: string | null; todos?: [number, number] | null; preview?: string | null; byCode?: boolean }[];
   projects: { name: string; path: string }[];
   chat: { id: string | null; cwd: string; project: string; title: string; epoch: number; git?: boolean; inWorktree?: boolean; worktree?: boolean };
   /** The Code agent at the top of the Agents list (gui/src/code_agent.rs): its chat, kept on this PC. */

@@ -72,6 +72,22 @@ export type Card =
   | { kind: 'notice' }
   /** A Code Agent on this PC. Nothing starts until Approve. `chat` is set once it has started. */
   | { kind: 'code'; folder: string; model: string; prompt: string; key?: string; provider?: string; chat?: string; answer?: 'approve' | 'deny' }
+  /** A Task: a sub-agent the user watches, on one of ScoutCode's models (`models`, the choices when it was asked
+   *  for). Nothing runs until Approve; then `status`, `steps` and finally `result` follow it. */
+  | {
+      kind: 'task';
+      title: string;
+      prompt: string;
+      model: string;
+      modelName?: string;
+      models?: { id: string; name: string }[];
+      answer?: 'approve' | 'deny';
+      status?: 'running' | 'done' | 'failed' | 'stopped';
+      steps?: string[];
+      result?: string;
+      startedAt?: string;
+      endedAt?: string;
+    }
   /** Something the agent did with ScoutCode (its text says what). Shown between the messages, not as a card. */
   | { kind: 'activity'; tool?: string };
 
@@ -257,8 +273,22 @@ agentStore.subscribe(saveSoon);
 
 // ---------------------------------------------------------------- loading
 
-type ListAnswer = { agents: Agent[]; rev?: number; max: number; prefs: Prefs; model: string | null; openrouter: boolean; templates?: Template[]; review?: ReviewChoices; apps?: App[] };
 type ChatAnswer = { agent: Agent; messages: Message[]; files?: AgentFile[]; rev?: number; more?: boolean };
+/** `lite`: only the agents and `rev` came (prefs and the rest are unchanged). `chat`: the open chat, asked for with it
+ *  (missing from an older site, which doesn't know `chat=`). */
+type ListAnswer = {
+  agents: Agent[];
+  rev?: number;
+  lite?: boolean;
+  chat?: ChatAnswer | null;
+  max: number;
+  prefs: Prefs;
+  model: string | null;
+  openrouter: boolean;
+  templates?: Template[];
+  review?: ReviewChoices;
+  apps?: App[];
+};
 
 function applyList(r: ListAnswer) {
   const s = agentStore.get();
@@ -274,7 +304,8 @@ function applyList(r: ListAnswer) {
   );
   const selected = s.selected && agents.some((a) => a.id === s.selected) ? s.selected : agents[0]?.id ?? null;
   if (r.templates) agentStore.set({ templates: r.templates, review: r.review ?? agentStore.get().review });
-  agentStore.set({ list: agents, synced: true, max: r.max, prefs: r.prefs, model: r.model, openrouter: r.openrouter, apps: r.apps ?? [], error: null, selected });
+  if (r.lite) agentStore.set({ list: agents, synced: true, error: null, selected });
+  else agentStore.set({ list: agents, synced: true, max: r.max, prefs: r.prefs, model: r.model, openrouter: r.openrouter, apps: r.apps ?? [], error: null, selected });
   const first = !notified;
   for (const a of agents) if (a.last) consider(a, a.last, first);
 }
@@ -293,21 +324,50 @@ export async function loadAgents(since = 0): Promise<ListAnswer | null> {
 /** How many messages a whole-chat load brings: the latest ones; older ones come in as the user scrolls up. */
 const PAGE = 50;
 
-export async function loadChat(id: string, full = false, since = 0): Promise<ChatAnswer | null> {
-  const had = agentStore.get().chats[id];
-  const after = full ? 0 : lastRealId(had);
-  const q = [`agent=${id}`, after ? `after=${after}` : `limit=${PAGE}`, since ? `since=${since}` : ''].filter(Boolean).join('&');
+/** Where a chat load starts: after the newest message shown, or (`full`) the latest page. */
+const chatQuery = (id: string, full: boolean) => {
+  const after = full ? 0 : lastRealId(agentStore.get().chats[id]);
+  return { after, q: after ? `after=${after}` : `limit=${PAGE}` };
+};
+
+function applyChat(id: string, r: ChatAnswer, after: number) {
+  setChat(id, (c) => ({ ...c, messages: merge(c.messages, r.messages, !after), files: r.files ?? c.files, error: null, more: r.more ?? c.more }));
+  patchListed(id, (a) => ({ ...r.agent, unread: viewing() ? 0 : a.unread, last: a.last }));
+  markViewed();
+  bumpLast(id, r.messages);
+  const a = agentStore.get().list?.find((x) => x.id === id);
+  if (a && notified) for (const m of r.messages) consider(a, { role: m.role, text: m.text, at: m.created_at, kind: m.data && 'kind' in m.data ? m.data.kind : undefined });
+}
+
+export async function loadChat(id: string, full = false): Promise<ChatAnswer | null> {
+  const { after, q } = chatQuery(id, full);
   try {
-    const r = await call<ChatAnswer>('GET', `${PATH}?${q}`);
-    setChat(id, (c) => ({ ...c, messages: merge(c.messages, r.messages, !after), files: r.files ?? c.files, error: null, more: r.more ?? c.more }));
-    patchListed(id, (a) => ({ ...r.agent, unread: viewing() ? 0 : a.unread, last: a.last }));
-    markViewed();
-    bumpLast(id, r.messages);
-    const a = agentStore.get().list?.find((x) => x.id === id);
-    if (a && notified) for (const m of r.messages) consider(a, { role: m.role, text: m.text, at: m.created_at, kind: m.data && 'kind' in m.data ? m.data.kind : undefined });
+    const r = await call<ChatAnswer>('GET', `${PATH}?agent=${id}&${q}`);
+    applyChat(id, r, after);
     return r;
   } catch (e) {
     setChat(id, (c) => ({ ...c, error: message(e) }));
+    return null;
+  }
+}
+
+/**
+ * One round of staying fresh: the list, and the open chat (`chat`) with it, in one request. `since` long-polls; `lite`
+ * leaves out what hardly ever changes. Null if it failed.
+ */
+async function sync(o: { since: number; lite: boolean; chat?: { id: string; full: boolean } }): Promise<ListAnswer | null> {
+  const c = o.chat && { id: o.chat.id, ...chatQuery(o.chat.id, o.chat.full) };
+  const q = [o.since ? `since=${o.since}` : '', o.lite ? 'lite=1' : '', c ? `chat=${c.id}&${c.q}` : ''].filter(Boolean).join('&');
+  try {
+    const r = await call<ListAnswer>('GET', q ? `${PATH}?${q}` : PATH);
+    applyList(r);
+    if (c && r.chat) applyChat(c.id, r.chat, c.after);
+    else if (c && r.chat === null) setChat(c.id, (x) => ({ ...x, error: 'No such agent.' }));
+    // An older site answers only the list: the chat comes on its own.
+    else if (c) await loadChat(c.id, o.chat!.full);
+    return r;
+  } catch (e) {
+    agentStore.set({ error: message(e) });
     return null;
   }
 }
@@ -326,8 +386,6 @@ export async function loadOlder(id: string): Promise<void> {
   }
 }
 
-/** Whether this chat has messages to show already (kept from last time, or loaded). */
-const hasChat = (id: string) => (agentStore.get().chats[id]?.messages.length ?? 0) > 0;
 
 /** A file's contents as a data: URL, fetched once per file (files never change). */
 const fileUrls = new Map<string, Promise<string>>();
@@ -429,6 +487,28 @@ export async function noteCodeChat(id: string, msg: number, launch: CodeAnswer &
     ...c,
     messages: c.messages.map((m) => (m.id === msg && m.data && 'kind' in m.data && m.data.kind === 'code' ? { ...m, data: { ...m.data, ...launch, answer: 'approve' as const } } : m)),
   }));
+  void loadChat(id, true);
+}
+
+export type TaskLaunch = { title: string; model: string; prompt: string };
+
+/** Approve (with the edited title, model and prompt) or cancel a Task card. */
+export async function answerTask(id: string, msg: number, choice: 'approve' | 'deny', launch: TaskLaunch) {
+  await post('answer', { id, message: msg, answer: choice, launch });
+  setChat(id, (c) => ({
+    ...c,
+    messages: c.messages.map((m) =>
+      m.id === msg && m.data && 'kind' in m.data && m.data.kind === 'task'
+        ? { ...m, data: { ...m.data, ...launch, answer: choice, status: choice === 'approve' ? ('running' as const) : undefined, steps: [] } }
+        : m,
+    ),
+  }));
+  void loadChat(id, true);
+}
+
+/** Stops a running Task. Its card says so once the server has stopped it. */
+export async function stopTask(id: string, msg: number) {
+  await post('stop_task', { id, message: msg });
   void loadChat(id, true);
 }
 
@@ -617,15 +697,21 @@ export function useAgentSync() {
     return () => window.removeEventListener('focus', markViewed);
   }, [onPage, selected]);
 
+  // One request at a time: the list, with the open chat while it's on screen.
   useEffect(() => {
     if (!hasKey) return;
     let live = true;
     void (async () => {
       let rev = 0;
+      let n = 0;
       while (live) {
         // A hidden window still checks now and then, for notifications and the taskbar badge.
         const watching = onPage && !document.hidden;
-        const r = await loadAgents(watching ? rev : 0);
+        const chat = watching ? selected : null;
+        // The first round and every 8th are whole: prefs and the rest, and the chat's latest page in full (for cards
+        // answered elsewhere, like a sign-in finished in the browser). The others bring only what changed.
+        const whole = n++ % 8 === 0;
+        const r = await sync({ since: watching ? rev : 0, lite: !whole, chat: chat ? { id: chat, full: whole } : undefined });
         if (!live) return;
         if (watching && r?.rev) {
           rev = r.rev;
@@ -634,35 +720,6 @@ export function useAgentSync() {
         // Not on the page, hidden, an older site, or it failed: plain polling.
         rev = 0;
         await sleep(watching ? (r ? 4000 : 6000) : 15_000);
-      }
-    })();
-    return () => {
-      live = false;
-    };
-  }, [hasKey, onPage]);
-
-  useEffect(() => {
-    if (!hasKey || !onPage || !selected) return;
-    let live = true;
-    void (async () => {
-      let rev = 0;
-      let n = 0;
-      while (live) {
-        if (document.hidden && rev) {
-          await sleep(2000);
-          continue;
-        }
-        // A chat kept on this PC first fetches only what's newer; the latest page in full follows on the next round
-        // and now and then after, for cards answered elsewhere (a sign-in finished in the browser).
-        const full = !rev ? !hasChat(selected) : ++n % 8 === 1;
-        const r = await loadChat(selected, full, full && n === 1 ? 0 : rev);
-        if (!live) return;
-        if (r?.rev) {
-          rev = r.rev;
-          continue;
-        }
-        rev = 0;
-        await sleep(r ? 2000 : 5000);
       }
     })();
     return () => {

@@ -2725,6 +2725,33 @@ impl Core {
         config::save_one("desktopDone", json!(self.cfg.done_chats));
     }
 
+    /// Stops one chat's turn, wherever it is (on screen or behind). False when it wasn't working.
+    pub fn stop_chat(&mut self, id: &str) -> bool {
+        if !std::iter::once(&self.chat).chain(&self.background).any(|c| c.session_id == id && c.running) {
+            return false;
+        }
+        if self.chat.session_id != id {
+            self.open_chat(id);
+        }
+        self.stop();
+        true
+    }
+
+    /// Gives a chat a new title (kept with the generated ones, so it shows everywhere the title does).
+    pub fn rename_chat(&mut self, id: &str, title: &str) -> Result<(), String> {
+        let title: String = title.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(80).collect();
+        if title.is_empty() {
+            return Err("The title is empty.".into());
+        }
+        if !self.sessions.iter().any(|s| s.id == id) && !std::iter::once(&self.chat).chain(&self.background).any(|c| c.session_id == id) {
+            return Err("That chat is gone.".into());
+        }
+        session::save_generated_title(id, &title);
+        self.titles.insert(id.to_string(), title);
+        self.refresh_sessions();
+        Ok(())
+    }
+
     /// Saves the order a list of chats was dragged into: `ids` go first, in that order, ahead of the rest of the saved order.
     pub fn reorder_chats(&mut self, ids: &[String]) {
         let known = |id: &str| self.sessions.iter().any(|s| s.id == id);
@@ -3981,7 +4008,17 @@ impl Core {
                 let live = std::iter::once(&self.chat).chain(&self.background).find(|c| c.session_id == s.id);
                 let (running, waiting) = (live.is_some_and(|c| c.running), live.is_some_and(Chat::waiting));
                 let done = !running && !waiting && self.cfg.done_chats.get(&s.id).is_some_and(|&t| t >= s.updated);
-                json!({ "id": s.id, "cwd": s.cwd, "title": s.title, "ago": session::ago(s.updated), "updated": s.updated, "running": running, "waiting": waiting, "unread": live.is_some_and(|c| c.unread), "errored": s.errored, "done": done })
+                // For the Code Agents panel: what it's doing now, on which model, its to-do progress and its latest words.
+                let status = live.filter(|c| c.running).map(|c| c.status.clone()).unwrap_or_default();
+                let model = live.map(|c| self.model_label_of(&c.model, &c.provider));
+                let todos = live.filter(|c| !c.todos.is_empty()).map(|c| json!([c.todos.iter().filter(|t| t.status == "completed").count(), c.todos.len()]));
+                let preview = live.and_then(|c| c.items.iter().rev().find_map(|i| match &i.kind {
+                    ItemKind::Assistant { text, .. } if !text.trim().is_empty() => Some(clip(text.trim().lines().find(|l| !l.trim().is_empty()).unwrap_or(""), 140)),
+                    _ => None,
+                }));
+                let by_code = self.code.started().iter().any(|x| *x == s.id);
+                json!({ "id": s.id, "cwd": s.cwd, "title": s.title, "ago": session::ago(s.updated), "updated": s.updated, "running": running, "waiting": waiting, "unread": live.is_some_and(|c| c.unread), "errored": s.errored, "done": done,
+                    "status": status, "model": model, "todos": todos, "preview": preview, "byCode": by_code })
             }).collect::<Vec<_>>())),
             ("projects", json!(self.projects)),
             ("chat", json!({
@@ -4165,9 +4202,11 @@ impl Core {
             CodeEv::Status(s) => self.code.status = s,
             CodeEv::Tool { name, args, reply } => {
                 self.code.status = match name.as_str() {
-                    "start_code_agent" => "Asking you to confirm a Code Agent…",
+                    "start_code_agent" => "Starting a Code Agent…",
                     "message_code_agent" => "Messaging a Code Agent…",
                     "stop_code_agent" => "Stopping a Code Agent…",
+                    "mark_code_agent_done" => "Tidying up the Code Agents…",
+                    "rename_code_agent" => "Renaming a Code Agent…",
                     _ => "Checking on the Code Agents…",
                 }
                 .into();
@@ -4222,6 +4261,12 @@ impl Core {
         let skip = out.len().saturating_sub(n);
         out.drain(..skip);
         out
+    }
+
+    /// Marked Done, and nothing happened in it since.
+    fn code_done(&self, id: &str) -> bool {
+        let updated = self.sessions.iter().find(|s| s.id == id).map_or(0, |s| s.updated);
+        self.code_state(id) == "idle" && self.cfg.done_chats.get(id).is_some_and(|&t| t >= updated)
     }
 
     fn code_known(&self, id: &str) -> bool {
@@ -4341,24 +4386,38 @@ impl Core {
             }
             "list_code_agents" => {
                 let limit = args["limit"].as_u64().unwrap_or(15).clamp(1, 50) as usize;
+                let with_done = args["include_done"].as_bool().unwrap_or(false);
                 let rows: Vec<String> = self
                     .sessions_in_order()
                     .into_iter()
+                    .filter(|c| with_done || !self.code_done(&c.id))
                     .take(limit)
                     .map(|c| {
                         let mine = if self.code.started().iter().any(|x| *x == c.id) { " · started by you" } else { "" };
-                        format!("- {} · \"{}\" · {} · {} · {}{mine}", c.id, clip(&c.title, 80), c.cwd, self.code_state(&c.id), session::ago(c.updated))
+                        let state = if self.code_done(&c.id) { "done" } else { self.code_state(&c.id) };
+                        format!("- {} · \"{}\" · {} · {state} · {}{mine}", c.id, clip(&c.title, 80), c.cwd, session::ago(c.updated))
                     })
                     .collect();
-                if rows.is_empty() { "No Code Agents yet.".into() } else { rows.join("\n") }
+                match (rows.is_empty(), with_done) {
+                    (false, _) => rows.join("\n"),
+                    (true, true) => "No Code Agents yet.".into(),
+                    (true, false) => "No open Code Agents (pass include_done to see the ones marked done).".into(),
+                }
             }
             "read_code_agent" => {
                 if !self.code_known(&id) {
                     return unknown;
                 }
                 let title = self.sessions.iter().find(|c| c.id == id).map(|c| c.title.clone()).unwrap_or_default();
-                let mut out = format!("Code Agent {id} \"{}\": {}.", clip(&title, 80), self.code_state(&id));
+                let state = if self.code_done(&id) { "done (marked done)" } else { self.code_state(&id) };
+                let mut out = format!("Code Agent {id} \"{}\": {state}.", clip(&title, 80));
                 if let Some(c) = self.live_chat(&id) {
+                    if !c.todos.is_empty() {
+                        out.push_str("\nIts to-do list:");
+                        for t in &c.todos {
+                            out.push_str(&format!("\n- [{}] {}", t.status, clip(&t.content, 160)));
+                        }
+                    }
                     if let Some(p) = &c.permission {
                         out.push_str(&format!("\nIt's asking the user to allow: {}", clip(&p.req.label, 300)));
                     }
@@ -4398,14 +4457,48 @@ impl Core {
                 if !self.code_known(&id) {
                     return unknown;
                 }
-                if !self.live_chat(&id).is_some_and(|c| c.running) {
-                    return "It isn't working.".into();
+                if self.stop_chat(&id) { "Stopped.".into() } else { "It isn't working.".into() }
+            }
+            "mark_code_agent_done" => {
+                let done = args["done"].as_bool().unwrap_or(true);
+                let mut ids: Vec<String> = args["ids"]
+                    .as_array()
+                    .map(|a| a.iter().filter_map(|v| v.as_str()).map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect())
+                    .unwrap_or_default();
+                if !id.is_empty() && !ids.contains(&id) {
+                    ids.push(id.clone());
                 }
-                if self.chat.session_id != id {
-                    self.open_chat(&id);
+                if ids.is_empty() {
+                    return "mark_code_agent_done needs an id (or ids).".into();
                 }
-                self.stop();
-                "Stopped.".into()
+                let mut out = vec![];
+                let mut moved = 0;
+                for x in ids {
+                    if !self.code_known(&x) {
+                        out.push(format!("{x}: there's no such Code Agent."));
+                    } else if done && self.code_state(&x) != "idle" {
+                        out.push(format!("{x}: still {}, so it stays open. Stop it first if it should end.", self.code_state(&x)));
+                    } else {
+                        self.set_done(&x, done);
+                        moved += 1;
+                        out.push(format!("{x}: {}", if done { "marked done." } else { "back in the open list." }));
+                    }
+                }
+                if moved > 0 {
+                    let what = if moved == 1 { "1 Code Agent".to_string() } else { format!("{moved} Code Agents") };
+                    self.code.notice(if done { format!("Marked {what} done") } else { format!("Reopened {what}") });
+                }
+                out.join("\n")
+            }
+            "rename_code_agent" => {
+                let Some(title) = s("title") else { return "rename_code_agent needs the title.".into() };
+                if !self.code_known(&id) {
+                    return unknown;
+                }
+                match self.rename_chat(&id, &title) {
+                    Ok(()) => "Renamed.".into(),
+                    Err(e) => e,
+                }
             }
             _ => format!("There's no tool {name}."),
         }

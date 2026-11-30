@@ -199,6 +199,9 @@ enum Action {
     CodeDecide { id: u64, approve: bool, folder: String, key: String, provider: String, prompt: String },
     DeleteChat { id: String },
     SetDone { id: String, done: bool },
+    /// Stops one chat's turn from the Code Agents panel, without the user opening it.
+    StopChat { id: String },
+    RenameChat { id: String, title: String },
     /// The chats in one list (Recent or Done) in the order they now show, top first.
     ReorderChats { ids: Vec<String> },
     Resend { at: usize, text: String },
@@ -343,6 +346,12 @@ fn act_inner(core: Shared, action: Action) -> Result<(), String> {
         Action::CodeDecide { id, approve, folder, key, provider, prompt } => c.code_decide(id, approve, folder, key, provider, prompt)?,
         Action::DeleteChat { id } => c.delete_chat(&id),
         Action::SetDone { id, done } => c.set_done(&id, done),
+        Action::StopChat { id } => {
+            c.stop_chat(&id);
+        }
+        Action::RenameChat { id, title } => {
+            let _ = c.rename_chat(&id, &title);
+        }
         Action::ReorderChats { ids } => c.reorder_chats(&ids),
         Action::Resend { at, text } => c.resend(at, text),
         Action::SendQueued { at } => c.send_queued(at),

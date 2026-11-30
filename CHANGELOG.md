@@ -4,6 +4,16 @@ Each release has a `## <version>` section, newest first, matching `version` in `
 heading is the one-line summary shown beside "Restart to update"; everything after it is the changelog shown in
 Settings > Updates and in "What's new". A release can't be published without its section.
 
+## 0.3.3
+Agents can hand work to Tasks you watch live, chats stream faster, and the Code Agents panel is a simple list.
+
+- Tasks: an agent can start a sub-agent for part of a job. It asks first, with the title, model and prompt for you to edit, then its card shows each step as it goes and its report at the end.
+- Chats with ScoutCode's models stream through a faster relay, so long answers don't stall.
+- Connect to Apps: connect the apps your agents use yourself, for all agents or just one, from the foot of the Agents sidebar.
+- The Code Agents panel is a plain list sorted by what needs you first, with Open and Done in its header.
+- Mission Control is now the IDE, with editor tabs that keep their edits, quick open, a command palette and a terminal.
+- Updated translations and many small fixes across Settings, the model menu and onboarding.
+
 ## 0.3.2
 Code Agents start as soon as you ask, and their cards in chat show at a glance what each one is doing.
 

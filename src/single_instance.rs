@@ -1,5 +1,5 @@
 //! Only one Scout window at a time. A second start doesn't open another window: it finds the running copy's main window,
-//! brings it back from minimized and in front, and exits. A named mutex tells the copies apart.
+//! brings it back from hidden or minimized and in front, and exits. A named mutex tells the copies apart.
 //!
 //! The updater restarts Scout into the new build while the old one is still closing, so that start waits for the old
 //! copy to let go of the mutex instead of handing off to it (see `update::Updater::restart`).
@@ -46,7 +46,7 @@ pub fn claim() -> bool {
 fn focus_existing() {
     use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM};
     use windows::Win32::System::Threading::{OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
-    use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsIconic, SW_RESTORE, SetForegroundWindow, ShowWindow};
+    use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SW_RESTORE, SW_SHOW, SetForegroundWindow, ShowWindow};
     use windows::core::{BOOL, PWSTR};
 
     // The copy to look for is the one running this same exe.
@@ -87,6 +87,10 @@ fn focus_existing() {
     if let Some(raw) = state.1.get() {
         let hwnd = HWND(raw as *mut _);
         unsafe {
+            // The window may still be hidden while it starts up.
+            if !IsWindowVisible(hwnd).as_bool() {
+                let _ = ShowWindow(hwnd, SW_SHOW);
+            }
             if IsIconic(hwnd).as_bool() {
                 let _ = ShowWindow(hwnd, SW_RESTORE);
             }

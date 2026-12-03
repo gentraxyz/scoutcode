@@ -67,6 +67,9 @@ pub enum Ev {
     Reasoning(String),
     AssistantDone,
     ToolCall { id: String, name: String, label: String },
+    /// A call the model is still writing, shown as it comes in. Its ToolCall says it runs; one that doesn't is dropped
+    /// when the next request starts or the turn ends.
+    ToolDraft { id: String, name: String, label: String },
     ToolProgress { id: String, text: String },
     /// A step of the sub-agent a task call runs: the `index`th, new or updated.
     AgentStep { id: String, index: usize, step: tools::AgentStep },
@@ -280,6 +283,8 @@ const MAX_TOOL_CHARS: usize = 40_000;
 const MIN_PRUNE_CHARS: usize = 600;
 /// The newest tool results are never cleared, since the model is usually still working with them.
 const KEEP_RECENT_RESULTS: usize = 6;
+/// How often a tool call being written is shown again: about as often as the window redraws.
+const DRAFT_EVERY: Duration = Duration::from_millis(40);
 /// Providers drop a cached prefix after a few idle minutes; editing history after that costs no extra cache miss.
 const CACHE_TTL: Duration = Duration::from_secs(300);
 const STUB: &str = "[Output cleared to save context";
@@ -801,6 +806,8 @@ impl Agent {
             };
             // Whether any of the answer has been shown: once it has, another key would repeat it, so it isn't retried.
             let shown = Cell::new(false);
+            // The label each call was last shown with, and when: a long write's arguments are read again only so often.
+            let mut drafts: HashMap<String, (String, Instant)> = HashMap::new();
             let mut on = |d: Delta| {
                 shown.set(true);
                 if quiet {
@@ -809,12 +816,30 @@ impl Agent {
                 match d {
                     Delta::Text(t) => h.send(Ev::Text(t.to_string())),
                     Delta::Reasoning(t) => h.send(Ev::Reasoning(t.to_string())),
+                    Delta::Tool { id, name, args } => {
+                        let last = drafts.get(id);
+                        if last.is_some_and(|(_, at)| at.elapsed() < DRAFT_EVERY) {
+                            return;
+                        }
+                        let Some((name, label)) = tools::draft_label(name, args) else { return };
+                        if last.is_some_and(|(l, _)| *l == label || label.is_empty()) {
+                            return;
+                        }
+                        drafts.insert(id.to_string(), (label.clone(), Instant::now()));
+                        h.send(Ev::ToolDraft { id: id.to_string(), name, label });
+                    }
                 }
             };
             // A sign-in's token can run out between attempts, so each one asks.
             let signed = if provider == "hermes" && !self.cfg.team.as_ref().is_some_and(|t| t.runs("hermes")) { crate::hermes::bearer(self.cfg.hermes_key.as_deref()).map(|t| cfgs[key].api_key = Some(t)) } else { Ok(()) };
             match signed.and_then(|()| api::stream_chat(&cfgs[key], req, &mut on, &self.shared.cancel)) {
                 Ok(r) => {
+                    // The last update of a call may have been skipped, and a call after the first waits for those before it.
+                    for c in r.tool_calls.iter().filter(|_| !quiet) {
+                        if let Some((name, label)) = tools::draft_label(&c.function.name, &c.function.arguments) {
+                            h.send(Ev::ToolDraft { id: c.id.clone(), name, label });
+                        }
+                    }
                     self.add_usage(&r, !quiet, h);
                     if !quiet {
                         self.last_request_at = Some(Instant::now());

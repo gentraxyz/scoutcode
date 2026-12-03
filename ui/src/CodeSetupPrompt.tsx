@@ -1,5 +1,5 @@
 // Someone who set up only their agent in onboarding is offered ScoutCode's steps (providers, project, options) the first
-// time they open the Code tab, until they run them or dismiss the offer.
+// time they switch Home's prompt box to Code, until they run them or dismiss the offer.
 import { useSyncExternalStore } from 'react';
 import { useTranslation } from './i18n';
 import { ScoutLogo } from './logo';
@@ -27,7 +27,7 @@ function write(v: 'pending' | 'done') {
   listeners.forEach((f) => f());
 }
 
-/** Onboarding ended with only the agent set up: offer ScoutCode on the Code tab (unless it was set up before). */
+/** Onboarding ended with only the agent set up: offer ScoutCode in Home's Code box (unless it was set up before). */
 export function markCodeSetupPending() {
   if (read() !== 'done') write('pending');
 }

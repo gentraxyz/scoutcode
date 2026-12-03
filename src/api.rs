@@ -171,6 +171,8 @@ pub struct StreamResult {
 pub enum Delta<'a> {
     Text(&'a str),
     Reasoning(&'a str),
+    /// A tool call as far as it has come: its id, name and the arguments so far.
+    Tool { id: &'a str, name: &'a str, args: &'a str },
 }
 
 #[derive(Debug)]
@@ -1789,7 +1791,11 @@ pub fn stream_chat(cfg: &Config, req: ChatRequest, on: &mut dyn FnMut(Delta), ca
     // Waiting for the headers can take a long while for a reasoning model, so a stop doesn't wait for them.
     let payload = serde_json::to_vec(&body).unwrap_or_default();
     let send = |base: &str, payload: Vec<u8>| -> Result<Result<ureq::http::Response<ureq::Body>, ureq::Error>, ApiError> {
-        let request = auth(http().post(&format!("{base}/chat/completions")), cfg)?.header("Content-Type", "application/json");
+        let mut request = auth(http().post(&format!("{base}/chat/completions")), cfg)?.header("Content-Type", "application/json");
+        // The site turns away desktop chats without this: they're from apps that predate the relay (src/lib/desktop-update.ts).
+        if crate::relay::is_scoutcode(base) {
+            request = request.header("x-scout-desktop-version", env!("CARGO_PKG_VERSION"));
+        }
         abortable_for(cancel, Some(HEADERS_TIMEOUT), move || request.send(payload))
     };
     // ScoutCode's chats stream through a relay on Epsilon first, and go to the site itself when no relay takes them.
@@ -1972,6 +1978,9 @@ pub fn stream_chat(cfg: &Config, req: ChatRequest, on: &mut dyn FnMut(Delta), ca
                 }
                 if let Some(a) = tc.pointer("/function/arguments").and_then(Value::as_str) {
                     c.args.push_str(a);
+                }
+                if !c.name.is_empty() {
+                    on(Delta::Tool { id: &c.id, name: &c.name, args: &c.args });
                 }
             }
         }

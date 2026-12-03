@@ -1,0 +1,121 @@
+/* Home (Home.tsx): the prompt box (Agents / Code) and the agents dashboard. Uses the app's theme tokens from styles.css. */
+
+.home-page { display: flex; flex: 1; min-height: 0; }
+.home-scroll { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
+.home-inner { box-sizing: border-box; width: 100%; max-width: 1040px; margin: 0 auto; padding: max(28px, calc(50vh - 180px)) 32px 40px; display: flex; flex-direction: column; gap: 18px; animation: agent-in 0.35s ease-out both; }
+
+/* The prompt box, centered on the page: a heading and the box itself (the Agents / Code switch is in its controls row). */
+.home-prompt { display: flex; flex-direction: column; gap: 16px; }
+.home-prompt-head { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.home-prompt-box { width: 100%; max-width: 700px; margin: 0 auto; }
+/* "Howdy, name": a bookish serif over the heading, the name in italics. */
+.home-greeting { margin: 0 0 36px; font-family: "Tiempos Headline", "Iowan Old Style", Georgia, "Times New Roman", serif; font-size: 44px; font-weight: 400; line-height: 1.1; letter-spacing: -0.02em; color: var(--strong); text-align: center; animation: home-greet-in 0.6s cubic-bezier(0.2, 0.9, 0.3, 1) both; }
+.home-greeting em { font-style: italic; }
+@keyframes home-greet-in { from { opacity: 0; transform: translateY(6px); filter: blur(4px); } }
+
+/* The switch: a small pill in the box's controls row whose thumb slides under the side that's on. The box is rebuilt
+   when the mode flips, so the thumb slides in from the other side as it appears. */
+.home-switch { position: relative; flex: none; display: inline-grid; grid-template-columns: 1fr 1fr; padding: 2px; margin-left: 2px; border-radius: 999px; background: color-mix(in srgb, var(--strong) 4%, transparent); border: 1px solid var(--border); }
+.home-switch button { position: relative; z-index: 1; display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 24px; padding: 0 10px; border-radius: 999px; border: 0; background: transparent; color: var(--dim); font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; transition: color 0.2s ease; }
+.home-switch button:hover { color: var(--text); }
+.home-switch button[aria-selected="true"] { color: var(--strong); }
+.home-switch-thumb { position: absolute; top: 2px; bottom: 2px; left: 2px; width: calc(50% - 2px); border-radius: 999px; background: var(--surface-hi); box-shadow: 0 1px 3px rgb(0 0 0 / 18%); transition: transform 0.32s cubic-bezier(0.3, 1.3, 0.5, 1); }
+.home-switch.is-code .home-switch-thumb { transform: translateX(100%); animation: home-thumb-right 0.32s cubic-bezier(0.3, 1.3, 0.5, 1); }
+.home-switch.is-agents .home-switch-thumb { animation: home-thumb-left 0.32s cubic-bezier(0.3, 1.3, 0.5, 1); }
+@keyframes home-thumb-right { from { transform: translateX(0); } }
+@keyframes home-thumb-left { from { transform: translateX(100%); } }
+
+/* Flicking the switch shifts the box: the new one slides in from the side its mode sits on. */
+.home-prompt-box.from-left { animation: home-shift-left 0.32s cubic-bezier(0.2, 0.9, 0.3, 1) both; }
+.home-prompt-box.from-right { animation: home-shift-right 0.32s cubic-bezier(0.2, 0.9, 0.3, 1) both; }
+@keyframes home-shift-left { from { opacity: 0; transform: translateX(-12px); } }
+@keyframes home-shift-right { from { opacity: 0; transform: translateX(12px); } }
+
+/* Agents mode: the agent picker sits with the controls, its avatar beside it. */
+.home-agent-pick { display: inline-flex; align-items: center; gap: 2px; padding-left: 4px; min-width: 0; }
+.home-page .home-prompt .input-box.home-agent-empty { flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 12px; min-height: 114px; padding: 14px 14px 14px 20px; }
+
+/* Code mode: the Code chat's composer, without its own side padding (the page has it). */
+.home-code { display: flex; flex-direction: column; gap: 8px; }
+.home-code .composer { padding: 0; }
+.home-code .code-setup-prompt { width: auto; margin: 0; }
+.home-code .composer-column { max-width: none; gap: 8px; }
+/* The row under the box (permission mode, folder) recedes a little. */
+.home-code .footer { padding: 0 8px; opacity: 0.8; transition: opacity var(--med) var(--ease); }
+.home-code .footer:hover, .home-code .footer:focus-within { opacity: 1; }
+
+/* Both boxes: a calmer, softer take on the shared .input-box. The prompt always has its own row with the controls
+   under it (.tall), the corners are rounder, the edge fainter and the shadow wide and diffuse. */
+.home-page .home-prompt .input-box { align-items: center; row-gap: 8px; padding: 14px 10px 10px; border-radius: 24px; }
+.home-page .home-prompt .input-box .prompt { order: -1; flex-basis: 100%; min-height: 48px; padding: 2px 10px; font-size: 15px; line-height: 23px; }
+.home-page .home-prompt .input-box .prompt::placeholder { color: var(--dim); }
+.home-page .home-prompt .input-box .composer-gap { display: block; flex: 1; }
+.home-page .home-prompt .input-box > .chips { padding: 0 6px 2px; }
+/* Controls: quiet until hovered. */
+.home-page .home-prompt .input-box .chip { height: 30px; padding: 0 10px; color: var(--dim); background: transparent; }
+.home-page .home-prompt .input-box .chip:hover:not(:disabled), .home-page .home-prompt .input-box .chip.open { background: var(--hover); color: var(--text); }
+.home-page .home-prompt .input-box .round { width: 32px; height: 32px; }
+.home-page .home-prompt .input-box .round.attach { color: var(--dim); }
+.home-page .home-prompt .input-box .round.attach:hover { background: var(--hover); color: var(--text); }
+.home-page .home-prompt .input-box .round.send:disabled { background: color-mix(in srgb, var(--strong) 7%, transparent); color: var(--faint); }
+.home-page .home-prompt .input-box .round.send.ready { transition: background var(--fast) var(--ease), transform var(--fast) var(--ease); }
+.home-page .home-prompt .input-box .usage-ring { opacity: 0.7; margin: 0 6px 0 2px; }
+.home-page .home-prompt .input-box .usage-ring:hover { opacity: 1; }
+/* The solid look (the glass material keeps its own pane, only the shape above applies). */
+html:not([data-material="glass"]) .home-page .home-prompt .input-box {
+  background: color-mix(in srgb, var(--surface) 92%, var(--strong) 2%);
+  border-color: var(--border);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 3%), 0 2px 6px rgb(0 0 0 / 10%), 0 18px 48px -16px rgb(0 0 0 / 40%);
+  transition: border-color var(--med) var(--ease), box-shadow var(--slow) var(--ease), background var(--med) var(--ease);
+}
+html:not([data-material="glass"]) .home-page .home-prompt .input-box:focus-within {
+  border-color: var(--border-hi);
+  background: var(--surface);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 3%), 0 0 0 4px color-mix(in srgb, var(--strong) 4%, transparent), 0 2px 6px rgb(0 0 0 / 10%), 0 22px 56px -16px rgb(0 0 0 / 45%);
+}
+
+/* The dashboard under the box. */
+.home-head { display: flex; align-items: center; gap: 12px; margin-top: 6px; }
+.home-head h2 { margin: 0; font-size: 18px; font-weight: 500; color: var(--strong); letter-spacing: -0.01em; }
+.home-head .agent-pill-btn:disabled { opacity: 0.5; cursor: default; }
+
+.home-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.home-stat { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); }
+.home-stat b { font-size: 20px; font-weight: 600; color: var(--strong); font-variant-numeric: tabular-nums; }
+.home-stat.st-working b { color: var(--accent); }
+.home-stat.st-waiting b { color: var(--usage); }
+
+.home-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
+.home-card { position: relative; display: flex; flex-direction: column; gap: 9px; padding: 14px; min-height: 148px; border-radius: 14px; text-align: left; background: var(--surface); border: 1px solid var(--border); color: var(--text); font: inherit; cursor: pointer; transition: background 0.15s, border-color 0.15s, transform 0.15s; }
+.home-card:hover { background: var(--surface-hi); border-color: var(--border-hi); transform: translateY(-1px); }
+.home-card-top { display: flex; align-items: center; gap: 11px; min-width: 0; }
+.home-card-name { display: flex; flex-direction: column; min-width: 0; flex: 1; gap: 1px; }
+.home-card-name b { color: var(--strong); font-size: 14px; font-weight: 500; }
+.home-card-status { display: inline-flex; align-items: center; gap: 7px; color: var(--dim); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.home-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--dim); opacity: 0.6; }
+.home-card-status.st-working .home-dot, .home-card-status.st-thinking .home-dot { background: var(--accent); opacity: 1; animation: home-pulse 1.4s ease-in-out infinite; }
+.home-card-status.st-waiting .home-dot { background: var(--usage); opacity: 1; }
+.home-card-status.st-blocked .home-dot, .home-card-status.st-error .home-dot { background: var(--red); opacity: 1; }
+.home-card-last { margin: 0; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.home-card-when { margin-top: auto; }
+.st-card-waiting, .st-card-blocked { border-color: color-mix(in srgb, var(--usage), transparent 60%); }
+
+@keyframes home-pulse { 50% { opacity: 0.35; } }
+
+@media (max-width: 760px) {
+  .home-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .home-inner { padding: 20px 16px 32px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .home-inner, .home-dot, .home-prompt-box, .home-greeting { animation: none !important; }
+  .home-switch-thumb { transition: none; animation: none !important; }
+  .home-card:hover { transform: none; }
+}
+
+/* Home's row at the top of the sidebar. */
+/* Sits in the same 44px band as the top bar (.top-bar): a 40px row, 2px from the top. The icon keeps the agents'
+   32px width so the names line up. */
+.home-nav-wrap { flex: none; padding: 2px 8px 0; }
+.home-nav-wrap .home-nav { padding-top: 4px; padding-bottom: 4px; }
+.home-nav-icon { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: 10px; background: var(--surface-hi); color: var(--strong); }
+

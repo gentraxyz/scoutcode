@@ -168,13 +168,13 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            // Scout ends with its main window, so no copy stays running unseen.
+            // Closing the main window (the X, Alt+F4, the taskbar) ends Scout, so no copy stays running unseen.
             if window.label() == "main" && matches!(event, WindowEvent::Destroyed) {
                 logs::info("window", "The main window closed.");
                 window.app_handle().exit(0);
             }
-            // Minimized, the webview is asked to give memory back (see idle_memory.rs).
-            if window.label() == "main" && matches!(event, WindowEvent::Resized(_)) {
+            // Minimized or hidden, the webview is asked to give memory back (see idle_memory.rs).
+            if window.label() == "main" && matches!(event, WindowEvent::Resized(_) | WindowEvent::Focused(true)) {
                 if let Some(w) = window.app_handle().get_webview_window("main") {
                     idle_memory::on_resized(&w);
                 }

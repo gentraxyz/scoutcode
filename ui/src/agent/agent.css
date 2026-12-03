@@ -10,7 +10,7 @@
 /* Takes the rest of the column so the chat list (.side-scroll, flex-basis 0) gets a height; with flex: none it collapsed
    to nothing. If many agents leave too little room, the whole column scrolls instead. */
 .agent-list .side-code { flex: 1 1 auto; min-height: 240px; display: flex; flex-direction: column; min-width: 0; padding: 10px 8px 11px; border-top: 1px solid var(--border); margin-top: 6px; }
-.agent-list-head { display: flex; align-items: center; gap: 2px; padding: 16px 10px 6px 18px; }
+.agent-list-head { display: flex; align-items: center; gap: 2px; min-height: 26px; padding: 10px 10px 4px 18px; }
 .agent-list-head b { color: var(--strong); font-size: 13px; font-weight: 600; }
 .agent-list-head .tiny { opacity: 0.5; margin-left: 6px; }
 .agent-list-head .icon-button { opacity: 0.6; transition: opacity 0.15s; }
@@ -29,6 +29,17 @@
 .agent-item-sub.st-working, .agent-item-sub.st-thinking, .agent-item-sub.st-waiting,
 .agent-head-text .st-working, .agent-head-text .st-thinking, .agent-head-text .st-waiting { color: var(--strong) !important; }
 .agent-unread { min-width: 16px; height: 16px; padding: 0 5px; border-radius: 8px; background: var(--primary); color: var(--primary-ink); font-size: 11px; font-weight: 600; display: grid; place-items: center; }
+
+/* Home in Code mode: the agents condense into a row of faces (names on hover; AgentList in Agent.tsx), each face flying
+   from its row (flip.ts), and the open code chats are listed under them. */
+.agent-flip { display: inline-flex; flex: none; transform-origin: center; }
+.agent-block.compact .agent-list-items { flex-direction: row; flex-wrap: wrap; gap: 2px; padding: 4px 10px 10px; }
+.agent-block.compact .agent-list-items .agent-item { position: relative; width: auto; padding: 5px; border-radius: 12px; }
+.agent-block.compact .agent-item .agent-unread { position: absolute; top: 0; right: 0; min-width: 14px; height: 14px; padding: 0 4px; font-size: 10px; }
+.side-chats { flex: 1 1 auto; min-height: 0; border-top: 1px solid var(--border); margin-top: 2px; animation: side-chats-in 0.4s 0.14s cubic-bezier(0.2, 0.9, 0.3, 1) both; }
+.side-chats-list { padding: 2px 8px 12px; display: flex; flex-direction: column; gap: 1px; }
+@keyframes side-chats-in { from { opacity: 0; transform: translateY(8px); } }
+@media (prefers-reduced-motion: reduce) { .side-chats { animation: none; } }
 
 /* ---------- main ---------- */
 .agent-main { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; position: relative; }
@@ -328,41 +339,43 @@
 .code-agents-panel { width: 300px; flex: none; display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--border); }
 /* ---------- the Code Agents panel (CodeAgentsPanel.tsx): a plain list, one quiet row per agent ---------- */
 .cap { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.cap-head { display: flex; align-items: center; gap: 2px; height: 46px; flex: none; padding: 0 8px 0 16px; }
-.cap-tabs { display: flex; gap: 14px; }
-.cap-tabs button { display: inline-flex; align-items: baseline; gap: 5px; padding: 0; border: 0; background: transparent; color: var(--dim); font: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer; transition: color var(--fast) var(--ease); }
+.cap-head { display: flex; align-items: center; flex: none; padding: 10px 10px 8px; }
+/* Open / Done and search in one floating pill. */
+.cap-pill { display: inline-flex; align-items: center; gap: 4px; height: 38px; padding: 0 5px 0 6px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); box-shadow: var(--lift); }
+.cap-tabs { display: flex; gap: 2px; }
+.cap-tabs button { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: var(--dim); font: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer; transition: color var(--fast) var(--ease), background-color var(--fast) var(--ease); }
 .cap-tabs button span { font-size: 11px; color: var(--dim); font-variant-numeric: tabular-nums; }
-.cap-tabs button.on { color: var(--strong); }
+.cap-tabs button.on { color: var(--strong); background: var(--hover); }
 .cap-tabs button:not(.on):hover { color: var(--text); }
-.cap-search { flex: none; padding: 0 12px 8px; }
+.cap-new { flex: none; display: flex; align-items: center; gap: 10px; height: 40px; margin: 0 10px 10px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); box-shadow: var(--lift); color: var(--strong); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; transition: background-color var(--fast) var(--ease); }
+.cap-new .icon { color: var(--muted); }
+.cap-new:hover { background: var(--hover); }
+.cap-new:active { transform: scale(0.98); }
+.cap-search { flex: none; padding: 0 10px 8px; }
 .cap-search input { width: 100%; height: 28px; padding: 0 9px; border-radius: 7px; border: 1px solid var(--border); background: transparent; color: var(--text); font: inherit; font-size: 12.5px; outline: 0; }
 .cap-search input:focus { border-color: var(--focus); }
 .cap-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 0 8px 12px; }
 
-/* One Code Agent: a status dot, its title and one line under it. */
-.cap-row { position: relative; display: flex; align-items: flex-start; gap: 10px; padding: 7px 8px; border-radius: 8px; transition: background-color var(--fast) var(--ease); }
+/* One Code Agent: its title, and a status dot before it while there's something to see. */
+.cap-row { position: relative; display: flex; align-items: center; gap: 4px; min-height: 36px; padding: 0 4px 0 8px; border-radius: 9px; transition: background-color var(--fast) var(--ease); }
 .cap-row:hover { background: var(--menu-hover); }
 .cap-row.current { background: var(--hover); }
-.cap-dot { flex: none; width: 6px; height: 6px; margin-top: 6px; border-radius: 50%; background: var(--border-hi); }
+.cap-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--border-hi); animation: fade-in var(--med) var(--ease); }
 .cap-dot.working { background: var(--text); animation: cap-pulse 1.6s ease-in-out infinite; }
 .cap-dot.asking { background: var(--usage); }
 .cap-dot.error { background: var(--red); }
 .cap-dot.ready { background: var(--green); }
 .cap-dot.done { background: transparent; box-shadow: inset 0 0 0 1px var(--border-hi); }
 @keyframes cap-pulse { 50% { opacity: 0.3; } }
-.cap-open { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.cap-line { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-.cap-name { flex: 1; min-width: 0; font-size: 12.5px; color: var(--text); }
+.cap-dot-slot { flex: none; width: 7px; display: flex; align-items: center; justify-content: center; }
+.cap-open { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.cap-name { flex: 0 1 auto; min-width: 0; font-size: 13.5px; color: var(--text); }
 .cap-row.asking .cap-name, .cap-row.error .cap-name, .cap-row.working .cap-name, .cap-row.current .cap-name { color: var(--strong); }
 .cap-row.done .cap-name { color: var(--muted); }
-.cap-ago { flex: none; font-size: 11px; color: var(--dim); font-variant-numeric: tabular-nums; transition: opacity var(--fast) var(--ease); }
-.cap-row:hover .cap-ago, .cap-row:focus-within .cap-ago { opacity: 0; }
-.cap-sub { font-size: 11.5px; line-height: 1.4; color: var(--dim); }
 .cap-rename { flex: 1; min-width: 0; height: 24px; padding: 0 7px; border-radius: 6px; border: 1px solid var(--focus); background: transparent; color: var(--strong); font: inherit; font-size: 12.5px; outline: 0; }
-/* Its actions show on hover where the time was. */
-.cap-actions { position: absolute; top: 3px; right: 4px; display: flex; gap: 1px; padding-left: 14px; background: linear-gradient(to right, transparent, var(--menu-hover) 14px); opacity: 0; pointer-events: none; transition: opacity var(--fast) var(--ease); }
-.cap-row.current .cap-actions { background: linear-gradient(to right, transparent, var(--hover) 14px); }
-.cap-row:hover .cap-actions, .cap-actions:focus-within { opacity: 1; pointer-events: auto; }
+/* Its actions show on hover at the end of the row, taking their own room so the title shortens instead of hiding under them. */
+.cap-actions { flex: none; display: flex; align-items: center; gap: 1px; width: 0; overflow: hidden; opacity: 0; pointer-events: none; transition: opacity var(--fast) var(--ease); }
+.cap-row:hover .cap-actions, .cap-actions:focus-within, .cap-actions:has(.active) { width: auto; opacity: 1; pointer-events: auto; }
 .cap-empty { padding: 32px 16px; color: var(--dim); font-size: 12px; line-height: 1.5; text-align: center; }
 @media (prefers-reduced-motion: reduce) { .cap-dot.working { animation: none; } }
 /* A Code Agent card (CodeAgentCard.tsx). While it works, an ASCII ring runs around its edge. */
@@ -431,7 +444,7 @@
   .code-agents-panel { display: none; }
 }
 
-/* ---------- the foot of the sidebar: Connect to Apps, the account and usage (ConnectApps.tsx) ---------- */
+/* ---------- the foot of the sidebar: Connect to Apps and the account (ConnectApps.tsx) ---------- */
 .agent-side-foot { position: sticky; bottom: 0; margin-top: auto; flex: none; display: flex; flex-direction: column; gap: 2px; padding: 8px; background: linear-gradient(to bottom, transparent, var(--bg) 10px); z-index: 2; }
 .apps-open { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; border-radius: 8px; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 12.5px; cursor: pointer; text-align: left; transition: background-color var(--fast) var(--ease), color var(--fast) var(--ease); }
 .apps-open:hover { background: var(--menu-hover); color: var(--strong); }
@@ -442,17 +455,80 @@
 .apps-open-marks > span + span { margin-left: -5px; }
 .apps-open-more { margin-left: 5px; font-size: 11px; color: var(--muted); box-shadow: none !important; }
 .refer-open .icon { opacity: 0.8; }
-.refer-open.copied, .refer-open.copied:hover { color: var(--green, #3fb950); }
 .refer-bonus { flex: none; padding: 1px 6px; border-radius: 999px; font-size: 11px; font-weight: 500; color: var(--strong); background: var(--menu-hover); }
 .agent-side-account { display: flex; align-items: center; gap: 2px; padding-top: 6px; margin-top: 2px; border-top: 1px solid var(--border); }
-.agent-side-account .account-anchor { flex: 1; min-width: 0; display: flex; }
-.account-btn.in-side { flex: 1; width: auto; min-width: 0; height: 42px; margin: 0; padding: 0 8px; gap: 10px; justify-content: flex-start; border-radius: 9px; text-align: left; }
+.agent-side-account .account-anchor { flex: none; display: flex; }
+.account-btn.in-side { width: 40px; height: 40px; margin: 0; padding: 0; border-radius: 50%; }
 .account-btn.in-side .avatar { width: 28px; height: 28px; border-radius: 50%; font-size: 12px; background: linear-gradient(135deg, #8a6cff, #4f8cf5); color: #fff; }
-.account-btn-text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
-.account-btn-name { font-size: 12.5px; font-weight: 500; color: var(--strong); }
-.account-btn-sub { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.agent-side-account .usage-btn { flex: none; width: 34px; height: 34px; border: 0; border-radius: 9px; background: transparent; display: flex; align-items: center; justify-content: center; color: var(--muted); cursor: pointer; transition: background-color var(--fast) var(--ease), color var(--fast) var(--ease); }
-.agent-side-account .usage-btn:hover { background: var(--menu-hover); color: var(--strong); }
+
+/* ---------- the invite popup (ReferPopup in ConnectApps.tsx): a tall card with the agents on top ---------- */
+.modal.refer-modal { --refer: #8a6cff; --refer-2: #4f8cf5; width: min(400px, calc(100vw - 40px)); max-height: calc(100vh - 40px); padding: 0; gap: 0; overflow: hidden auto; position: relative; background: linear-gradient(180deg, color-mix(in srgb, var(--refer) 7%, var(--surface)), var(--surface) 280px); border-color: color-mix(in srgb, var(--refer) 30%, var(--border-hi)); box-shadow: 0 0 0 1px rgb(0 0 0 / 50%), 0 24px 64px rgb(0 0 0 / 60%), 0 0 80px -20px color-mix(in srgb, var(--refer) 45%, transparent); }
+.refer-hero { position: relative; flex: none; height: 196px; overflow: hidden; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 26px; box-sizing: border-box; background: radial-gradient(120% 90% at 50% 100%, color-mix(in srgb, var(--refer) 30%, transparent), transparent 60%), radial-gradient(60% 60% at 20% 10%, color-mix(in srgb, var(--refer-2) 18%, transparent), transparent 70%), var(--sidebar); border-bottom: 1px solid color-mix(in srgb, var(--refer) 22%, var(--border)); }
+.refer-hero::after { content: ''; position: absolute; inset: 0; pointer-events: none; background-image: radial-gradient(rgb(255 255 255 / 9%) 1px, transparent 1px); background-size: 14px 14px; mask-image: radial-gradient(circle at 50% 70%, #000, transparent 70%); }
+.refer-rings { position: absolute; left: 50%; bottom: -150px; width: 340px; height: 340px; transform: translateX(-50%); border-radius: 50%; border: 1px solid rgb(255 255 255 / 9%); box-shadow: 0 0 0 46px rgb(255 255 255 / 2%), 0 0 0 47px rgb(255 255 255 / 6%), inset 0 0 60px color-mix(in srgb, var(--refer) 18%, transparent); pointer-events: none; }
+.refer-close { position: absolute; top: 10px; right: 10px; z-index: 3; }
+.refer-bots { position: relative; z-index: 1; display: flex; align-items: flex-end; gap: 6px; }
+.refer-bot { display: flex; filter: drop-shadow(0 10px 14px rgb(0 0 0 / 45%)); animation: refer-pop 0.6s var(--spring, cubic-bezier(0.34, 1.56, 0.64, 1)) both; }
+.refer-bot.b0 { margin-bottom: 18px; filter: drop-shadow(0 12px 18px rgb(0 0 0 / 50%)) drop-shadow(0 0 22px color-mix(in srgb, var(--refer) 55%, transparent)); }
+.refer-bot.b1, .refer-bot.b2 { margin-bottom: 6px; animation-delay: 0.08s; }
+.refer-bot.b3, .refer-bot.b4 { opacity: 0.9; animation-delay: 0.16s; }
+@keyframes refer-pop { from { opacity: 0; transform: translateY(24px) scale(0.6); } to { opacity: 1; transform: none; } }
+.refer-chip { position: absolute; z-index: 2; padding: 3px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600; color: #fff; background: linear-gradient(135deg, var(--refer), var(--refer-2)); box-shadow: 0 6px 18px rgb(0 0 0 / 35%), inset 0 0 0 1px rgb(255 255 255 / 22%); animation: refer-float 4s ease-in-out infinite; }
+.refer-chip.c1 { top: 34px; left: 44px; }
+.refer-chip.c2 { top: 54px; right: 52px; background: linear-gradient(135deg, #2fbf71, #22c5d8); animation-delay: -2s; }
+@keyframes refer-float { 0%, 100% { transform: translateY(0) rotate(-3deg); } 50% { transform: translateY(-6px) rotate(3deg); } }
+.refer-spark { position: absolute; width: 6px; height: 6px; border-radius: 50%; background: #fff; box-shadow: 0 0 10px 2px color-mix(in srgb, var(--refer) 70%, #fff); animation: refer-twinkle 2.8s ease-in-out infinite; }
+.refer-spark.s1 { top: 28px; left: 50%; }
+.refer-spark.s2 { top: 96px; left: 26px; width: 4px; height: 4px; animation-delay: -1s; }
+.refer-spark.s3 { top: 108px; right: 30px; width: 4px; height: 4px; animation-delay: -1.8s; }
+@keyframes refer-twinkle { 0%, 100% { opacity: 0.15; transform: scale(0.6); } 50% { opacity: 1; transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .refer-bot, .refer-chip, .refer-spark { animation: none; } }
+
+.refer-body { display: flex; flex-direction: column; gap: 16px; padding: 18px 22px 22px; }
+.refer-title { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; }
+.refer-kicker { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: color-mix(in srgb, var(--refer) 70%, #fff); background: color-mix(in srgb, var(--refer) 14%, transparent); border: 1px solid color-mix(in srgb, var(--refer) 30%, transparent); }
+.refer-title h2 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -0.01em; color: var(--strong); }
+.refer-title p { margin: 0; max-width: 320px; line-height: 1.45; }
+
+.refer-perks { display: flex; flex-direction: column; gap: 8px; }
+.refer-perk { display: flex; align-items: center; gap: 12px; padding: 11px 13px; border-radius: 12px; border: 1px solid var(--border); background: linear-gradient(135deg, rgb(255 255 255 / 3%), transparent); }
+.refer-perk-icon { flex: none; width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; color: #fff; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 18%); }
+.refer-perk-icon.friend { background: linear-gradient(135deg, #2fbf71, #22c5d8); }
+.refer-perk-icon.you { background: linear-gradient(135deg, var(--refer), var(--refer-2)); }
+.refer-perk-text { flex: 1; min-width: 0; display: grid; grid-template-columns: 1fr auto; column-gap: 10px; align-items: center; }
+.refer-perk-text > :first-child { grid-column: 1; grid-row: 1; }
+.refer-perk-text b { grid-column: 2; grid-row: 1 / span 2; font-size: 18px; font-weight: 650; color: var(--strong); font-variant-numeric: tabular-nums; }
+.refer-perk-text > :last-child { grid-column: 1; grid-row: 2; }
+
+.refer-share { display: flex; flex-direction: column; gap: 6px; }
+.refer-link { display: flex; align-items: center; gap: 8px; padding: 5px 5px 5px 12px; border-radius: 11px; background: var(--bg); border: 1px solid color-mix(in srgb, var(--refer) 35%, var(--border-hi)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--refer) 8%, transparent); }
+.refer-link-text { flex: 1; min-width: 0; font: 12px/1.3 var(--mono); color: var(--strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.refer-copy { display: inline-flex; align-items: center; gap: 5px; flex: none; }
+.refer-copy.done { background: var(--green, #3fb950); border-color: var(--green, #3fb950); color: #fff; }
+.refer-code { align-self: center; display: inline-flex; align-items: center; gap: 7px; padding: 4px 8px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font: inherit; cursor: pointer; transition: background-color var(--fast) var(--ease), color var(--fast) var(--ease); }
+.refer-code:hover { background: var(--hover); color: var(--strong); }
+.refer-code code { font: 600 12px var(--mono); color: var(--strong); }
+.refer-code.done, .refer-code.done code { color: var(--green, #3fb950); }
+
+.refer-stats { display: grid; grid-template-columns: 1fr 1fr; border-radius: 12px; border: 1px solid var(--border); overflow: hidden; }
+.refer-stats > div { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px; }
+.refer-stats > div + div { border-left: 1px solid var(--border); }
+.refer-stats b { font-size: 18px; font-weight: 650; color: var(--strong); font-variant-numeric: tabular-nums; }
+
+.refer-friends { display: flex; flex-direction: column; gap: 4px; max-height: 180px; overflow-y: auto; }
+.refer-empty { text-align: center; padding: 4px 0; }
+.refer-friend { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 10px; }
+.refer-friend:hover { background: var(--hover); }
+.refer-friend-mark { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 600; color: #fff; background: linear-gradient(135deg, var(--refer), var(--refer-2)); }
+.refer-friend-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.refer-friend-text b { font-size: 12.5px; font-weight: 550; color: var(--strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.refer-friend-paid { flex: none; font-size: 12px; font-weight: 600; color: var(--green, #3fb950); }
+.refer-friend-wait { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--usage, #f5a524); box-shadow: 0 0 0 3px color-mix(in srgb, var(--usage, #f5a524) 20%, transparent); }
+
+.refer-redeem { display: flex; flex-direction: column; gap: 6px; padding-top: 14px; border-top: 1px solid var(--border); }
+.refer-redeem-row { display: flex; gap: 6px; }
+.refer-redeem-row .input { flex: 1; min-width: 0; }
+.refer-foot { margin: 0; padding-top: 12px; border-top: 1px solid var(--border); text-align: center; }
 
 /* An app's icon: its favicon on a light tile. */
 .app-icon { flex: none; display: inline-flex; align-items: center; justify-content: center; overflow: hidden; background: #f4f4f5; color: #3a3a3e; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 6%); }
@@ -542,7 +618,7 @@
 .apps-check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 
 @media (max-width: 720px) {
-  .apps-open-text, .account-btn-text, .apps-open-marks, .refer-bonus { display: none; }
+  .apps-open-text, .apps-open-marks, .refer-bonus { display: none; }
   .apps-open { justify-content: center; }
   .agent-side-account { flex-direction: column; }
 }

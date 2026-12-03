@@ -431,6 +431,64 @@ fn s<'a>(a: &'a Value, k: &str) -> &'a str {
     a.get(k).and_then(Value::as_str).unwrap_or("")
 }
 
+/// Tool-call arguments still streaming in, read as far as they go: open strings, arrays and objects are closed, and a
+/// key or literal that's cut off is left out. None when even that doesn't parse.
+pub fn partial_json(s: &str) -> Option<Value> {
+    let closers = |stack: &[u8]| stack.iter().rev().map(|&c| if c == b'{' { '}' } else { ']' }).collect::<String>();
+    let (mut stack, mut in_str, mut esc) = (Vec::new(), false, false);
+    // The last place it could be cut and still be whole, with what was open there.
+    let mut safe: Option<(usize, Vec<u8>)> = None;
+    for (i, b) in s.bytes().enumerate() {
+        if in_str {
+            match (esc, b) {
+                (true, _) => esc = false,
+                (false, b'\\') => esc = true,
+                (false, b'"') => in_str = false,
+                _ => {}
+            }
+            continue;
+        }
+        match b {
+            b'"' => in_str = true,
+            b'{' | b'[' => {
+                stack.push(b);
+                safe = Some((i + 1, stack.clone()));
+            }
+            b'}' | b']' => {
+                stack.pop();
+                safe = Some((i + 1, stack.clone()));
+            }
+            b',' => safe = Some((i, stack.clone())),
+            _ => {}
+        }
+    }
+    let mut text = if in_str { s.to_string() } else { s.trim_end().to_string() };
+    if in_str {
+        // A cut-off escape would make the string invalid, so it waits for the rest.
+        if esc {
+            text.pop();
+        } else if let Some(at) = text.rfind("\\u").filter(|&at| text.len() - at < 6 && text[..at].bytes().rev().take_while(|&c| c == b'\\').count() % 2 == 0) {
+            text.truncate(at);
+        }
+        text.push('"');
+    } else if text.ends_with(':') {
+        text.push_str("null");
+    }
+    text.push_str(&closers(&stack));
+    serde_json::from_str(&text).ok().or_else(|| {
+        let (at, open) = safe?;
+        serde_json::from_str(&format!("{}{}", &s[..at], closers(&open))).ok()
+    })
+}
+
+/// The name and label of a call whose arguments are still coming in, to show it before it runs.
+pub fn draft_label(name: &str, args: &str) -> Option<(String, String)> {
+    let a = if args.trim().is_empty() { json!({}) } else { partial_json(args)? };
+    let (name, a) = canonical(name, a);
+    let label = label(&name, &a);
+    Some((name, label))
+}
+
 /// One line describing the call, e.g. "src/app.ts" or "npm test".
 pub fn label(name: &str, a: &Value) -> String {
     match name {
@@ -1717,6 +1775,22 @@ fn server_search(cfg: &crate::config::Config, a: &Value, query: &str) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_call_still_being_written_is_read_as_far_as_it_goes() {
+        let bash = |args: &str| draft_label("bash", args).map(|(_, l)| l);
+        assert_eq!(bash(""), Some(String::new()));
+        assert_eq!(bash(r#"{"comm"#), Some(String::new()));
+        assert_eq!(bash(r#"{"command": "#), Some(String::new()));
+        assert_eq!(bash(r#"{"command": "npm run bu"#), Some("npm run bu".into()));
+        assert_eq!(bash(r#"{"command": "echo \"hi\" \"#), Some("echo \"hi\" ".into()));
+        assert_eq!(bash(r#"{"command": "echo caf\u00"#), Some("echo caf".into()));
+        assert_eq!(bash(r#"{"command": "ls", "timeout_ms": 12"#), Some("ls".into()));
+        assert_eq!(bash(r#"{"command": "ls", "background": tr"#), Some("ls".into()));
+        assert_eq!(bash(r#"{"command": "ls", "#), Some("ls".into()));
+        assert_eq!(draft_label("multi_edit", r#"{"path": "a.rs", "edits": [{"old_string": "x"}, {"old_str"#).map(|(_, l)| l), Some("a.rs (2 edits)".into()));
+        assert_eq!(partial_json(r#"{"a": ["x", {"b": "c"#), Some(json!({"a": ["x", {"b": "c"}]})));
+    }
 
     #[test]
     fn resolve_takes_paths_however_models_write_them() {

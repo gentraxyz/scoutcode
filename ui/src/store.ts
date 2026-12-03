@@ -37,13 +37,23 @@ export const core = createStore<CoreState>(null as unknown as CoreState);
 export type DockTab = 'terminal' | `terminal:${number}` | 'changes' | 'files' | 'games' | 'review' | 'new' | `new:${number}` | `task:${number}` | `shell:${string}`;
 export type SettingsTab = 'appearance' | 'preferences' | 'agents' | 'providers' | 'router' | 'skills' | 'mcp' | 'account' | 'updates' | 'logs';
 
+export type HomeMode = 'agents' | 'code';
+
+/** The side Home's prompt switch was on last time (Home.tsx saves it). Storage can be missing or blocked: then it's Agents. */
+function firstHomeMode(): HomeMode {
+  try { return localStorage.getItem('scout.homeTab') === 'code' ? 'code' : 'agents'; } catch { return 'agents'; }
+}
+
 export const ui = createStore({
   sidebar: true,
-  /** Agent (the home page: persistent agents, Agent.tsx), the Code agent ('code', CodeAgent.tsx), one of its Code Agents
-   *  (the coding chats, 'chat'), or another page. */
-  page: 'agent' as 'agent' | 'code' | 'chat' | 'mission' | 'social',
+  /** Home (the page the app opens on: a prompt box for agents or Code, and the agents dashboard, Home.tsx), one agent's chat
+   *  ('agent', Agent.tsx), the Code agent ('code', CodeAgent.tsx), one of its Code Agents (the coding chats, 'chat'),
+   *  or another page. */
+  page: 'home' as 'home' | 'agent' | 'code' | 'chat' | 'mission' | 'social',
+  /** Where Home's prompt box sends: to an agent or to a new Code agent. */
+  homeMode: firstHomeMode(),
   /** The page Social was opened from, for its Back button. */
-  socialFrom: 'agent' as 'agent' | 'code' | 'chat' | 'mission',
+  socialFrom: 'home' as 'home' | 'agent' | 'code' | 'chat' | 'mission',
   /** The Usage popup is up (over whatever page is open, like Settings). */
   usageOpen: false,
   /** The Scout Season popup is up (Season.tsx). */
@@ -68,7 +78,6 @@ export const ui = createStore({
   settings: null as SettingsTab | null,
   deleting: null as { id: string; title: string } | null,
   /** The window was asked to close and "Close Scout?" is up. */
-  confirmingClose: false,
   /** A model marked uncensored was picked before the account could use it: the popup asks, then `pick` picks it. */
   uncensored: null as { name: string; pick: () => void } | null,
   renaming: null as string | null,

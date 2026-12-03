@@ -345,7 +345,8 @@ pub enum LinkEvent {
     Call(LinkCall),
     /// The chatbots linked to the account, from each poll.
     Chatbots(Vec<Chatbot>),
-    Ask(PermissionRequest, std::sync::mpsc::Sender<PermissionAnswer>),
+    /// A call that needs the user's OK, with the saved chat it's in, if it's in one.
+    Ask(PermissionRequest, Option<String>, std::sync::mpsc::Sender<PermissionAnswer>),
     /// It stopped by itself, and why.
     Ended(String),
 }
@@ -414,12 +415,15 @@ pub fn start_link(cfg: &Config, cwd: &str, mode: &str, tell: impl Fn(LinkEvent) 
     let stop = Arc::new(AtomicBool::new(false));
     let link = Link { stop: stop.clone(), shared: chats.shared.clone(), cwd: cwd.to_string() };
     let tell = Arc::new(tell);
+    // The chat of the call being served, so what it asks can be asked in that chat.
+    let serving: Arc<Mutex<Option<String>>> = Default::default();
 
     let events = tell.clone();
+    let asking = serving.clone();
     std::thread::spawn(move || {
         for ev in rx {
             match ev {
-                Ev::AskPermission(req, reply) => events(LinkEvent::Ask(req, reply)),
+                Ev::AskPermission(req, reply) => events(LinkEvent::Ask(req, asking.lock().unwrap().clone(), reply)),
                 Ev::ToolCall { name, label, .. } => events(LinkEvent::Running(format!("{name} {label}").trim().to_string())),
                 _ => {}
             }
@@ -506,7 +510,9 @@ pub fn start_link(cfg: &Config, cwd: &str, mode: &str, tell: impl Fn(LinkEvent) 
                     break;
                 }
                 let tool = c["name"].as_str().unwrap_or("");
+                *serving.lock().unwrap() = c["arguments"]["chat_id"].as_str().map(str::trim).filter(|id| !id.is_empty()).map(String::from);
                 let Served { result: r, chat } = chats.call(&h, tool, &c["arguments"]);
+                *serving.lock().unwrap() = None;
                 tell(LinkEvent::Call(LinkCall {
                     tool: tool.to_string(),
                     label: tools::label(tool, &c["arguments"]),

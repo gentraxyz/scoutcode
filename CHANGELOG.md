@@ -4,6 +4,17 @@ Each release has a `## <version>` section, newest first, matching `version` in `
 heading is the one-line summary shown beside "Restart to update"; everything after it is the changelog shown in
 Settings > Updates and in "What's new". A release can't be published without its section.
 
+## 0.3.4
+A new Home page for your agents and code, tool calls that show up as they're written, and model logos everywhere.
+
+- Home: one box to message your agents or start coding, with a switch between Agents and Code. In Code mode your agents become a row of faces and your code chats are listed under them.
+- Tool calls appear in the chat while the model is still writing them, so you can see what it's about to run.
+- Every model in the menu and the message box shows its maker's logo, with new logos for more makers.
+- When a linked chatbot needs your OK for a tool, it asks in the chat the call belongs to.
+- The Code Agents panel shows each agent's status dot before its title, and its buttons no longer cover the title.
+- Closing the window now quits Scout.
+- Updated translations and many small fixes.
+
 ## 0.3.3
 Agents can hand work to Tasks you watch live, chats stream faster, and the Code Agents panel is a simple list.
 

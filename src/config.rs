@@ -368,8 +368,6 @@ pub struct Config {
     pub chatbot_link_mode: String,
     /// Desktop app only: send anonymous usage analytics (see analytics.rs). On unless turned off.
     pub usage_analytics: bool,
-    /// Closing the window asks first, until the user ticks "Don't ask again".
-    pub confirm_close: bool,
     /// Desktop app only: models run on this PC with llama.cpp (see local.rs), and what small models are given.
     pub local: Local,
 }
@@ -737,7 +735,6 @@ pub fn load_config() -> Config {
         chatbot_link: s.get("chatbotLink").and_then(Value::as_bool).unwrap_or(true),
         chatbot_link_mode: s.get("chatbotLinkMode").and_then(Value::as_str).filter(|m| !m.is_empty()).unwrap_or("default").to_string(),
         usage_analytics: s.get("usageAnalytics").and_then(Value::as_bool).unwrap_or(true),
-        confirm_close: s.get("confirmClose").and_then(Value::as_bool).unwrap_or(true),
         local: s.get("local").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default(),
     };
     crate::explore::set_enabled(cfg.explore.on);

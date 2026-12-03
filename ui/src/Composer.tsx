@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { act, fixed, invoke, num, usd, type Permission } from './api';
 import { ModelChip } from './ModelMenu';
 import { FreeLimits, meterText, PlanLimits, useFreeLimit, usePlanLimit, usedShare } from './Quota';
@@ -99,6 +99,27 @@ function PermissionCard() {
     <div className="card">
       <div className="card-head"><b className="strong">{verb}</b><span className="small dim">{t('Composer.ctrl_enter_allow')}</span></div>
       <PermissionBody p={p} onAnswer={(answer, feedback) => act('answerPermission', { answer, feedback })} />
+    </div>
+  );
+}
+
+/** A linked chatbot's call that needs the user's OK, when the chat it's in is the one on screen. Otherwise App shows it
+ *  in a dialog, since it can come while Scout is on something else. */
+export function useLinkPermissionInChat(): Permission | null {
+  const { permission } = useView('link');
+  const chatId = useView('chat').id;
+  const onChat = useUi((u) => (u.page === 'chat' || u.page === 'mission') && !u.settings && !u.usageOpen && !u.seasonOpen);
+  return permission?.chat && permission.chat === chatId && onChat ? permission : null;
+}
+
+function LinkPermissionCard() {
+  const { t } = useTranslation();
+  const p = useLinkPermissionInChat();
+  if (!p) return null;
+  return (
+    <div className="card">
+      <div className="card-head"><b className="strong">{t('App.chatbot_wants')}</b><span className="small dim">{p.tool === 'bash' ? t('App.run_command_q') : t('App.make_change_q')}</span></div>
+      <PermissionBody p={p} link onAnswer={(answer, feedback) => act('answerLink', { answer, feedback })} />
     </div>
   );
 }
@@ -235,7 +256,8 @@ function currentWord(text: string, cursor: number) {
 
 const history: string[] = [];
 
-function InputBox() {
+/** `controls`: extra controls for the row under the prompt, beside the attach button (Home's Agents / Code switch). */
+function InputBox({ controls }: { controls?: ReactNode }) {
   const { t } = useTranslation();
   const input = useUi((u) => u.input);
   const attachments = useUi((u) => u.attachments);
@@ -442,6 +464,7 @@ function InputBox() {
       )}
       <div className="row composer-controls">
         <button type="button" className="round attach" title={t('Composer.attach_tip')} aria-label={t('Composer.attach')} onClick={() => ui.set({ pickingFiles: true })}><Icon name="plus" /></button>
+        {controls}
         <span className="composer-gap" />
         <ModelChip />
         <UsageRing />
@@ -571,16 +594,17 @@ export function ComposerSettings() {
   );
 }
 
-export function Composer() {
+export function Composer({ controls }: { controls?: ReactNode } = {}) {
   return (
     <div className="composer">
       <div className="composer-column">
         <Todos />
         <PermissionCard />
+        <LinkPermissionCard />
         <PlanCard />
         <QuestionsCard />
         <QueueCard />
-        <InputBox />
+        <InputBox controls={controls} />
         <Footer />
       </div>
     </div>

@@ -26,7 +26,7 @@ export function openCodeAgent(id: string) {
 }
 
 /** The Code agent's row at the top of the Agents list. */
-export function CodeAgentItem({ on }: { on: boolean }) {
+export function CodeAgentItem({ on, compact }: { on: boolean; compact?: boolean }) {
   const { t } = useTranslation();
   const { busy, status, messages } = useView('codeAgent');
   const sessions = useView('sessions');
@@ -35,12 +35,12 @@ export function CodeAgentItem({ on }: { on: boolean }) {
   const waiting = last?.role === 'confirm' && last.launch?.state === 'pending';
   const sub = busy ? status || t('CodeAgent.thinking') : waiting ? t('CodeAgent.waiting_confirm') : working ? t(working === 1 ? 'CodeAgent.working_one' : 'CodeAgent.working_many', { n: working }) : last ? (last.role === 'started' || last.launch?.state === 'approved' ? t('CodeAgent.started', { text: last.text }) : last.text) : t('CodeAgent.starts_after_confirm');
   return (
-    <button type="button" className={`agent-item code-agent-item ${on ? 'on' : ''}`} onClick={() => ui.set({ page: 'code' })}>
-      <Avatar shape="code" color={CODE_AGENT_COLOR} status={busy ? 'thinking' : working ? 'working' : 'idle'} kind="code" size={32} />
-      <span className="agent-item-text">
+    <button type="button" className={`agent-item code-agent-item ${on ? 'on' : ''}`} title={compact ? t('CodeAgent.name') : undefined} aria-label={compact ? t('CodeAgent.name') : undefined} onClick={() => ui.set({ page: 'code' })}>
+      <span className="agent-flip" data-flip="side:code"><Avatar shape="code" color={CODE_AGENT_COLOR} status={busy ? 'thinking' : working ? 'working' : 'idle'} kind="code" size={32} /></span>
+      {!compact && <span className="agent-item-text">
         <span className="agent-item-name">{t('CodeAgent.name')}</span>
         <span className={`agent-item-sub ${busy || working ? 'st-working' : ''}`}>{sub}</span>
-      </span>
+      </span>}
     </button>
   );
 }
@@ -242,7 +242,7 @@ function CodeComposer({ signedIn, busy }: { signedIn: boolean; busy: boolean }) 
       {/* For the Code Agents it starts, not for the Code agent itself. */}
       <div className="code-agent-controls" title={t('CodeAgent.controls_tip')}>
         <WorkingOn />
-        <ModelChip />
+        <ModelChip code />
         <ComposerSettings />
       </div>
     </div>

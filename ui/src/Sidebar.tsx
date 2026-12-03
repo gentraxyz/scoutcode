@@ -24,7 +24,7 @@ export function useProjectName() {
   return (cwd: string) => projects.find((p) => sameProject(p.path, cwd))?.name ?? (cwd.replaceAll('\\', '/').replace(/\/+$/, '').split('/').pop() || cwd);
 }
 
-/** How a chat is doing, as a small mark after its title. Nothing done yet shows no mark; the first that applies wins. */
+/** How a chat is doing, as a small mark before its title. Nothing done yet shows no mark; the first that applies wins. */
 export function SessionDot({ s }: { s: SessionInfo }) {
   const { t } = useTranslation();
   const state = s.waiting ? 'asking' : s.running ? 'working' : s.errored ? 'error' : s.unread ? 'unread' : 'idle';
@@ -65,8 +65,8 @@ export const SessionRow = memo(function SessionRow({ s, current, project, dnd }:
     >
       <button type="button" className="session-open" onClick={() => { ui.set({ page: 'chat' }); act('openChat', { id: s.id }); }}>
         <span className="session-line">
-          <span className="session-title ellipsis grow">{s.title}</span>
           <SessionDot s={s} />
+          <span className="session-title ellipsis grow">{s.title}</span>
         </span>
         <span className="session-line sub">
           <span className="ellipsis grow">{project}</span>

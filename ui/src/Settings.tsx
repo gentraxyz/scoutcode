@@ -1492,20 +1492,6 @@ function Logs() {
   );
 }
 
-/** The smaller choices about how Scout behaves, on one page. */
-function Closing() {
-  const { confirmClose } = useView('cfg');
-  const { t } = useTranslation();
-  return (
-    <>
-      <Part title={t('Settings.closing')} sub={t('Settings.closing_sub')} />
-      <SettingRow title={t('Settings.ask_before_closing')} sub={t('Settings.ask_before_closing_sub')}>
-        <Toggle label={t('Settings.ask_before_closing')} on={confirmClose} onChange={(on) => act('setConfirmClose', { on })} />
-      </SettingRow>
-    </>
-  );
-}
-
 function Preferences() {
   const { t } = useTranslation();
   return (
@@ -1513,7 +1499,6 @@ function Preferences() {
       <Heading title={t('Settings.tab_preferences')} sub={t('Settings.preferences_sub')} />
       <ReplyLanguage />
       <Notifications />
-      <Closing />
       <Discord />
       <ExplorePage />
       <ScoutMote />

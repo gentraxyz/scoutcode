@@ -36,9 +36,14 @@ fn down() -> &'static Mutex<HashMap<&'static str, Instant>> {
     DOWN.get_or_init(Default::default)
 }
 
+/// Whether `base_url` is ScoutCode's own API on the site (not a relay, a team's route or another provider).
+pub fn is_scoutcode(base_url: &str) -> bool {
+    base_url.trim_end_matches('/') == SCOUTCODE
+}
+
 /// The relay to send a chat for `base_url` to, or None to send it to `base_url` itself.
 pub fn pick(base_url: &str) -> Option<&'static str> {
-    if base_url.trim_end_matches('/') != SCOUTCODE {
+    if !is_scoutcode(base_url) {
         return None;
     }
     let down = down().lock().unwrap();

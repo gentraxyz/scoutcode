@@ -281,8 +281,6 @@ enum Action {
     DownloadUpdate,
     SetAutoUpdate { on: bool },
     SetAnalytics { on: bool },
-    /// Whether closing the window asks first.
-    SetConfirmClose { on: bool },
     RefreshSkills,
     /// Changes local model settings: any of backend, gpuLayers, context, reasoningBudget, tools, singleCall, shortPrompt.
     SetLocal { patch: Value },
@@ -473,7 +471,6 @@ fn act_inner(core: Shared, action: Action) -> Result<(), String> {
         Action::DownloadUpdate => c.updater().download_now(),
         Action::SetAutoUpdate { on } => c.set_auto_update(on),
         Action::SetAnalytics { on } => c.set_analytics(on),
-        Action::SetConfirmClose { on } => c.set_confirm_close(on),
         Action::RefreshSkills => c.refresh_skills(),
         Action::SetLocal { patch } => c.set_local(patch),
         Action::LocalInstall { backend } => c.local_install(backend),

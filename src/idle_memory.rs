@@ -8,13 +8,13 @@ use tauri::{Runtime, WebviewWindow};
 /// Whether the target is Low now, so a resize that doesn't change minimized-ness doesn't ask again.
 static LOW: AtomicBool = AtomicBool::new(false);
 
-/// Call on the main window's resize events.
+/// Call on the main window's resize and focus events.
 pub fn on_resized<R: Runtime>(window: &WebviewWindow<R>) {
-    let minimized = window.is_minimized().unwrap_or(false);
-    if LOW.swap(minimized, Ordering::Relaxed) == minimized {
+    let idle = window.is_minimized().unwrap_or(false) || !window.is_visible().unwrap_or(true);
+    if LOW.swap(idle, Ordering::Relaxed) == idle {
         return;
     }
-    set_low(window, minimized);
+    set_low(window, idle);
 }
 
 #[cfg(windows)]

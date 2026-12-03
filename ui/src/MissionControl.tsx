@@ -1263,7 +1263,7 @@ function commands(root: string): Command[] {
     { id: 'docs', label: t('MissionControl.cmd_docs'), run: () => void scoutDo('docs') },
     { id: 'agent', label: t('MissionControl.cmd_toggle_scout'), keys: 'Ctrl+Alt+B', run: () => mc.set({ agent: !mc.get().agent }) },
     { id: 'newChat', label: t('MissionControl.cmd_new_chat'), run: () => { mc.set({ agent: true }); act('newChat'); requestAnimationFrame(focusComposer); } },
-    { id: 'agents', label: t('MissionControl.cmd_back_agents'), run: () => ui.set({ page: 'agent' }) },
+    { id: 'agents', label: t('MissionControl.cmd_back_agents'), run: () => ui.set({ page: 'home' }) },
   ];
 }
 
@@ -1555,7 +1555,8 @@ function Breadcrumbs({ root }: { root: string }) {
 
 function Welcome() {
   const { t } = useTranslation();
-  const recent = useMc((s) => s.recent.filter((p) => !currentRoot || within(p, currentRoot)).slice(0, 6));
+  const all = useMc((s) => s.recent);
+  const recent = useMemo(() => all.filter((p) => !currentRoot || within(p, currentRoot)).slice(0, 6), [all]);
   const keys: [string, string][] = [
     [t('MissionControl.key_go_file'), 'Ctrl+P'], [t('MissionControl.key_palette'), 'Ctrl+Shift+P'], [t('MissionControl.key_symbol'), 'Ctrl+Shift+O'], [t('MissionControl.key_search'), 'Ctrl+Shift+F'],
     [t('MissionControl.key_new_file'), 'Ctrl+N'], [t('MissionControl.key_terminal'), 'Ctrl+`'], [t('MissionControl.key_sidebar'), 'Ctrl+B'], [t('MissionControl.key_ask'), 'Ctrl+L'],
@@ -1726,7 +1727,7 @@ function StatusBar({ project }: { project: string }) {
   const c = useSyncExternalStore(caret.subscribe, caret.get);
   return (
     <footer className="mc-status">
-      <button type="button" className="mc-status-item" title={t('MissionControl.status_back_tip')} onClick={() => ui.set({ page: 'agent' })}><Icon name="code" size={12} />{t('MissionControl.status_agents')}</button>
+      <button type="button" className="mc-status-item" title={t('MissionControl.status_back_tip')} onClick={() => ui.set({ page: 'home' })}><Icon name="code" size={12} />{t('MissionControl.status_agents')}</button>
       <span className="mc-status-item"><Icon name="folder" size={12} />{project}</span>
       {changed > 0 && <button type="button" className="mc-status-item" title={t('MissionControl.scm_tip')} onClick={() => mc.set({ side: 'scm' })}><Icon name="changes" size={12} />{changed}</button>}
       {unsaved > 0 && <button type="button" className="mc-status-item" title={t('MissionControl.save_all_tip')} onClick={() => void saveAll()}>{t('MissionControl.unsaved_count', { n: unsaved })}</button>}

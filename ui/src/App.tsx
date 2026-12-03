@@ -3,7 +3,7 @@ import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { act, invoke, openExternal, restartBlocker } from './api';
 import { AsciiBackdrop } from './AsciiBackdrop';
-import { Composer, PermissionBody } from './Composer';
+import { Composer, PermissionBody, useLinkPermissionInChat } from './Composer';
 import { handleDockKeys, isTermTab, newDockTab, openDockTab, useAutoTaskTabs, useTasks } from './DockTabs';
 // First-run setup is big (its own scene and every provider's steps) and most launches never show it.
 const Onboarding = lazy(() => import('./Onboarding').then((m) => ({ default: m.Onboarding })));
@@ -34,6 +34,7 @@ const FloatingMusic = named(() => import('./Music'), 'FloatingMusic');
 import { AgentPage, AgentSidebar } from './agent/Agent';
 import { CodeAgentPage } from './agent/CodeAgent';
 import { useAgentSync } from './agent/store';
+import { HomePage } from './Home';
 import { CodeSetupPrompt } from './CodeSetupPrompt';
 import { Hideable, HideMenu } from './Hideable';
 import { openChatSearch } from './Sidebar';
@@ -67,77 +68,6 @@ function WindowButtons() {
       <button type="button" aria-label={maximized ? t('App.restore') : t('App.maximize')} onClick={() => appWindow.toggleMaximize()}><Icon name={maximized ? 'restore' : 'maximize'} size={14} /></button>
       <button type="button" className="close" aria-label={t('App.close')} onClick={() => appWindow.close()}><Icon name="close" size={14} /></button>
     </div>
-  );
-}
-
-/** Closing the window (the X, Alt+F4, the taskbar) asks first, unless the user ticked "Don't ask again". */
-function useCloseGuard() {
-  useEffect(() => {
-    const off = appWindow.onCloseRequested((e) => {
-      if (core.get().view.cfg.confirmClose === false) return;
-      e.preventDefault();
-      ui.set({ confirmingClose: true });
-    });
-    return () => { off.then((f) => f()); };
-  }, []);
-}
-
-function CloseDialog() {
-  const { t } = useTranslation();
-  const open = useUi((u) => u.confirmingClose);
-  const { anyRunning } = useView('run');
-  const dirty = useUi((u) => u.editorDirty);
-  const [dontAsk, setDontAsk] = useState(false);
-  const [closing, setClosing] = useState(false);
-  useEffect(() => { if (open) { setDontAsk(false); setClosing(false); } }, [open]);
-  const cancel = () => ui.set({ confirmingClose: false });
-  const confirm = async () => {
-    if (closing) return;
-    setClosing(true);
-    // Saved before the window goes, so the next close doesn't ask.
-    if (dontAsk) await invoke('act', { action: { type: 'setConfirmClose', on: false } }).catch(() => {});
-    await appWindow.destroy();
-  };
-  // Enter closes, wherever focus is, except on a button (Enter on Cancel still cancels).
-  useEffect(() => {
-    if (!open) return;
-    const key = (e: KeyboardEvent) => {
-      if (e.key !== 'Enter' || e.defaultPrevented || e.isComposing) return;
-      if ((e.target as Element | null)?.closest?.('button')) return;
-      e.preventDefault();
-      confirm();
-    };
-    window.addEventListener('keydown', key);
-    return () => window.removeEventListener('keydown', key);
-  });
-  if (!open) return null;
-  const warn = anyRunning || dirty;
-  return (
-    <Modal onClose={cancel} className="close-dialog">
-      <div className="stack close-copy">
-        <b className="strong">{t('App.close_scout_q')}</b>
-        {!warn && <span className="small dim">{t('App.close_saved')}</span>}
-        {warn && <span className="small dim">{t('App.close_warn')}</span>}
-      </div>
-      {warn && (
-        <ul className="close-warnings small">
-          {anyRunning && <li>{t('App.close_running')}</li>}
-          {dirty && <li>{t('App.close_dirty')}</li>}
-        </ul>
-      )}
-      <div className="close-foot">
-        <label className="close-check small" title={t('App.close_setting_title')}>
-          <input type="checkbox" checked={dontAsk} onChange={(e) => setDontAsk(e.target.checked)} />
-          <span className="close-box"><Icon name="check" size={11} /></span>
-          <span>{t('App.dont_ask')}</span>
-        </label>
-        <button type="button" className="button ghost" onClick={cancel}>{t('App.cancel')}</button>
-        <button type="button" className={`button ${warn ? 'danger' : 'primary'} close-go`} autoFocus disabled={closing} onClick={confirm}>
-          {t('App.close_scout')}
-          <kbd className="enter-kbd" aria-label="Enter"><Icon name="enter" size={12} /></kbd>
-        </button>
-      </div>
-    </Modal>
   );
 }
 
@@ -296,7 +226,8 @@ function TopBar() {
   const { t } = useTranslation();
   const chat = useView('chat');
   const page = useUi((u) => u.page);
-  if (page === 'agent' || page === 'code') {
+  const codeMode = useUi((u) => u.homeMode === 'code');
+  if (page === 'home' || page === 'agent' || page === 'code') {
     return (
       <header className="top-bar" data-tauri-drag-region>
         <span className="grow" data-tauri-drag-region />
@@ -330,15 +261,15 @@ function TopBar() {
         <span className="grow" data-tauri-drag-region />
         <AccountMenu />
         <UpdatePill />
-        <button type="button" className="button compact" onClick={() => ui.set({ page: 'agent' })}>{t('App.back_to_agents')}</button>
+        <button type="button" className="button compact" onClick={() => ui.set({ page: 'home' })}>{t('App.back_to_agents')}</button>
         <WindowButtons />
       </header>
     );
   }
   return (
     <header className="top-bar" data-tauri-drag-region>
-      {/* A Code Agent's chat: back to the Code agent, whose page lists them all. */}
-      <button type="button" className="button compact back-to-code" title={t('App.back_to_code_tip')} onClick={() => ui.set({ page: 'code' })}>
+      {/* A Code Agent's chat: back to the Code agent, whose page lists them all, or in Code mode back to Home's Code box. */}
+      <button type="button" className="button compact back-to-code" title={t(codeMode ? 'App.page_home' : 'App.back_to_code_tip')} onClick={() => ui.set({ page: codeMode ? 'home' : 'code' })}>
         <Icon name="back" size={13} />{t('App.code')}
       </button>
       <b className="chat-title ellipsis" data-tauri-drag-region>{chat.title}</b>
@@ -463,7 +394,8 @@ function UncensoredDialog() {
 function LinkPermission() {
   const { t } = useTranslation();
   const { permission } = useView('link');
-  if (!permission) return null;
+  const inChat = useLinkPermissionInChat();
+  if (!permission || inChat) return null;
   return (
     <Modal onClose={() => {}}>
       <b className="strong big">{t('App.chatbot_wants')}</b>
@@ -511,6 +443,7 @@ function PageLoading() {
 }
 
 const PAGE_NAMES: Record<string, TranslationKey> = {
+  home: 'App.page_home' as TranslationKey,
   agent: 'App.page_agent' as TranslationKey,
   code: 'App.page_code' as TranslationKey,
   chat: 'App.page_chat' as TranslationKey,
@@ -530,7 +463,9 @@ function useShortcuts() {
         return openChatSearch();
       }
       // These pages have no chat on screen: only Ctrl+N, which makes one.
-      if (ui.get().page === 'agent' || ui.get().page === 'code') {
+      // Home's box in Code mode is a chat's box (it takes the chat's keys); in Agents mode Home is like the Agent page.
+      const { page, homeMode } = ui.get();
+      if (page === 'agent' || page === 'code' || (page === 'home' && homeMode === 'agents')) {
         if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === 'n') {
           e.preventDefault();
           ui.set({ page: 'chat' });
@@ -607,13 +542,13 @@ export function App() {
   useAgentSync();
   usePrimaryIcon();
   useAutoTaskTabs();
-  useCloseGuard();
   useEffect(() => {
     const offs = [
       listen<string[]>('dropped', async (e) => {
         ui.set({ dropping: false });
-        // On the Agent page they go to the agent, which gets the files themselves (a folder as a zip it unpacks).
-        if (ui.get().page === 'agent') return dropToAgent(e.payload);
+        // On the Agent page, and in Home's box in Agents mode, they go to the agent, which gets the files themselves
+        // (a folder as a zip it unpacks).
+        if (ui.get().page === 'agent' || (ui.get().page === 'home' && ui.get().homeMode === 'agents')) return dropToAgent(e.payload);
         const cwd = core.get().view.chat.cwd;
         const shown = await Promise.all(e.payload.map((path) => invoke<string>('display_path', { cwd, path })));
         const had = ui.get().attachments;
@@ -644,10 +579,10 @@ export function App() {
   useEffect(() => {
     if (team) ui.set({ onboarding: false });
   }, [!!team]);
-  if (!team && (loginNeeded || onboarding)) return <><Login onDone={() => ui.set({ onboarding: false, onboardingMode: 'full' })} /><CloseDialog /></>;
+  if (!team && (loginNeeded || onboarding)) return <Login onDone={() => ui.set({ onboarding: false, onboardingMode: 'full' })} />;
   return (
     <div className="app">
-      {(page === 'chat' || page === 'agent' || page === 'code') && <ErrorBoundary what={t('App.what_chats')}><AgentSidebar /></ErrorBoundary>}
+      {(page === 'home' || page === 'chat' || page === 'agent' || page === 'code') && <ErrorBoundary what={t('App.what_chats')}><AgentSidebar /></ErrorBoundary>}
       <div className="main">
         <TopBar />
         {/* Kept mounted once opened, so its tabs' shells and edits survive a trip back to the agents. */}
@@ -656,7 +591,7 @@ export function App() {
             window keeps working: the rail still gets you to another page. */}
         <ErrorBoundary key={page} what={t(PAGE_NAMES[page] ?? ('App.what_page' as TranslationKey))}>
           <Suspense fallback={<PageLoading />}>
-          {page === 'mission' ? null : page === 'social' ? <SocialPage /> : page === 'agent' ? <AgentPage /> : page === 'code' ? <CodeAgentPage /> : (
+          {page === 'mission' ? null : page === 'social' ? <SocialPage /> : page === 'home' ? <HomePage /> : page === 'agent' ? <AgentPage /> : page === 'code' ? <CodeAgentPage /> : (
             <div className="main-body">
               <div className={`chat ${fresh ? 'fresh' : ''}`}>
                 {fresh && <AsciiBackdrop />}
@@ -677,7 +612,6 @@ export function App() {
       {usageOpen && <Suspense fallback={null}><UsagePopup /></Suspense>}
       {seasonOpen && <Suspense fallback={null}><SeasonPopup /></Suspense>}
       <DeleteDialog />
-      <CloseDialog />
       <UncensoredDialog />
       <HideMenu />
       <FolderPicker />

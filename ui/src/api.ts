@@ -54,7 +54,7 @@ export type Model = {
 /** What a model marked uncensored needs, from the server: an account, and agreeing to these terms (paragraphs, may hold links). */
 export type UncensoredTerms = { version: string; text: string[]; signedIn: boolean; accepted: boolean };
 
-export type Permission = { tool: string; label: string; preview: Display | null; prefix: string | null; reason: string | null };
+export type Permission = { tool: string; label: string; preview: Display | null; prefix: string | null; reason: string | null; /** For a linked chatbot's call, the saved chat it's in. */ chat?: string | null };
 export type Question = { question: string; header: string; multiSelect: boolean; options: { label: string; description: string }[] };
 export type SignIn = { code: string | null; url: string | null; done: number; total: number; installed: boolean; waiting: boolean };
 export type Plan = { limit: number; left: number };
@@ -193,7 +193,7 @@ export type View = {
   cfg: {
     loginNeeded: boolean; team: Team | null; hasKey: boolean; guest: boolean; username: string | null; baseUrl: string; openrouterKeys: { name: string; masked: string }[];
     nvidiaKey: string | null; kiloKey: string | null; kilo: boolean; copilot: boolean; copilotUser: string | null; devin: boolean; kiro: boolean; antigravity: boolean; vibe: boolean; codex: boolean; claude: boolean; opencode: boolean; opencodeSignedIn: boolean; grokSignedIn: boolean; grokKey: string | null; hermesSignedIn: boolean; hermesKey: string | null;
-    additional: { id: string; masked: string | null }[]; customProviders: CustomProvider[]; agentAccounts: Record<AccountProvider, AgentAccounts>; notifyFlash: boolean | null; notifyToast: boolean | null; notifyAgents: boolean; discordPresence: boolean; discordProject: boolean; autoUpdate: boolean; usageAnalytics: boolean; confirmClose: boolean; autoCompactTokens: number; agentRouters: AgentRouter[]; explore: Explore; games: Games; music: Music; local: LocalSettings;
+    additional: { id: string; masked: string | null }[]; customProviders: CustomProvider[]; agentAccounts: Record<AccountProvider, AgentAccounts>; notifyFlash: boolean | null; notifyToast: boolean | null; notifyAgents: boolean; discordPresence: boolean; discordProject: boolean; autoUpdate: boolean; usageAnalytics: boolean; autoCompactTokens: number; agentRouters: AgentRouter[]; explore: Explore; games: Games; music: Music; local: LocalSettings;
   };
   local: LocalView;
   review: ReviewView;

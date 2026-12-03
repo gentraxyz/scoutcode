@@ -8,6 +8,9 @@ import { ui, useUi, useView } from '../store';
 import { t, tOr, useTranslation, type TranslationKey } from '../i18n';
 import { Markdown } from '../Transcript';
 import { CodeAgentItem } from './CodeAgent';
+import { rank as chatRank, Row as ChatRow, stateOf as chatState } from './CodeAgentsPanel';
+import { useFlip } from '../flip';
+import { useProjectName } from '../Sidebar';
 import { CodeStartCard } from './CodeConfirm';
 import { TaskCard } from './TaskCard';
 import { SidebarFoot } from './ConnectApps';
@@ -64,7 +67,7 @@ const when = (iso: string) => {
 };
 
 /** What it's up to, in a few words. Empty while it's only thinking: that shows as the typing dots, nothing more. */
-const statusLine = (a: Agent) => {
+export const statusLine = (a: Agent) => {
   if (a.status === 'sleeping' && a.wakeAt) return t('Agent.sleeping_until', { time: when(a.wakeAt) });
   if (a.status === 'thinking') return '';
   if ((a.status === 'working' || a.status === 'waiting') && a.activity) return a.activity;
@@ -75,7 +78,6 @@ export function AgentPage() {
   const list = useAgents((s) => s.list);
   const error = useAgents((s) => s.error);
   const selected = useAgents((s) => s.selected);
-  const editing = useAgents((s) => s.editing);
   const schedulesFor = useAgents((s) => s.schedulesFor);
   const agent = list?.find((a) => a.id === selected) ?? null;
   const scheduled = list?.find((a) => a.id === schedulesFor) ?? null;
@@ -109,7 +111,6 @@ export function AgentPage() {
           <AgentChat key={agent.id} agent={agent} />
         )}
       </section>
-      {editing && <Editor id={editing} />}
       {scheduled && <Schedules agent={scheduled} />}
     </div>
   );
@@ -120,20 +121,23 @@ export function AgentPage() {
  *  account menu and the usage button (SidebarFoot), which the top bar doesn't show where this column is. */
 export function AgentSidebar() {
   const { hasKey } = useView('cfg');
+  const editing = useAgents((s) => s.editing);
   return (
     <aside className="agent-list">
       {hasKey ? <AgentList /> : <div className="agent-block"><AgentsHead /><div className="agent-list-items"><CodeAgentNav /></div></div>}
       <SidebarFoot />
+      {hasKey && editing && <Editor id={editing} />}
     </aside>
   );
 }
 
-/** The Agents header: the controls passed in. */
+/** The top of the agents column: the controls passed in, then Home under them. */
 function AgentsHead({ children }: { children?: ReactNode }) {
   return (
-    <div className="agent-list-head">
-      {children}
-    </div>
+    <>
+      {children && <div className="agent-list-head">{children}</div>}
+      <div className="home-nav-wrap"><HomeNav /></div>
+    </>
   );
 }
 
@@ -147,24 +151,55 @@ function AgentList() {
   const onAgents = useUi((u) => u.page === 'agent');
   const highlighted = onAgents ? selected : null;
   const primary = usePrimaryAgent()?.id;
+  // Home in Code mode: the agents condense into a row of faces (names on hover) and the code chats are listed under them.
+  // It stays that way in the code chats, so opening one doesn't undo the switch to Code.
+  // Each face flies from its row to its place in the row of faces and back (recordFlip in Home's setHomeMode).
+  const compact = useUi((u) => (u.page === 'home' || u.page === 'chat') && u.homeMode === 'code');
+  useFlip(compact);
   return (
-    <div className="agent-block">
+    <>
+    <div className={`agent-block ${compact ? 'compact' : ''}`}>
       <AgentsHead>
         <span className="grow" />
         <IconButton icon="plus" tip={list.length >= max ? t('Agent.max_agents', { n: max }) : t('Agent.new_agent')} size={26} disabled={list.length >= max} onClick={() => agentStore.set({ editing: 'new' })} />
       </AgentsHead>
       <div className="agent-list-items">
         {list.map((a) => (
-          <button key={a.id} type="button" className={`agent-item ${a.id === highlighted ? 'on' : ''}`} onClick={() => { agentStore.set({ selected: a.id }); ui.set({ page: 'agent' }); }}>
-            <Avatar shape={a.shape} color={a.color} status={a.status} kind={a.activityKind} size={32} />
-            <span className="agent-item-text">
+          <button key={a.id} type="button" className={`agent-item ${a.id === highlighted ? 'on' : ''}`} title={compact ? a.name : undefined} aria-label={compact ? a.name : undefined} onClick={() => { agentStore.set({ selected: a.id }); ui.set({ page: 'agent' }); }}>
+            <span className="agent-flip" data-flip={`side:${a.id}`}><Avatar shape={a.shape} color={a.color} status={a.status} kind={a.activityKind} size={32} /></span>
+            {!compact && <span className="agent-item-text">
               <span className="agent-item-name">{a.name}{a.id === primary && <span className="agent-primary" title={t('Agent.primary_agent')}><Icon name="star" size={10} /></span>}</span>
               <span className={`agent-item-sub st-${a.status}`}>{(a.status === 'idle' || !statusLine(a)) && a.last ? a.last.text || t('Agent.sent_file') : statusLine(a)}</span>
-            </span>
+            </span>}
             {a.unread > 0 && a.id !== selected && <span className="agent-unread">{a.unread > 9 ? '9+' : a.unread}</span>}
           </button>
         ))}
-        <CodeAgentNav />
+        <CodeAgentNav compact={compact} />
+      </div>
+    </div>
+    {compact && <SideCodeChats />}
+    </>
+  );
+}
+
+/** Home in Code mode: the open code chats under the row of faces, the ones that need the user first. */
+function SideCodeChats() {
+  const { t } = useTranslation();
+  const sessions = useView('sessions');
+  const projectName = useProjectName();
+  const chat = useView('chat');
+  const onChat = useUi((u) => u.page === 'chat');
+  // Stable sort: keeps the recency order within each state.
+  const open = sessions.filter((s) => !s.done).sort((a, b) => chatRank[chatState(a)] - chatRank[chatState(b)]);
+  return (
+    <div className="agent-block side-chats">
+      <div className="agent-list-head">
+        <b>{t('Home.code_chats')}</b>
+        {open.length > 0 && <span className="tiny">{open.length}</span>}
+      </div>
+      <div className="side-chats-list">
+        {open.map((s) => <ChatRow key={s.id} s={s} current={onChat && s.id === chat.id} project={projectName(s.cwd)} />)}
+        {open.length === 0 && <div className="cap-empty">{t('Home.code_chats_none')}</div>}
       </div>
     </div>
   );
@@ -854,8 +889,10 @@ function Editor({ id }: { id: string }) {
   const [err, setErr] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const primaryId = usePrimaryAgent()?.id ?? null;
-  // A new agent is the primary one when there's none yet.
-  const [primary, setPrimary] = useState(existing ? primaryId === existing.id : !primaryId);
+  const hasPrimary = useAgents((s) => !!s.prefs.primaryAgent);
+  const [picked, setPrimary] = useState<boolean | null>(null);
+  // A new agent is the primary one when there's none yet; with one already, a new agent isn't offered the role.
+  const primary = picked ?? (existing ? primaryId === existing.id : !hasPrimary);
   const close = () => agentStore.set({ editing: null });
   const save = async () => {
     setBusy(true);
@@ -932,13 +969,13 @@ function Editor({ id }: { id: string }) {
             unlink={unlinkGithub}
           />
         )}
-        <div className="agent-setting">
+        {(existing || !hasPrimary) && <div className="agent-setting">
           <div>
             <b>{t('Agent.primary_agent')}</b>
             <div className="tiny dim">{t('Agent.primary_editor_tip')}</div>
           </div>
           <Toggle on={primary} label={t('Agent.primary_agent')} onChange={setPrimary} />
-        </div>
+        </div>}
         {err && <p className="tiny agent-err">{err}</p>}
         <div className="agent-editor-actions">
           {existing &&
@@ -1347,8 +1384,20 @@ function MemorySetting() {
   );
 }
 
+/** Home, above the agents: the dashboard and the plain coding agent (Home.tsx). */
+function HomeNav() {
+  const { t } = useTranslation();
+  const on = useUi((u) => u.page === 'home');
+  return (
+    <button type="button" className={`agent-item home-nav ${on ? 'on' : ''}`} onClick={() => ui.set({ page: 'home' })}>
+      <span className="home-nav-icon"><Icon name="home" size={16} /></span>
+      <span className="agent-item-text"><span className="agent-item-name">{t('Home.title')}</span></span>
+    </button>
+  );
+}
+
 /** The Code agent's row: picked on its page and in its Code Agents' chats. */
-function CodeAgentNav() {
+function CodeAgentNav({ compact }: { compact?: boolean }) {
   const on = useUi((u) => u.page === 'code' || u.page === 'chat');
-  return <CodeAgentItem on={on} />;
+  return <CodeAgentItem on={on} compact={compact} />;
 }

@@ -14,6 +14,7 @@ const PATHS: Record<string, string> = {
   check: 'M3.5 8.5l3 3 6-7',
   inbox: 'M2 9h3.5l1 2h3l1-2H14M3.5 3h9L14 9v4H2V9z',
   search: 'M7 12A5 5 0 1 0 7 2a5 5 0 0 0 0 10zM11 11l3 3',
+  filter: 'M2.500 3h11l-4.300 5.200v4.300l-2.400 1.200V8.200z',
   chevronRight: 'M6 3.5L10.5 8 6 12.5',
   chevronDown: 'M3.5 6L8 10.5 12.5 6',
   chevronUp: 'M3.5 10L8 5.5 12.5 10',

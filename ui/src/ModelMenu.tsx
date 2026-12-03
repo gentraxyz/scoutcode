@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { accountLabel, act, tokens, type AgentRouteStep, type AgentRouter, type Model, type ModelRef } from './api';
 import { AdditionalOptions, statusLabel, AGENT_ONLY_NOTE, BrowserEntry, CODEX_NOTE, COPILOT_NOTE, DEVIN_NOTE, GUEST_NOTE, GuestEntry, HERMES_NOTE, HERMES_WARNING, HermesEntry, KIRO_NOTE, ANTIGRAVITY_NOTE, VIBE_NOTE, KeyField, logo, NvidiaEntry, OPENCODE_NOTE, OPENCODE_WARNING, OpencodeEntry, providerStatus, SignInEntry } from './Accounts';
@@ -143,6 +143,52 @@ function runsOn(id: string): string {
   return a?.name ?? TABS.find(([t]) => t === id)?.[1] ?? id;
 }
 
+const makerLogos = import.meta.glob('../../assets/makers/*.svg', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
+const makerLogo = (name: string) => makerLogos[`../../assets/makers/${name}.svg`];
+
+/** Who made a model, read from its id and name, as [pattern, name, logo]. Checked in order: fine-tunes name their base model last. */
+const MAKERS: [RegExp, string, () => string][] = [
+  [/hermes|nous/, 'Nous Research', () => logo('hermes')],
+  [/deepseek/, 'DeepSeek', () => makerLogo('deepseek')],
+  [/kimi|moonshot/, 'Moonshot AI', () => makerLogo('moonshot')],
+  [/qwen|qwq/, 'Qwen', () => makerLogo('qwen')],
+  [/glm|zhipu|z-ai|z\.ai|zai|cogview/, 'Z.ai', () => makerLogo('zai')],
+  [/minimax/, 'MiniMax', () => makerLogo('minimax')],
+  [/stepfun|(^|[\s/:])step-?\d/, 'StepFun', () => makerLogo('stepfun')],
+  [/inclusion|(^|[\s/:])(ling|ring|ming)-/, 'inclusionAI', () => makerLogo('inclusionai')],
+  [/upstage|solar-?(pro|mini|open)/, 'Upstage', () => makerLogo('upstage')],
+  [/baidu|ernie|wenxin|qianfan/, 'Baidu', () => makerLogo('baidu')],
+  [/agnes/, 'Agnes AI', () => makerLogo('agnes')],
+  [/\bmuse\b|muse-?spark/, 'Meta', () => makerLogo('meta')],
+  [/mistral|codestral|devstral|magistral|pixtral/, 'Mistral', () => logo('vibe')],
+  [/cohere|command-?[ar]\b/, 'Cohere', () => logo('cohere')],
+  [/nemotron|nvidia/, 'NVIDIA', () => logo('nvidia')],
+  [/claude|anthropic|opus|sonnet|haiku/, 'Anthropic', () => logo('claude')],
+  [/gemini|gemma|google/, 'Google', () => logo('gemini')],
+  [/grok|x-ai|xai\//, 'xAI', () => logo('grok')],
+  [/gpt|openai|chatgpt|codex|(^|[\s/])o[134](-|\s|$)/, 'OpenAI', () => logo('codex')],
+  [/llama|meta-/, 'Meta', () => makerLogo('meta')],
+  [/(^|[\s/-])phi-?\d|microsoft/, 'Microsoft', () => makerLogo('microsoft')],
+  [/amazon|(^|[\s/:.-])(nova|titan)-/, 'Amazon', () => makerLogo('amazon')],
+];
+
+/** Provider logos drawn on a coloured square, which can't be shown as a plain mark. */
+const SQUARE_LOGOS = ['kilo', 'kiro'];
+
+/** The logo beside a model's name, in the theme's colour: who made it, or where it runs when that isn't known. Auto picks for you, so it gets a sparkle. */
+function MakerIcon({ id, name = '', provider, size = 15 }: { id: string; name?: string; provider: string; size?: number }) {
+  if (id === 'auto') return <span className="maker-logo"><Icon name="sparkle" size={size} /></span>;
+  if (provider === 'router') return <span className="maker-logo"><Icon name="route" size={size} /></span>;
+  const n = `${id} ${name}`.toLowerCase().replace(/(^|\s)hermes\//g, '$1');
+  const hit = MAKERS.find(([re]) => re.test(n));
+  const src = hit ? hit[2]() : provider === 'scoutcode' ? makerLogo('scout') : TABS.some(([t]) => t === provider) && !SQUARE_LOGOS.includes(provider) ? logo(provider) : '';
+  return (
+    <span className="maker-logo" title={hit?.[1]}>
+      {src ? <span className="maker-mark" style={{ width: size, height: size, '--mark': `url("${src}")` } as CSSProperties} /> : <Icon name="layers" size={size} />}
+    </span>
+  );
+}
+
 export function RailIcon({ tab, size = 16 }: { tab: Tab; size?: number }) {
   if (tab === 'router') return <Icon name="route" size={size} />;
   if (tab === 'additional') return <Icon name="plus" size={size} />;
@@ -206,17 +252,32 @@ function costTiles(r: ModelRow): [string, string, string][] | null {
   return cost ? [[t('ModelMenu.price'), cost, '']] : m.tier ? [[t('ModelMenu.price'), '$'.repeat(m.tier), '']] : null;
 }
 
-function EffortRow() {
+/** The reasoning effort, as a slider along the bottom of the menu with a stop for each level. */
+function EffortSlider() {
   const { t } = useTranslation();
   const effort = useView('effort');
   const efforts = useCore((s) => s.statics.efforts);
+  const at = Math.max(0, efforts.indexOf(effort));
+  const last = Math.max(1, efforts.length - 1);
   return (
-    <div className="mc-row">
-      <span className="small dim">{t('ModelMenu.effort')}</span>
-      <div className="mc-seg" role="radiogroup" aria-label={t('ModelMenu.reasoning_effort')}>
-        {efforts.map((e) => (
-          <button key={e} type="button" role="radio" aria-checked={e === effort} className={e === effort ? 'on' : ''} onClick={() => act('setEffort', { effort: e })}>{effortLabel(e, t)}</button>
-        ))}
+    <div className="effort-slider">
+      <div className="row">
+        <span className="small grow">{t('ModelMenu.reasoning_effort')}</span>
+        <span className="small strong">{effortLabel(effort, t)}</span>
+      </div>
+      <div className="effort-track" style={{ '--at': at / last } as CSSProperties}>
+        <span className="effort-fill" />
+        {efforts.map((e, i) => <span key={e} className={`effort-stop ${i <= at ? 'on' : ''}`} style={{ '--i': i / last } as CSSProperties} />)}
+        <input
+          type="range"
+          min={0}
+          max={efforts.length - 1}
+          step={1}
+          value={at}
+          aria-label={t('ModelMenu.reasoning_effort')}
+          aria-valuetext={effortLabel(effort, t)}
+          onChange={(e) => act('setEffort', { effort: efforts[Number(e.target.value)] })}
+        />
       </div>
     </div>
   );
@@ -239,7 +300,6 @@ function ModelCard({ hover, pinned, picking, onEnter, onLeave }: { hover: Hover;
       <div {...frame}>
         <div className="ellipsis"><b className="strong">{hover.router.name}</b>{effortName}</div>
         <div className="tiny dim">{routeSummary(hover.router)}</div>
-        <EffortRow />
       </div>
     );
   }
@@ -269,7 +329,6 @@ function ModelCard({ hover, pinned, picking, onEnter, onLeave }: { hover: Hover;
           {caps.map(([icon, tip]) => <span key={icon} className="mc-cap" data-tip={tip} aria-label={tip} role="img"><Icon name={icon} size={15} /></span>)}
         </div>
       )}
-      {!picking && <EffortRow />}
       {level && (
         <div className="mc-row">
           <span className="small dim">{t('ModelMenu.intel_index')}</span>
@@ -408,6 +467,15 @@ function Menu({ close, startTab, onPick, preview = false, tab: shownAs, onTab }:
   const setTab = onTab ?? setOwnTab;
   const [search, setSearch] = useState('');
   const [sort, setSortState] = useState<Sort>(savedSort);
+  const [filters, setFilters] = useState(false);
+  useEffect(() => {
+    if (!filters) return;
+    const down = (e: MouseEvent) => { if (!(e.target as HTMLElement).closest('.model-filter')) setFilters(false); };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setFilters(false); } };
+    document.addEventListener('mousedown', down);
+    window.addEventListener('keydown', key, true);
+    return () => { document.removeEventListener('mousedown', down); window.removeEventListener('keydown', key, true); };
+  }, [filters]);
   const [freeOnly, setFreeOnlyState] = useState(() => localStorage.getItem(FREE_KEY) === '1');
   const setSort = (s: Sort) => { setSortState(s); localStorage.setItem(SORT_KEY, s); };
   const setFreeOnly = (on: boolean) => { setFreeOnlyState(on); localStorage.setItem(FREE_KEY, on ? '1' : '0'); };
@@ -552,7 +620,42 @@ function Menu({ close, startTab, onPick, preview = false, tab: shownAs, onTab }:
         </div>
       )}
       <div className="model-column">
-        <input className="input" autoFocus={!preview} placeholder={tx('ModelMenu.search_models')} value={search} onChange={(e) => setSearch(e.target.value)} />
+        <div className="model-search-row">
+          <label className="model-search">
+            <Icon name="search" size={15} />
+            <input autoFocus={!preview} placeholder={tx('ModelMenu.search_models')} value={search} onChange={(e) => setSearch(e.target.value)} />
+          </label>
+          {listed && (
+            <div className="model-filter">
+              <button
+                type="button"
+                className={`filter-button ${filters ? 'open' : ''} ${freeOnly || sort !== 'cheap' ? 'active' : ''}`}
+                title={tx('ModelMenu.sort_models')}
+                aria-label={tx('ModelMenu.sort_models')}
+                aria-expanded={filters}
+                onClick={() => setFilters(!filters)}
+              >
+                <Icon name="filter" size={15} />
+              </button>
+              {filters && (
+                <div className="filter-menu" role="menu">
+                  <div className="tiny dim rail-menu-head">{tx('ModelMenu.sort_models')}</div>
+                  {SORTS.map(([id, label]) => (
+                    <button key={id} type="button" role="menuitemradio" aria-checked={sort === id} className="menu-item" onClick={() => setSort(id)}>
+                      <span className="grow">{tx(label)}</span>
+                      {sort === id && <Icon name="check" size={14} />}
+                    </button>
+                  ))}
+                  <div className="filter-sep" />
+                  <div className="menu-item" title={tx('ModelMenu.free_only_tip')} onClick={() => setFreeOnly(!freeOnly)}>
+                    <span className="grow">{tx('ModelMenu.free_only')}</span>
+                    <span onClick={(e) => e.stopPropagation()}><Switch on={freeOnly} onChange={setFreeOnly} label={tx('ModelMenu.free_only')} /></span>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
         {tip && (
           <div className="card-note menu-tip">
             <div className="row">
@@ -560,14 +663,6 @@ function Menu({ close, startTab, onPick, preview = false, tab: shownAs, onTab }:
               <IconButton icon="close" tip={tx('ModelMenu.got_it')} size={22} onClick={dismissTip} />
             </div>
             <div className="small dim">{tx('ModelMenu.tip_body')}</div>
-          </div>
-        )}
-        {listed && (
-          <div className="model-sort">
-            <Select className="input select compact" aria-label={tx('ModelMenu.sort_models')} title={tx('ModelMenu.sort_models')} value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
-              {SORTS.map(([id, label]) => <option key={id} value={id}>{tx(label)}</option>)}
-            </Select>
-            <button type="button" className={`chip ${freeOnly ? 'on' : ''}`} aria-pressed={freeOnly} title={tx('ModelMenu.free_only_tip')} onClick={() => setFreeOnly(!freeOnly)}>{tx('ModelMenu.free_only')}</button>
           </div>
         )}
         {tab === 'kilo' && <div className="tiny dim">{kiloWarning}</div>}
@@ -649,11 +744,13 @@ function Menu({ close, startTab, onPick, preview = false, tab: shownAs, onTab }:
                   close();
                 }}
               >
+                <MakerIcon id={`${r.key} ${r.model.id}`} name={r.name} provider={r.provider} />
                 <span className="grow ellipsis">{r.name}</span>
                 {on && <span className="row-pin" title={tx('ModelMenu.pinned')} aria-label={tx('ModelMenu.pinned')}><Icon name="pin" size={12} /></span>}
                 {r.provider === 'scoutcode' && m.uncensored && <span className="badge warn" title={tx('ModelMenu.uncensored_tip')}>18+</span>}
                 {free ? <span className="badge">{tx('ModelMenu.free')}</span> : tier ? <span className="tiny dim">{'$'.repeat(tier)}</span> : null}
-                {logo(r.provider) && <img className="logo row-logo" src={logo(r.provider)} width={13} height={13} alt="" />}
+                {/* Every row on a provider's page shares its logo, so it only shows when a search mixes providers. */}
+                {q && logo(r.provider) && <img className="logo row-logo" src={logo(r.provider)} width={13} height={13} alt="" />}
               </div>
             );
           })}
@@ -666,6 +763,7 @@ function Menu({ close, startTab, onPick, preview = false, tab: shownAs, onTab }:
             </div>
           )}
         </div>
+        {!onPick && !preview && <EffortSlider />}
       </div>
       {hover && createPortal(
         <ModelCard
@@ -758,7 +856,6 @@ export function AgentRouterPanel({ compact = false, close, onRowHover }: { compa
                 {r.name}
                 <span className="tiny dim"> · {routeSummary(r)}</span>
               </span>
-              {activeId === r.id && <Icon name="check" size={14} />}
               <IconButton icon="pencil" tip={t('ModelMenu.edit_named', { name: r.name })} size={24} onClick={(e) => { e.stopPropagation(); setEditing(r.id); }} />
             </div>
           ))}
@@ -1128,8 +1225,8 @@ export function ModelMenuPreview({ tab, onTab }: { tab: Tab; onTab: (t: Tab) => 
   return <Menu close={() => {}} startTab={tab} tab={tab} onTab={onTab} preview />;
 }
 
-/** The model, as a menu with search and where it runs. */
-export function ModelChip() {
+/** The model, as a menu with search and where it runs, with its logo on the left. The Code agent's leaves out the reasoning effort. */
+export function ModelChip({ code = false }: { code?: boolean }) {
   const { t } = useTranslation();
   const current = useView('model');
   const models = useCore((s) => s.models);
@@ -1144,7 +1241,12 @@ export function ModelChip() {
   const [key, setKey] = useState(0);
   return (
     <Popover align="end" side="top" className="model-popover" onOpen={() => setKey(key + 1)} trigger={(open, toggle) => (
-      <button type="button" className={`chip ${open ? 'open' : ''}`} title={t('ModelMenu.reasoning_effort_title', { hint, effort: effortLabel(effort, t) })} onClick={toggle}>{shown}<span className="chip-effort">{capital(effort)}</span><Icon name="chevronDown" size={12} /></button>
+      <button type="button" className={`chip model-chip ${open ? 'open' : ''}`} title={code ? hint : t('ModelMenu.reasoning_effort_title', { hint, effort: effortLabel(effort, t) })} onClick={toggle}>
+        <MakerIcon id={current.key} name={label} provider={current.provider} size={14} />
+        <span className="ellipsis">{shown}</span>
+        {!code && <span className="chip-effort">{effortLabel(effort, t)}</span>}
+        <Icon name="chevronDown" size={12} />
+      </button>
     )}>
       {(close) => <Menu key={key} close={close} startTab={start} />}
     </Popover>

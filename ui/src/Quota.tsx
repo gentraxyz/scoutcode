@@ -18,7 +18,7 @@ const TIERS: Record<string, TranslationKey> = {
   paying: 'Quota.tier_paying',
 };
 /** A plan's tier name in the interface language; a tier Scout doesn't know is shown as it comes. */
-const tierName = (tier: string, tr: (key: TranslationKey) => string) => (TIERS[tier] ? tr(TIERS[tier]) : tier);
+export const tierName = (tier: string, tr: (key: TranslationKey) => string) => (TIERS[tier] ? tr(TIERS[tier]) : tier);
 
 const amount = (n: number, unit: QuotaMeter['unit']) => (unit === 'USD' ? usd(n) : unit === '%' ? `${Math.round(n)}%` : Math.round(n).toLocaleString());
 
@@ -32,7 +32,7 @@ export function meterText(m: QuotaMeter): string {
 }
 
 /** "resets in 40s", "resets in 3h", "resets Nov 5". */
-function resetText(at: number | null, now: number): string | null {
+export function resetText(at: number | null, now: number): string | null {
   if (at === null || !Number.isFinite(at)) return null;
   const s = Math.round((at - now) / 1000);
   if (s <= 0) return t('Quota.reset_now');
@@ -147,13 +147,13 @@ export const usedShare = (m: QuotaMeter) => 1 - (share(m) ?? 1);
 /** How much is used, 0 to 1, as the composer's ring and the rail's gauge show it: on a plan with limits (Claude, Codex,
  *  Grok), the window closest to running out; otherwise the share of the funds this session has spent. `low` is a plan
  *  at 90% or more. `tip` says it in words. */
-export function useUsageShare(): { frac: number; low: boolean; tip: string } {
+export function useUsageShare(): { frac: number; low: boolean; tip: string; resetsAt?: number | null; tier?: string | null } {
   const plan = usePlanLimit();
   const { totals } = useView('totals');
   const b = typeof totals.balance === 'number' && Number.isFinite(totals.balance) ? totals.balance : undefined;
   if (plan) {
     const frac = usedShare(plan.top);
-    return { frac, low: frac >= 0.9, tip: `${plan.top.label}: ${meterText(plan.top)}` };
+    return { frac, low: frac >= 0.9, tip: `${plan.top.label}: ${meterText(plan.top)}`, resetsAt: plan.top.resetsAt, tier: plan.snapshots[0]?.tier };
   }
   const frac = b !== undefined && b >= 0 && totals.cost + b > 0 ? Math.min(1, totals.cost / (totals.cost + b)) : 0;
   return { frac, low: false, tip: b !== undefined && b >= 0 ? t('Quota.left', { n: usd(b) }) : '' };

@@ -11,7 +11,7 @@ use crate::tools::{self, Display, Todo, ToolResult};
 use crate::update::Status;
 use crate::waker::Waker;
 use serde_json::{Value, json};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
@@ -41,6 +41,8 @@ pub struct Item {
 struct PendingPermission {
     req: PermissionRequest,
     reply: Sender<PermissionAnswer>,
+    /// For a linked chatbot's call, the saved chat it's in.
+    chat: Option<String>,
 }
 
 struct PendingPlan {
@@ -136,6 +138,8 @@ struct Chat {
     stream_timing: Option<(std::time::Instant, std::time::Instant, usize)>,
     partial: String,
     tool_index: HashMap<String, usize>,
+    /// Tool calls shown while the model wrote them that haven't started running.
+    drafts: HashSet<String>,
     running: bool,
     stopping: bool,
     /// The user stopped the turn and hasn't resumed or sent anything since. Resume carries on from where it stopped.
@@ -200,6 +204,7 @@ impl Chat {
             stream_timing: None,
             partial: String::new(),
             tool_index: HashMap::new(),
+            drafts: HashSet::new(),
             running: false,
             stopping: false,
             stopped: false,
@@ -632,7 +637,7 @@ fn item_json(item: &Item) -> Value {
 }
 
 fn permission_json(p: &PendingPermission) -> Value {
-    json!({ "tool": p.req.tool, "label": p.req.label, "preview": p.req.preview.as_ref().map(display_json), "prefix": p.req.prefix, "reason": p.req.reason })
+    json!({ "tool": p.req.tool, "label": p.req.label, "preview": p.req.preview.as_ref().map(display_json), "prefix": p.req.prefix, "reason": p.req.reason, "chat": p.chat })
 }
 
 fn model_json(m: &ModelInfo) -> Value {
@@ -1000,6 +1005,7 @@ impl Core {
                 self.refresh_sessions();
             }
             Ev::RequestStart => {
+                self.drop_drafts();
                 self.end_stream();
                 self.chat.partial.clear();
                 self.chat.status.clear();
@@ -1021,8 +1027,27 @@ impl Core {
                 self.end_stream();
                 self.chat.partial.clear();
             }
+            Ev::ToolDraft { id, name, label } => {
+                self.end_stream();
+                match self.chat.tool_index.get(&id) {
+                    Some(&i) if self.chat.drafts.contains(&id) => {
+                        if let Some(ItemKind::Tool { name: n, label: l, .. }) = self.chat.items.get_mut(i).map(|item| &mut item.kind) {
+                            *n = name;
+                            *l = label;
+                            self.chat.changed.insert(i);
+                        }
+                    }
+                    // Its id may be one an earlier call had (some models number them from 0 each reply); that one stays.
+                    _ => {
+                        self.chat.tool_index.insert(id.clone(), self.chat.items.len());
+                        self.chat.drafts.insert(id);
+                        self.push(ItemKind::Tool { name, label, progress: String::new(), result: None, steps: vec![] });
+                    }
+                }
+            }
             Ev::ToolCall { id, name, label } => {
                 self.end_stream();
+                self.chat.drafts.remove(&id);
                 if let Some(&i) = self.chat.tool_index.get(&id) {
                     if let Some(ItemKind::Tool { name: n, label: l, .. }) = self.chat.items.get_mut(i).map(|item| &mut item.kind) {
                         *n = name;
@@ -1087,7 +1112,7 @@ impl Core {
                     _ => "change a file",
                 };
                 self.alert(&format!("Scout wants to {verb}"), req.label.lines().next().unwrap_or(""));
-                self.chat.permission = Some(PendingPermission { req, reply });
+                self.chat.permission = Some(PendingPermission { req, reply, chat: None });
             }
             Ev::AskPlan(text, reply) => {
                 self.alert("Scout's plan is ready", &self.chat_title());
@@ -1121,6 +1146,7 @@ impl Core {
                 });
             }
             Ev::Finished(mut agent, result) => {
+                self.drop_drafts();
                 let stopped = self.chat.stopping || matches!(&result, Err(e) if e == "Interrupted");
                 let error = result.as_ref().err().filter(|_| !stopped).cloned();
                 let out_of_credit = std::mem::take(&mut agent.out_of_credit) && !stopped;
@@ -1319,7 +1345,7 @@ impl Core {
             Ev::Remote(crate::remote::RemoteEvent::Command(c)) => self.remote_command(&c),
             Ev::Remote(crate::remote::RemoteEvent::Ended(s)) => self.stop_remote(&s),
             Ev::CodeAgent(e) => self.code_event(e),
-            Ev::Link(crate::mcp::LinkEvent::Ask(req, reply)) => {
+            Ev::Link(crate::mcp::LinkEvent::Ask(req, chat, reply)) => {
                 let what = req.label.lines().next().unwrap_or("").to_string();
                 self.alert("A chatbot wants to use Scout", &what);
                 // The person is in their browser with the chatbot, not here: always say so, whatever the toast setting.
@@ -1327,7 +1353,7 @@ impl Core {
                 if !in_front && !self.cfg.notify_toast.unwrap_or(false) {
                     crate::notify::toast("A chatbot is waiting for your OK in Scout", &what.chars().take(200).collect::<String>());
                 }
-                self.link_permission = Some(PendingPermission { req, reply });
+                self.link_permission = Some(PendingPermission { req, reply, chat });
             }
             Ev::Link(crate::mcp::LinkEvent::Ended(s)) => {
                 self.link = None;
@@ -1373,6 +1399,28 @@ impl Core {
                 self.chat.changed.insert(i);
             }
         }
+    }
+
+    /// Takes away the tool calls that were shown as the model wrote them but never ran: the request failed or stopped
+    /// before they could, or only the first was kept.
+    fn drop_drafts(&mut self) {
+        let chat = &mut self.chat;
+        if chat.drafts.is_empty() {
+            return;
+        }
+        let gone: HashSet<usize> = chat.drafts.drain().filter_map(|id| chat.tool_index.remove(&id)).collect();
+        let streamed = chat.streaming.map(|s| (s, gone.iter().filter(|&&g| g < s).count()));
+        let mut at = 0;
+        chat.items.retain(|_| {
+            at += 1;
+            !gone.contains(&(at - 1))
+        });
+        for i in chat.tool_index.values_mut() {
+            *i -= gone.iter().filter(|&&g| g < *i).count();
+        }
+        chat.streaming = streamed.filter(|(s, _)| !gone.contains(s)).map(|(s, before)| s - before);
+        chat.reset = true;
+        chat.changed.clear();
     }
 
     fn end_stream(&mut self) {
@@ -2821,6 +2869,7 @@ impl Core {
         let items = rebuild(&s, &mut self.next_item);
         self.replace_items(items);
         self.chat.tool_index.clear();
+        self.chat.drafts.clear();
         self.chat.todos.clear();
         self.files_epoch += 1;
         let mut note = String::new();
@@ -3315,11 +3364,6 @@ impl Core {
     }
 
     /// Turns anonymous usage analytics on or off. Turning it off is the last event sent.
-    pub fn set_confirm_close(&mut self, on: bool) {
-        self.cfg.confirm_close = on;
-        config::save_one("confirmClose", json!(on));
-    }
-
     pub fn set_analytics(&mut self, on: bool) {
         if !on {
             crate::analytics::track("analytics turned off", json!({}));
@@ -3965,7 +4009,6 @@ impl Core {
                 "discordProject": cfg.discord_project,
                 "autoUpdate": cfg.auto_update,
                 "usageAnalytics": cfg.usage_analytics,
-                "confirmClose": cfg.confirm_close,
                 "autoCompactTokens": cfg.auto_compact_tokens,
                 "agentRouters": cfg.agent_routers,
                 "explore": { "on": cfg.explore.on, "models": cfg.explore.models },
@@ -4618,7 +4661,6 @@ mod tests {
             chatbot_link: false,
             chatbot_link_mode: "default".into(),
             usage_analytics: false,
-            confirm_close: true,
             agent_routers: Default::default(),
             local: Default::default(),
         };

@@ -1,21 +1,21 @@
 // The Code Agents panel, on the right of the Code agent. A plain list: the open ones sorted by what they need from you
-// (asking or stuck first, then working, then idle), each a row with a status dot, its title and one line of what it's
-// doing (or the last thing it said). Open / Done switch in the header. The Code agent manages this list too
+// (asking or stuck first, then working, then idle), each a one-line title with a status dot that only shows while it's
+// working, asking, stuck or unread. Open / Done and search sit in a pill at the top, with a New button under it. The Code agent manages this list too
 // (code_tool in core.rs); a row's menu can hand one to it.
 import { memo, useEffect, useRef, useState } from 'react';
 import { act, type View } from '../api';
 import { useProjectName } from '../Sidebar';
 import { useTranslation, type TranslationKey } from '../i18n';
 import { ui, useView } from '../store';
-import { IconButton, MenuItem, Popover } from '../widgets';
+import { Icon, IconButton, MenuItem, Popover } from '../widgets';
 import { openCodeAgent } from './CodeAgent';
 import './agent.css';
 
-type S = View['sessions'][number];
+export type S = View['sessions'][number];
 type State = 'asking' | 'working' | 'error' | 'ready' | 'idle' | 'done';
 
-const stateOf = (s: S): State => (s.waiting ? 'asking' : s.running ? 'working' : s.errored ? 'error' : s.done ? 'done' : s.unread ? 'ready' : 'idle');
-const rank: Record<State, number> = { asking: 0, error: 0, working: 1, ready: 2, idle: 2, done: 3 };
+export const stateOf = (s: S): State => (s.waiting ? 'asking' : s.running ? 'working' : s.errored ? 'error' : s.done ? 'done' : s.unread ? 'ready' : 'idle');
+export const rank: Record<State, number> = { asking: 0, error: 0, working: 1, ready: 2, idle: 2, done: 3 };
 
 const PILL: Record<State, TranslationKey> = {
   asking: 'CodeAgents.pill_asking',
@@ -50,18 +50,21 @@ export function CodeAgentsPanel() {
   return (
     <div className="cap">
       <div className="cap-head">
-        <div className="cap-tabs" role="tablist">
-          <button type="button" role="tab" aria-selected={tab === 'open'} className={tab === 'open' ? 'on' : ''} onClick={() => setTab('open')}>
-            {t('CodeAgents.tab_open')}{open.length > 0 && <span>{open.length}</span>}
-          </button>
-          <button type="button" role="tab" aria-selected={tab === 'done'} className={tab === 'done' ? 'on' : ''} onClick={() => setTab('done')}>
-            {t('CodeAgents.tab_done')}{done.length > 0 && <span>{done.length}</span>}
-          </button>
+        <div className="cap-pill">
+          <div className="cap-tabs" role="tablist">
+            <button type="button" role="tab" aria-selected={tab === 'open'} className={tab === 'open' ? 'on' : ''} onClick={() => setTab('open')}>
+              {t('CodeAgents.tab_open')}{open.length > 0 && <span>{open.length}</span>}
+            </button>
+            <button type="button" role="tab" aria-selected={tab === 'done'} className={tab === 'done' ? 'on' : ''} onClick={() => setTab('done')}>
+              {t('CodeAgents.tab_done')}{done.length > 0 && <span>{done.length}</span>}
+            </button>
+          </div>
+          <IconButton icon="search" tip={t('CodeAgents.search')} size={28} active={searching} onClick={() => { setSearching(!searching); setQuery(''); }} />
         </div>
-        <span className="grow" />
-        <IconButton icon="search" tip={t('CodeAgents.search')} size={26} active={searching} onClick={() => { setSearching(!searching); setQuery(''); }} />
-        <IconButton icon="plus" tip={t('CodeAgents.new')} size={26} onClick={() => { ui.set({ page: 'chat' }); act('newChat'); }} />
       </div>
+      <button type="button" className="cap-new" onClick={() => { ui.set({ page: 'chat' }); act('newChat'); }}>
+        <Icon name="pencil" size={15} /><span>{t('CodeAgents.new')}</span>
+      </button>
 
       {searching && (
         <div className="cap-search">
@@ -87,7 +90,7 @@ const sameRow = (a: RowProps, b: RowProps) => {
   return keys.length === Object.keys(a.s).length && keys.every((k) => k === 'todos' ? String(a.s.todos) === String(b.s.todos) : a.s[k] === b.s[k]);
 };
 
-const Row = memo(function Row({ s, current, project }: RowProps) {
+export const Row = memo(function Row({ s, current, project }: RowProps) {
   const { t } = useTranslation();
   const state = stateOf(s);
   const [renaming, setRenaming] = useState(false);
@@ -100,28 +103,21 @@ const Row = memo(function Row({ s, current, project }: RowProps) {
     if (next && next !== s.title) act('renameChat', { id: s.id, title: next });
   };
   const busy = s.running || s.waiting;
-  // While it works: what it's doing. Otherwise: the last thing it said.
-  const line = s.running && s.status ? s.status : s.preview || (s.waiting ? t('CodeAgents.waiting_line') : '');
-  const [doneN, total] = s.todos ?? [0, 0];
   const tip = [s.title, t(PILL[state]), project, s.model, s.cwd].filter(Boolean).join('\n');
   return (
     <div className={`cap-row ${state} ${current ? 'current' : ''}`} title={tip}>
-      <span className={`cap-dot ${state}`} aria-label={t(PILL[state])} />
       {renaming ? (
         <input ref={input} className="cap-rename" value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} onBlur={commit}
           onKeyDown={(e) => { if (e.key === 'Enter') commit(); if (e.key === 'Escape') { e.stopPropagation(); setTitle(s.title); setRenaming(false); } }} />
       ) : (
         <button type="button" className="cap-open" onClick={() => openCodeAgent(s.id)} onDoubleClick={() => { setTitle(s.title); setRenaming(true); }}>
-          <span className="cap-line">
-            <span className="cap-name ellipsis">{s.title}</span>
-            <span className="cap-ago">{s.running && total > 0 ? `${doneN}/${total}` : s.ago}</span>
-          </span>
-          {line && <span className="cap-sub ellipsis">{line}</span>}
+          <span className="cap-dot-slot">{state !== 'idle' && state !== 'done' && <span className={`cap-dot ${state}`} aria-label={t(PILL[state])} />}</span>
+          <span className="cap-name ellipsis">{s.title}</span>
         </button>
       )}
       <span className="cap-actions">
         {s.running && <IconButton icon="stop" tip={t('CodeAgents.stop')} size={22} onClick={() => act('stopChat', { id: s.id })} />}
-        <Popover width={170} trigger={(_, toggle) => <IconButton icon="more" tip={t('CodeAgents.more')} size={22} onClick={toggle} />}>
+        <Popover width={170} trigger={(open, toggle) => <IconButton icon="more" tip={t('CodeAgents.more')} size={22} active={open} onClick={toggle} />}>
           {(close) => (
             <>
               {s.done

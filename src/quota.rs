@@ -4,8 +4,8 @@
 //! It comes from wherever a provider says it: ScoutCode's free-model headers and `GET /v1/free`, the
 //! `x-ratelimit-*` headers OpenAI-style APIs send (OpenRouter, NVIDIA NIM, Kilo, additional providers), OpenRouter's
 //! `GET /key`, Copilot's quota snapshots, Claude Code's usage call and the limits its adapter passes along with each
-//! answer, Codex's app server, and Grok Build's billing call. Devin and OpenCode only send token counts over ACP, and Kiro's
-//! usage call hasn't been wired up yet.
+//! answer, Codex's app server, Grok Build's billing call and Devin's user status call. OpenCode only sends token counts
+//! over ACP, and Kiro's usage call hasn't been wired up yet.
 
 use crate::session::now_ms;
 use serde::Serialize;
@@ -404,6 +404,34 @@ pub fn record_grok_billing(v: &Value) {
     record("grok", None, tier, vec![used_percent(label, used, ends)]);
 }
 
+/// What Devin's `GetUserStatus` says (`userStatus`): the plan, the daily and weekly quota left in percent, ACUs on an
+/// ACU plan, and any extra usage balance. Its JSON leaves out zeros, so a quota it bills by but doesn't mention is 0%.
+pub fn record_devin(v: &Value) {
+    let info = v.pointer("/planStatus/planInfo").unwrap_or(&Value::Null);
+    let s = v.get("planStatus").unwrap_or(&Value::Null);
+    let n = |k: &str| s.get(k).and_then(|x| x.as_f64().or_else(|| x.as_str()?.parse().ok()));
+    let flag = |k: &str| info.get(k).and_then(Value::as_bool) == Some(true);
+    let reset = |k: &str| s.get(k).and_then(|x| x.as_f64().or_else(|| x.as_str()?.parse().ok())).filter(|t| *t > 0.0).map(|t| (t * 1000.0) as u64);
+    let tier = info.get("planName").and_then(Value::as_str).filter(|p| !p.is_empty()).map(|p| format!("Devin {p}"));
+    let mut meters = vec![];
+    if info.get("billingStrategy").and_then(Value::as_str) == Some("BILLING_STRATEGY_QUOTA") {
+        if !flag("hideDailyQuota") {
+            meters.push(Meter::new("Daily limit", Some(n("dailyQuotaRemainingPercent").unwrap_or(0.0)), Some(100.0), "%", reset("dailyQuotaResetAtUnix")));
+        }
+        if !flag("hideWeeklyQuota") {
+            meters.push(Meter::new("Weekly limit", Some(n("weeklyQuotaRemainingPercent").unwrap_or(0.0)), Some(100.0), "%", reset("weeklyQuotaResetAtUnix")));
+        }
+    }
+    let plan_end = s.get("planEnd").and_then(Value::as_str).and_then(parse_iso);
+    if let Some(limit) = n("acuLimit").filter(|l| *l > 0.0) {
+        meters.push(Meter::new("ACUs", Some((limit - n("acuConsumed").unwrap_or(0.0)).max(0.0)), Some(limit), "requests", plan_end));
+    }
+    if let Some(b) = n("overageBalanceMicros").filter(|b| *b > 0.0) {
+        meters.push(Meter::new("Extra usage", Some(b / 1e6), None, "USD", None));
+    }
+    record("devin", None, tier, meters);
+}
+
 fn money(usd: f64) -> String {
     format!("${usd:.2}")
 }
@@ -617,7 +645,7 @@ mod tests {
     #[test]
     #[ignore]
     fn live_limits() {
-        for (name, f) in [("claude", crate::claude::fetch_limits as fn() -> Result<(), String>), ("codex", crate::codex::fetch_limits), ("grok", crate::grok::fetch_limits)] {
+        for (name, f) in [("claude", crate::claude::fetch_limits as fn() -> Result<(), String>), ("codex", crate::codex::fetch_limits), ("grok", crate::grok::fetch_limits), ("devin", crate::devin::fetch_limits)] {
             println!("{name}: {:?}", f());
         }
         for s in all() {
@@ -626,6 +654,25 @@ mod tests {
                 println!("  {}: {:?} of {:?} {} resets {:?} {:?}", m.label, m.left, m.limit, m.unit, m.resets_at, m.note);
             }
         }
+    }
+
+    /// As Devin's `GetUserStatus` answers on Max, which hides the daily quota and leaves out zeros.
+    #[test]
+    fn reads_devins_limits() {
+        record_devin(&json!({ "planStatus": {
+            "planInfo": { "planName": "Max", "billingStrategy": "BILLING_STRATEGY_QUOTA", "hideDailyQuota": true },
+            "planEnd": "2026-12-18T23:49:02Z", "dailyQuotaRemainingPercent": 100, "weeklyQuotaRemainingPercent": 52,
+            "dailyQuotaResetAtUnix": "1796457600", "weeklyQuotaResetAtUnix": "1796544000",
+        } }));
+        let s = all().into_iter().find(|s| s.provider == "devin").unwrap();
+        assert_eq!(s.tier.as_deref(), Some("Devin Max"));
+        assert_eq!(s.meters.len(), 1);
+        let m = meter("devin", "Weekly limit");
+        assert_eq!((m.left, m.resets_at), (Some(52.0), Some(1_796_544_000_000)));
+        record_devin(&json!({ "planStatus": { "planInfo": { "billingStrategy": "BILLING_STRATEGY_QUOTA" }, "overageBalanceMicros": "2500000" } }));
+        assert_eq!(meter("devin", "Weekly limit").left, Some(0.0));
+        assert_eq!(meter("devin", "Daily limit").left, Some(0.0));
+        assert_eq!(meter("devin", "Extra usage").left, Some(2.5));
     }
 
     /// As Grok Build's `_x.ai/billing` answers for SuperGrok.

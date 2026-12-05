@@ -37,21 +37,13 @@ export const core = createStore<CoreState>(null as unknown as CoreState);
 export type DockTab = 'terminal' | `terminal:${number}` | 'changes' | 'files' | 'games' | 'review' | 'new' | `new:${number}` | `task:${number}` | `shell:${string}`;
 export type SettingsTab = 'appearance' | 'preferences' | 'agents' | 'providers' | 'router' | 'skills' | 'mcp' | 'account' | 'updates' | 'logs';
 
-export type HomeMode = 'agents' | 'code';
-
-/** The side Home's prompt switch was on last time (Home.tsx saves it). Storage can be missing or blocked: then it's Agents. */
-function firstHomeMode(): HomeMode {
-  try { return localStorage.getItem('scout.homeTab') === 'code' ? 'code' : 'agents'; } catch { return 'agents'; }
-}
-
 export const ui = createStore({
   sidebar: true,
-  /** Home (the page the app opens on: a prompt box for agents or Code, and the agents dashboard, Home.tsx), one agent's chat
-   *  ('agent', Agent.tsx), the Code agent ('code', CodeAgent.tsx), one of its Code Agents (the coding chats, 'chat'),
-   *  or another page. */
+  /** Home (the page the app opens on: the Code prompt box, Home.tsx), one agent's chat ('agent', Agent.tsx), the Code
+   *  agent ('code', CodeAgent.tsx), one of its Code Agents (the coding chats, 'chat'), or another page. */
   page: 'home' as 'home' | 'agent' | 'code' | 'chat' | 'mission' | 'social',
-  /** Where Home's prompt box sends: to an agent or to a new Code agent. */
-  homeMode: firstHomeMode(),
+  /** What the sidebar lists (AgentSidebar): the Code agent with the code chats, or the agents. */
+  sideView: (localStorage.getItem('scout.sideView') === 'agents' ? 'agents' : 'code') as 'code' | 'agents',
   /** The page Social was opened from, for its Back button. */
   socialFrom: 'home' as 'home' | 'agent' | 'code' | 'chat' | 'mission',
   /** The Usage popup is up (over whatever page is open, like Settings). */
@@ -60,7 +52,7 @@ export const ui = createStore({
   seasonOpen: false,
   /** The first-run setup is showing: on first run, or reopened from Settings. */
   onboarding: false,
-  /** Which setup: all of it, only signing in and meeting an agent (from the Agent page), or only ScoutCode's steps (from the Code tab). */
+  /** Which setup: all of it, only signing in and meeting an agent (from the Agent page), or only ScoutCode's steps (from Home's offer). */
   onboardingMode: 'full' as 'full' | 'agent' | 'code',
   dockOpen: false,
   dockTab: 'new' as DockTab,

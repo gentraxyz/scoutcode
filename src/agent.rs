@@ -99,10 +99,16 @@ pub enum Ev {
     AgentModelsError(&'static str, Option<String>),
     /// How setting up OpenCode or signing in to it is going.
     Opencode(crate::opencode::Update),
+    /// OpenCode was set up by itself at start (Core::auto_opencode): Ok once its CLI is downloaded, or why it wasn't.
+    OpencodeAuto(Result<(), String>),
     /// Why OpenCode's models couldn't be listed, from the last time the lists were loaded.
     OpencodeModelsError(Option<String>),
     /// How setting up Grok Build or signing in to it is going.
     Grok(crate::grok::Update),
+    /// How downloading a provider's CLI on its own is going: bytes done, of how many.
+    DownloadProgress(&'static str, u64, u64),
+    /// A provider's CLI finished downloading, or why it didn't.
+    Downloaded(&'static str, Result<(), String>),
     /// How signing in to Nous Portal is going.
     Hermes(crate::hermes::Update),
     /// Why Nous Portal's models couldn't be listed, from the last time the lists were loaded.
@@ -479,6 +485,8 @@ pub struct Agent {
     sub: Option<(String, Vec<tools::AgentStep>)>,
     /// The reasoning shown since the last saved reply, kept with that reply so a reopened chat still shows it.
     thought: String,
+    /// How many characters of earlier conversation a CLI provider is handed: see `copilot::as_prompt` and `cli_turn`.
+    history_budget: usize,
 }
 
 /// A CLI that runs its own tools over the Agent Client Protocol: see `acp_run`.
@@ -615,6 +623,7 @@ impl Agent {
             read_only_specs: tools::specs(Some(&tools::READ_ONLY), EditTool::StrReplace),
             sub: None,
             thought: String::new(),
+            history_budget: crate::copilot::HISTORY_BUDGET,
         }
     }
 
@@ -935,7 +944,11 @@ impl Agent {
 
     fn permit(&mut self, name: &str, args: &Value, h: &Hooks) -> PermissionAnswer {
         let mode = self.shared.mode();
-        let perm = tools::permission(name);
+        let mut perm = tools::permission(name);
+        // A tool of Roblox Studio or Blender, as Scout set them up, that only looks.
+        if tools::is_mcp(name) && crate::mcp_client::hub().read_only(name) {
+            perm = Permission::Read;
+        }
         if perm == Permission::Read || mode == "yolo" {
             return PermissionAnswer::Allow;
         }
@@ -1288,7 +1301,7 @@ impl Agent {
             .map_err(fail)?;
         }
         let model = self.shared.model.lock().unwrap().clone();
-        let (system, prompt) = crate::copilot::as_prompt(messages);
+        let (system, prompt) = crate::copilot::as_prompt(messages, self.history_budget);
         let run = crate::copilot::Run::start(&self.cfg, &model, &self.session.cwd, system, prompt, crate::copilot::newest_images(messages), specs).map_err(fail)?;
         let (mut text, mut resets, mut said) = (String::new(), None, false);
         let (mut heard, mut quiet_since) = (false, Instant::now());
@@ -1412,7 +1425,7 @@ impl Agent {
         let model = self.shared.model.lock().unwrap().clone();
         let cwd = self.session.cwd.clone();
         // Devin has its own system prompt, and Scout's describes tools it doesn't have. The user's reply language and memory still count.
-        let (_, mut text_in) = crate::copilot::as_prompt(messages);
+        let (_, mut text_in) = crate::copilot::as_prompt(messages, self.history_budget);
         if main {
             text_in = format!("<response_language>\n{}</response_language>\n\n{}\n{text_in}", self.preferences.prompt(), crate::memory::prompt_for_own_tools(&cwd));
         }
@@ -1661,7 +1674,7 @@ impl Agent {
         let effort = self.shared.effort.lock().unwrap().clone();
         let cwd = self.session.cwd.clone();
         // It has its own system prompt, and Scout's describes tools it doesn't have. The user's reply language and memory still count.
-        let (_, mut text_in) = crate::copilot::as_prompt(messages);
+        let (_, mut text_in) = crate::copilot::as_prompt(messages, self.history_budget);
         if main {
             text_in = format!("<response_language>\n{}</response_language>\n\n{}\n{text_in}", self.preferences.prompt(), crate::memory::prompt_for_own_tools(&cwd));
             // Claude Code has it in its system prompt (see `claude::turn_meta`); Codex can only be told here.
@@ -2221,6 +2234,26 @@ impl Agent {
         e.message
     }
 
+    /// Runs a CLI turn, and when the CLI says the prompt was too long for the model before anything happened, runs it
+    /// again with less of the earlier conversation: a quarter of it, then a sixteenth.
+    fn cli_turn(&mut self, h: &Hooks, mut run: impl FnMut(&mut Self, &Hooks) -> Result<String, ApiError>) -> Result<(), ApiError> {
+        let before = self.session.messages.len();
+        self.history_budget = crate::copilot::HISTORY_BUDGET;
+        let r = loop {
+            let r = run(self, h);
+            match &r {
+                Err(e) if !e.aborted && crate::copilot::too_long(&e.message) && self.session.messages.len() == before && self.history_budget > crate::copilot::HISTORY_BUDGET / 16 => {
+                    self.history_budget /= 4;
+                    h.send(Ev::Notice("The conversation was too long for this model, so older parts are left out.".into()));
+                }
+                _ => break r,
+            }
+        };
+        self.history_budget = crate::copilot::HISTORY_BUDGET;
+        save_session(&mut self.session);
+        r.map(|_| ())
+    }
+
     /// Asks the model until it stops calling tools, from the conversation as it stands.
     fn carry_on(&mut self, h: &Hooks) -> Result<(), ApiError> {
         if *self.shared.provider.lock().unwrap() == "copilot" {
@@ -2235,27 +2268,21 @@ impl Agent {
             }
             let (specs, mut req) = (self.all_specs(), vec![self.system()]);
             req.extend_from_slice(&self.session.messages);
-            let r = self.copilot_run(&req, &specs, CopilotRole::Main, h).map(|_| ());
-            save_session(&mut self.session);
-            return r;
+            return self.cli_turn(h, |a, h| a.copilot_run(&req, &specs, CopilotRole::Main, h));
         }
 
         if *self.shared.provider.lock().unwrap() == "devin" {
             self.session.model = self.shared.model.lock().unwrap().clone();
             self.session.provider = Some(self.shared.provider.lock().unwrap().clone());
             let req = self.session.messages.clone();
-            let r = self.devin_run(&req, true, h).map(|_| ());
-            save_session(&mut self.session);
-            return r;
+            return self.cli_turn(h, |a, h| a.devin_run(&req, true, h));
         }
         for cli in [&KIRO, &ANTIGRAVITY, &VIBE, &CODEX, &CLAUDE, &OPENCODE, &GROK] {
             if *self.shared.provider.lock().unwrap() == cli.tool {
                 self.session.model = self.shared.model.lock().unwrap().clone();
                 self.session.provider = Some(self.shared.provider.lock().unwrap().clone());
                 let req = self.session.messages.clone();
-                let r = self.acp_run(cli, &req, true, h).map(|_| ());
-                save_session(&mut self.session);
-                return r;
+                return self.cli_turn(h, |a, h| a.acp_run(cli, &req, true, h));
             }
         }
 

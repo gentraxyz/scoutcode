@@ -294,6 +294,8 @@ pub struct Config {
     pub claude_enabled: bool,
     /// The user has turned on OpenCode here. Its free models need no account.
     pub opencode_enabled: bool,
+    /// The user has never turned OpenCode on or off here, so the app sets it up by itself (Core::auto_opencode).
+    pub opencode_unchosen: bool,
     /// The user has signed in to an OpenCode account here. Its CLI keeps the token; Scout never sees it.
     pub opencode_signed_in: bool,
     /// The user has signed in to Grok here. Its CLI keeps the token; Scout never sees it.
@@ -485,7 +487,7 @@ impl AgentRouter {
     }
 }
 
-/// Experimental games: where they show and when they open and close by themselves. Off until turned on.
+/// Experimental games: where they show and when they open and close by themselves. On by default.
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Games {
@@ -500,11 +502,11 @@ pub struct Games {
 
 impl Default for Games {
     fn default() -> Self {
-        Games { on: false, place: "float".into(), open_on_run: true, pos: None }
+        Games { on: true, place: "float".into(), open_on_run: true, pos: None }
     }
 }
 
-/// Experimental music player: where its floating card sits and its volume. Off until turned on.
+/// Experimental music player: where its floating card sits and its volume. On by default.
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Music {
@@ -517,7 +519,7 @@ pub struct Music {
 
 impl Default for Music {
     fn default() -> Self {
-        Music { on: false, pos: None, volume: 0.8 }
+        Music { on: true, pos: None, volume: 0.8 }
     }
 }
 
@@ -695,6 +697,7 @@ pub fn load_config() -> Config {
         codex_enabled: s.get("codexEnabled").and_then(Value::as_bool).unwrap_or(false),
         claude_enabled: s.get("claudeEnabled").and_then(Value::as_bool).unwrap_or(false),
         opencode_enabled: s.get("opencodeEnabled").and_then(Value::as_bool).unwrap_or(false),
+        opencode_unchosen: s.get("opencodeEnabled").and_then(Value::as_bool).is_none(),
         opencode_signed_in: s.get("opencodeSignedIn").and_then(Value::as_bool).unwrap_or(false),
         grok_signed_in: s.get("grokSignedIn").and_then(Value::as_bool).unwrap_or(false),
         grok_key: s.get("grokKey").and_then(Value::as_str).filter(|k| !k.is_empty()).map(String::from),

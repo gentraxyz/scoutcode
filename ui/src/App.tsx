@@ -48,7 +48,7 @@ import { VerifyAlert } from './VerifyAlert';
 import { TpmPrompt } from './TpmPrompt';
 import { PrimaryPrompt, usePrimaryIcon } from './agent/primary';
 import { dropToAgent } from './agent/drop';
-import { Icon, IconButton, Modal, Spinner } from './widgets';
+import { Icon, IconButton, MenuItem, Modal, Popover, Spinner } from './widgets';
 import { useTranslation, type TranslationKey } from './i18n';
 
 const appWindow = getCurrentWindow();
@@ -101,6 +101,16 @@ function PanelButton() {
       <IconButton icon="panel" tip={dockOpen ? t('App.close_panel') : t('App.open_panel')} active={dockOpen} onClick={togglePanel} />
       {running && !dockOpen && <span className="panel-button-dot" title={t('App.sub_agent_working')} />}
     </span>
+  );
+}
+
+/** The ⋯ menu right of the panel button, for the chat's less used actions. */
+function MoreButton() {
+  const { t } = useTranslation();
+  return (
+    <Popover align="end" width={180} trigger={(open, toggle) => <IconButton icon="more" tip={t('Sidebar.more')} active={open} onClick={toggle} />}>
+      {(close) => <MenuItem icon="mission" onClick={() => { close(); ui.set({ page: 'mission' }); }}>{t('App.switch_ide')}</MenuItem>}
+    </Popover>
   );
 }
 
@@ -226,7 +236,6 @@ function TopBar() {
   const { t } = useTranslation();
   const chat = useView('chat');
   const page = useUi((u) => u.page);
-  const codeMode = useUi((u) => u.homeMode === 'code');
   if (page === 'home' || page === 'agent' || page === 'code') {
     return (
       <header className="top-bar" data-tauri-drag-region>
@@ -268,8 +277,8 @@ function TopBar() {
   }
   return (
     <header className="top-bar" data-tauri-drag-region>
-      {/* A Code Agent's chat: back to the Code agent, whose page lists them all, or in Code mode back to Home's Code box. */}
-      <button type="button" className="button compact back-to-code" title={t(codeMode ? 'App.page_home' : 'App.back_to_code_tip')} onClick={() => ui.set({ page: codeMode ? 'home' : 'code' })}>
+      {/* A Code Agent's chat: back to Home's Code box. */}
+      <button type="button" className="button compact back-to-code" title={t('App.page_home')} onClick={() => ui.set({ page: 'home' })}>
         <Icon name="back" size={13} />{t('App.code')}
       </button>
       <b className="chat-title ellipsis" data-tauri-drag-region>{chat.title}</b>
@@ -277,6 +286,7 @@ function TopBar() {
       <DoneButton />
       <UpdatePill />
       <Hideable id="top.panel"><PanelButton /></Hideable>
+      <MoreButton />
       <WindowButtons />
     </header>
   );
@@ -463,9 +473,9 @@ function useShortcuts() {
         return openChatSearch();
       }
       // These pages have no chat on screen: only Ctrl+N, which makes one.
-      // Home's box in Code mode is a chat's box (it takes the chat's keys); in Agents mode Home is like the Agent page.
-      const { page, homeMode } = ui.get();
-      if (page === 'agent' || page === 'code' || (page === 'home' && homeMode === 'agents')) {
+      // Home's box is a chat's box (it takes the chat's keys).
+      const { page } = ui.get();
+      if (page === 'agent' || page === 'code') {
         if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === 'n') {
           e.preventDefault();
           ui.set({ page: 'chat' });
@@ -546,9 +556,8 @@ export function App() {
     const offs = [
       listen<string[]>('dropped', async (e) => {
         ui.set({ dropping: false });
-        // On the Agent page, and in Home's box in Agents mode, they go to the agent, which gets the files themselves
-        // (a folder as a zip it unpacks).
-        if (ui.get().page === 'agent' || (ui.get().page === 'home' && ui.get().homeMode === 'agents')) return dropToAgent(e.payload);
+        // On the Agent page they go to the agent, which gets the files themselves (a folder as a zip it unpacks).
+        if (ui.get().page === 'agent') return dropToAgent(e.payload);
         const cwd = core.get().view.chat.cwd;
         const shown = await Promise.all(e.payload.map((path) => invoke<string>('display_path', { cwd, path })));
         const had = ui.get().attachments;
@@ -598,7 +607,6 @@ export function App() {
                 <CodeSetupPrompt />
                 <ErrorBoundary what={t('App.what_chat')}><Transcript /></ErrorBoundary>
                 <ErrorBoundary what={t('App.what_message_box')}><Composer /></ErrorBoundary>
-                <button type="button" className="switch-ide" onClick={() => ui.set({ page: 'mission' })}>{t('App.switch_ide')}</button>
               </div>
               {(dockUsed || dockOpen) && <ErrorBoundary what={t('App.what_panel')}><Suspense fallback={null}><Dock /></Suspense></ErrorBoundary>}
             </div>

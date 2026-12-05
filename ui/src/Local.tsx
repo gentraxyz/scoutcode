@@ -149,12 +149,11 @@ function ModelList({ viaSetup = false }: { viaSetup?: boolean }) {
             <Row title={`${c.name} · ${gb(c.size)}`} sub={c.about}>
               <FitPill fit={c.fit} best={c.id === local.recommended} />
               {d ? (
-                <>
-                  <Spinner />
-                  <span className="small">{pct(d.done, d.total)}</span>
-                  <button type="button" className="button" onClick={() => (inSetup ? act('localCancelSetup') : act('localCancelDownload', { id: c.id }))}>{t('Local.pause')}</button>
-                </>
-              ) : <button type="button" className="button" disabled={busy} onClick={get}>{t('Local.download')}</button>}
+                <button type="button" className="button square" onClick={() => (inSetup ? act('localCancelSetup') : act('localCancelDownload', { id: c.id }))}>
+                  <span className="square-progress"><Spinner size={12} />{pct(d.done, d.total)}</span>
+                  {t('Local.pause')}
+                </button>
+              ) : <button type="button" className="button square" disabled={busy} onClick={get}><Icon name="download" size={20} />{t('Local.download')}</button>}
             </Row>
             {err && <div className="small red">{err}</div>}
           </div>
@@ -208,9 +207,9 @@ function HuggingFace() {
                   </option>
                 ))}
               </Select>
-              <button type="button" className="button primary" disabled={!file}
+              <button type="button" className="button primary square" disabled={!file}
                 onClick={() => file && act('localDownloadHf', { repo: repo.repo, path: file.path, sha256: file.sha256, size: file.size })}>
-                {t('Local.download')}
+                <Icon name="download" size={20} />{t('Local.download')}
               </button>
             </div>
             {file && <div className="tiny dim mono ellipsis" title={file.path}>{repo.repo}/{file.path}</div>}
@@ -241,9 +240,10 @@ function YourModels() {
       ))}
       {other.map(([id, d]) => (
         <Row key={id} title={d.name} sub={t('Local.downloading_of', { done: gb(d.done), total: gb(d.total) })}>
-          <Spinner />
-          <span className="small">{pct(d.done, d.total)}</span>
-          <button type="button" className="button" onClick={() => act('localCancelDownload', { id })}>{t('Local.pause')}</button>
+          <button type="button" className="button square" onClick={() => act('localCancelDownload', { id })}>
+            <span className="square-progress"><Spinner size={12} />{pct(d.done, d.total)}</span>
+            {t('Local.pause')}
+          </button>
         </Row>
       ))}
       {otherErrors.map(([id, e]) => <div key={id} className="small red">{e}</div>)}

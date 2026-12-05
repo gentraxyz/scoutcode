@@ -138,6 +138,18 @@ export type McpServer = {
   name: string; summary: string; disabled: boolean; state: 'off' | 'approval' | 'connecting' | 'ready' | 'signIn' | 'signingIn' | 'failed'; error: string | null; tools: string[]; signedIn: boolean;
   form: { remote: boolean; command: string; args: string; env: string; url: string; headers: string };
 };
+/** Roblox Studio or Blender, which Scout sets up itself in Settings > MCP servers (mcp_presets.rs). */
+export type McpIntegration = {
+  id: 'roblox' | 'blender'; name: string;
+  /** It can run on this OS. */
+  supported: boolean;
+  /** The app is installed, new enough. */
+  found: boolean;
+  /** Blender: its version, or why there's no usable one. */
+  detail: string | null;
+  /** Its server is in mcp.json as Scout set it up. */
+  setUp: boolean;
+};
 export type UpdateStatus =
   | { state: 'idle' | 'checking' | 'upToDate' }
   | { state: 'available' | 'ready'; version: string; summary: string; changelog: string }
@@ -247,6 +259,8 @@ export type View = {
   login: {
     busy: boolean; url: string | null; error: string | null; kiloCheck: { ok: boolean; message: string } | null;
     copilot: SignIn | null; copilotError: string | null; devin: SignIn | null; devinError: string | null; kiro: SignIn | null; kiroError: string | null; antigravity: SignIn | null; antigravityError: string | null; vibe: SignIn | null; vibeError: string | null; codex: SignIn | null; codexError: string | null; claude: SignIn | null; claudeError: string | null; opencode: SignIn | null; opencodeError: string | null; grok: SignIn | null; grokError: string | null; hermes: SignIn | null; hermesError: string | null;
+    /** Providers whose CLI is downloaded, and the ones downloading on their own (not signing in). */
+    installed: string[]; downloads: Record<string, { done: number; total: number }>; downloadErrors: Record<string, string>;
   };
   skills: { name: string; about: string; source: string | null; dir: string }[];
   link: {

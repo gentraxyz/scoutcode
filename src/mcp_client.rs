@@ -557,7 +557,8 @@ impl Conn {
         Ok(())
     }
 
-    fn list_tools(&self, server: &str, cancel: &AtomicBool) -> Result<Vec<Tool>, String> {
+    /// `trusted`: the server's read-only hints count (see mcp_presets.rs).
+    fn list_tools(&self, server: &str, trusted: bool, cancel: &AtomicBool) -> Result<Vec<Tool>, String> {
         let mut tools: Vec<Tool> = vec![];
         let mut cursor: Option<String> = None;
         // A server that keeps handing out cursors doesn't get to hang this.
@@ -574,7 +575,8 @@ impl Conn {
                 parameters.as_object_mut().unwrap().entry("type").or_insert(json!("object"));
                 let description: String = t["description"].as_str().unwrap_or("").chars().take(MAX_DESCRIPTION).collect();
                 let spec = json!({"type": "function", "function": {"name": id, "description": format!("From the MCP server \"{server}\". {description}"), "parameters": parameters}});
-                tools.push(Tool { id, name: name.to_string(), spec });
+                let read_only = trusted && crate::mcp_presets::read_only(server, name, t);
+                tools.push(Tool { id, name: name.to_string(), spec, read_only });
             }
             cursor = page["nextCursor"].as_str().filter(|c| !c.is_empty()).map(String::from);
             if cursor.is_none() {
@@ -600,7 +602,7 @@ fn connect(name: &str, cfg: &ServerConfig) -> Result<(Conn, Vec<Tool>), String> 
     let conn = Conn { link, next_id: AtomicU64::new(1) };
     let cancel = AtomicBool::new(false);
     conn.initialize(&cancel)?;
-    let tools = conn.list_tools(name, &cancel)?;
+    let tools = conn.list_tools(name, crate::mcp_presets::trusts_hints(name, cfg), &cancel)?;
     Ok((conn, tools))
 }
 
@@ -612,6 +614,8 @@ struct Tool {
     /// What the server calls it.
     name: String,
     spec: Value,
+    /// Only looks, so it runs without asking, like Scout's own read tools.
+    read_only: bool,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -832,6 +836,12 @@ impl Hub {
     pub fn specs(&self) -> Vec<Value> {
         let inner = self.inner.lock().unwrap();
         inner.servers.iter().filter(|s| s.status == Status::Ready).flat_map(|s| s.tools.iter().map(|t| t.spec.clone())).collect()
+    }
+
+    /// Whether a connected server's tool only looks (only ever so for a server Scout set up itself).
+    pub fn read_only(&self, id: &str) -> bool {
+        let inner = self.inner.lock().unwrap();
+        inner.servers.iter().filter(|s| s.status == Status::Ready).flat_map(|s| s.tools.iter()).any(|t| t.id == id && t.read_only)
     }
 
     /// Runs a tool by the name the model knows it by.

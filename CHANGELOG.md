@@ -4,6 +4,14 @@ Each release has a `## <version>` section, newest first, matching `version` in `
 heading is the one-line summary shown beside "Restart to update"; everything after it is the changelog shown in
 Settings > Updates and in "What's new". A release can't be published without its section.
 
+## 0.3.5
+Work in Roblox Studio and Blender from Scout, free models that keep going, and a quicker setup.
+
+- Settings > MCP servers has a new Apps section: set up Roblox Studio or Blender in a click (or follow guided steps), then let Scout read and edit scripts, explore your game, script scenes and take screenshots. Tools that only look run without asking; anything that changes your place or scene asks first.
+- Free models now try OpenCode Zen first and switch between providers mid-task, so you can keep coding without paying.
+- Setup is shorter: drag the providers you want from the arc into your dock, finish any that need a sign-in as cards, then pick features and import Claude Code or Codex chats.
+- A new welcome screen for free AI coding. No card or account needed.
+
 ## 0.3.4
 A new Home page for your agents and code, tool calls that show up as they're written, and model logos everywhere.
 

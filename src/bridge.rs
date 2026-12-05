@@ -96,6 +96,8 @@ fn generated<R: Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sy
         tpm_status,
         tpm_verify,
         mcp_show_file,
+        mcp_integrations,
+        mcp_integration_install,
         claude_setup_extension,
         claude_setup_start,
         claude_setup_status,
@@ -246,6 +248,8 @@ enum Action {
     SaveCustomProvider { id: Option<String>, name: String, kind: crate::config::ApiKind, url: String, key: Option<String>, icon: Option<String> },
     SignIn { which: String },
     CancelSignIn { which: String },
+    /// Downloads a provider's CLI without signing in.
+    Download { which: String },
     SignOutOf { which: String, uninstall: bool },
     /// Codex, Claude Code, Grok Build, OpenCode or Copilot: another account, signed in to from here.
     AddAccount { which: String },
@@ -326,7 +330,7 @@ fn act_inner(core: Shared, action: Action) -> Result<(), String> {
             Action::AddOpenrouterKey { .. } | Action::SaveKilo { .. } | Action::LinkAdditional { .. } | Action::SaveCustomProvider { .. } | Action::SetGuest { on: true } | Action::LocalInstall { .. } | Action::LocalDownload { .. } | Action::LocalDownloadHf { .. } | Action::LocalSetup { .. } => true,
             Action::SaveNvidiaKey { key } | Action::SaveGrokKey { key } | Action::SaveHermesKey { key } => key.is_some(),
             Action::SetOpencode { on, .. } => *on && !t.acp.iter().any(|a| a == "opencode"),
-            Action::SignIn { which } | Action::AddAccount { which } => !t.acp.iter().any(|a| a == which),
+            Action::SignIn { which } | Action::AddAccount { which } | Action::Download { which } => !t.acp.iter().any(|a| a == which),
             _ => false,
         };
         if own {
@@ -406,6 +410,7 @@ fn act_inner(core: Shared, action: Action) -> Result<(), String> {
             _ => {}
         },
         Action::CancelSignIn { which } => c.cancel_sign_in(&which),
+        Action::Download { which } => c.download(&which),
         Action::AddAccount { which } if crate::profiles::can_have_several(&which) => c.add_account(&which),
         Action::SwitchAccount { which, id } if crate::profiles::can_have_several(&which) => c.switch_account(&which, &id),
         Action::RemoveAccount { which, id } if crate::profiles::can_have_several(&which) => c.remove_account(&which, &id),
@@ -1157,6 +1162,25 @@ async fn tpm_verify(core: Shared<'_>) -> Result<(), String> {
 #[tauri::command]
 fn mcp_show_file() {
     reveal_path(&mcp_client::ensure_file());
+}
+
+/// Roblox Studio and Blender (mcp_presets.rs): whether each can work here and what's set up. Off the main thread, as it
+/// asks Blender its version.
+#[tauri::command]
+async fn mcp_integrations() -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(crate::mcp_presets::status).await.map_err(|e| e.to_string())
+}
+
+/// Sets up Roblox Studio or Blender, everything Scout can (`full`) or only Scout's own part for the guided steps, then
+/// connects it. Says what's left for the user to do. Off the main thread: it can download and install for a while.
+#[tauri::command]
+async fn mcp_integration_install(core: Shared<'_>, id: String, full: bool) -> Result<String, String> {
+    let core = core.inner().clone();
+    let note = tauri::async_runtime::spawn_blocking(move || crate::mcp_presets::install(&id, full)).await.map_err(|e| e.to_string())??;
+    let c = core.lock().unwrap();
+    mcp_client::hub().reload(&c.waker(), false);
+    c.wake();
+    Ok(note)
 }
 
 // ---------- the right panel ----------

@@ -106,6 +106,9 @@ struct Login {
     grok_error: Option<String>,
     hermes: Option<SignIn>,
     hermes_error: Option<String>,
+    /// CLIs downloading on their own (see `Core::download`): bytes done, of how many.
+    downloads: HashMap<&'static str, (u64, u64)>,
+    download_errors: HashMap<&'static str, String>,
     busy: bool,
     url: Option<String>,
     error: Option<String>,
@@ -375,6 +378,28 @@ fn mask_key(key: &str) -> String {
 }
 
 // ---------- model lists ----------
+
+/// The providers whose CLI Scout downloads, for `runtime`.
+const RUNTIMES: [&str; 9] = ["copilot", "devin", "kiro", "antigravity", "vibe", "codex", "claude", "opencode", "grok"];
+
+type Ensure = fn(&mut dyn FnMut(u64, u64)) -> Result<(), String>;
+
+/// A provider's CLI: its id, whether it's downloaded, and how to download it.
+fn runtime(which: &str) -> Option<(&'static str, fn() -> bool, Ensure)> {
+    let r: (&'static str, fn() -> bool, Ensure) = match which {
+        "copilot" => ("copilot", crate::copilot::installed, crate::copilot::ensure_runtime),
+        "devin" => ("devin", crate::devin::installed, crate::devin::ensure_runtime),
+        "kiro" => ("kiro", crate::kiro::installed, crate::kiro::ensure_runtime),
+        "antigravity" => ("antigravity", crate::antigravity::installed, crate::antigravity::ensure_runtime),
+        "vibe" => ("vibe", crate::vibe::installed, crate::vibe::ensure_runtime),
+        "codex" => ("codex", crate::codex::installed, crate::codex::ensure_runtime),
+        "claude" => ("claude", crate::claude::installed, crate::claude::ensure_runtime),
+        "opencode" => ("opencode", crate::opencode::installed, crate::opencode::ensure_runtime),
+        "grok" => ("grok", crate::grok::installed, crate::grok::ensure_runtime),
+        _ => return None,
+    };
+    Some(r)
+}
 
 /// The folder name of a provider whose accounts are folders (see `profiles.rs`).
 fn agent_home(which: &str) -> &'static str {
@@ -838,6 +863,7 @@ impl Core {
             core.set_models(assemble(&model_sources(&core.cfg), &cached));
         }
         core.fetch_models();
+        core.auto_opencode();
         crate::analytics::track("app opened", json!({ "provider": core.cfg.provider }));
         core.check_updated();
         core.start_remote();
@@ -1272,9 +1298,21 @@ impl Core {
             Ev::AgentModelsError(_, e) => self.claude_models_error = e,
             Ev::AcpSignIn(which, u) => self.acp_update(which, u),
             Ev::Opencode(u) => self.opencode_update(u),
+            Ev::OpencodeAuto(r) => self.auto_opencode_done(r),
             Ev::OpencodeModelsError(e) => self.opencode_models_error = e,
             Ev::Grok(u) => self.grok_update(u),
             Ev::GrokModelsError(e) => self.grok_models_error = e,
+            Ev::DownloadProgress(which, done, total) => {
+                if let Some(p) = self.login.downloads.get_mut(which) {
+                    *p = (done, total);
+                }
+            }
+            Ev::Downloaded(which, r) => {
+                self.login.downloads.remove(which);
+                if let Err(e) = r {
+                    self.login.download_errors.insert(which, e);
+                }
+            }
             Ev::Hermes(u) => self.hermes_update(u),
             Ev::HermesModelsError(e) => self.hermes_models_error = e,
             Ev::LoginUrl(u) => self.login.url = Some(u),
@@ -1851,6 +1889,7 @@ impl Core {
 
     pub fn devin_sign_out(&mut self, uninstall: bool) {
         crate::devin::sign_out();
+        crate::quota::forget("devin");
         self.save_devin(false);
         if uninstall {
             crate::devin::remove_runtime();
@@ -2245,9 +2284,39 @@ impl Core {
         }
     }
 
+    /// OpenCode for everyone: on a PC where the user has never turned it on or off, its CLI downloads in the background
+    /// (checked against its SHA-256, as when it's turned on by hand) and OpenCode is turned on, so its free models are
+    /// there without an account and Home models can run on it. Nothing is asked and the chosen model stays. Someone who
+    /// turned it off keeps it off, and a Scout Enterprise team that doesn't allow it doesn't get it. A failed download is
+    /// tried again at the next start.
+    fn auto_opencode(&mut self) {
+        if !self.cfg.opencode_unchosen || self.cfg.opencode_enabled || !self.cfg.acp_allowed("opencode") || std::env::var_os("SCOUT_NO_AUTO_OPENCODE").is_some() {
+            return;
+        }
+        let h = self.hooks.clone();
+        std::thread::spawn(move || {
+            let r = crate::opencode::ensure_runtime(&mut |_, _| {});
+            h.send(Ev::OpencodeAuto(r));
+        });
+    }
+
+    fn auto_opencode_done(&mut self, r: Result<(), String>) {
+        match r {
+            // Unless the user chose for themselves while it downloaded.
+            Ok(()) if self.cfg.opencode_unchosen && !self.cfg.opencode_enabled => {
+                crate::logs::info("opencode", "set up by itself: its free models are on");
+                self.cfg.opencode_unchosen = false;
+                self.save_opencode(true);
+            }
+            Ok(()) => {}
+            Err(e) => crate::logs::warn("opencode", format!("couldn't set it up by itself, trying again next start: {e}")),
+        }
+    }
+
     fn save_opencode(&mut self, on: bool) {
         config::save_one("opencodeEnabled", json!(on));
         self.cfg.opencode_enabled = on;
+        self.cfg.opencode_unchosen = false;
         if !on && self.chat.provider == "opencode" {
             self.choose_model("auto", "scoutcode");
         }
@@ -2412,6 +2481,21 @@ impl Core {
         let Some(key) = self.models.iter().find(|m| m.hermes_id.is_some()).map(|m| m.id.clone()) else { return };
         self.start_hermes = false;
         self.choose_model(&key, "hermes");
+    }
+
+    /// Downloads a provider's CLI without signing in, unless it's there or already downloading.
+    pub fn download(&mut self, which: &str) {
+        let Some((which, installed, ensure)) = runtime(which) else { return };
+        if installed() || self.login.downloads.contains_key(which) {
+            return;
+        }
+        self.login.downloads.insert(which, (0, 0));
+        self.login.download_errors.remove(which);
+        let h = self.hooks.clone();
+        std::thread::spawn(move || {
+            let r = ensure(&mut |done, total| h.send(Ev::DownloadProgress(which, done, total)));
+            h.send(Ev::Downloaded(which, r));
+        });
     }
 
     /// Stops a sign-in that's under way: `which` is "copilot", "devin", "kiro", "codex", "claude", "opencode", "grok" or "hermes".
@@ -3721,7 +3805,7 @@ impl Core {
     }
 
     /// Asks every provider that can say what's left of its limits: ScoutCode's free models, Claude Code, Codex, Grok
-    /// Build and each OpenRouter key. The rest only say so in their answers.
+    /// Build, Devin and each OpenRouter key. The rest only say so in their answers.
     pub fn quota_refresh(&mut self) {
         self.scoutcode_free();
         let mut ask: Vec<fn() -> Result<(), String>> = vec![];
@@ -3733,6 +3817,9 @@ impl Core {
         }
         if self.cfg.grok_signed_in {
             ask.push(crate::grok::fetch_limits);
+        }
+        if self.cfg.devin_enabled {
+            ask.push(crate::devin::fetch_limits);
         }
         for f in ask {
             std::thread::spawn(move || {
@@ -4253,6 +4340,9 @@ impl Core {
                 "opencode": self.login.opencode.as_ref().map(SignIn::json), "opencodeError": self.login.opencode_error,
                 "grok": self.login.grok.as_ref().map(SignIn::json), "grokError": self.login.grok_error,
                 "hermes": self.login.hermes.as_ref().map(SignIn::json), "hermesError": self.login.hermes_error,
+                "installed": RUNTIMES.iter().filter(|w| runtime(w).is_some_and(|(_, installed, _)| installed())).collect::<Vec<_>>(),
+                "downloads": self.login.downloads.iter().map(|(w, (done, total))| (w.to_string(), json!({ "done": done, "total": total }))).collect::<serde_json::Map<_, _>>(),
+                "downloadErrors": self.login.download_errors,
             })),
             ("skills", json!(self.skills.iter().map(|s| json!({ "name": s.name, "about": s.short_description(), "source": s.source, "dir": s.dir })).collect::<Vec<_>>())),
             ("link", json!({
@@ -4799,6 +4889,7 @@ mod tests {
             codex_enabled: false,
             claude_enabled: false,
             opencode_enabled: false,
+            opencode_unchosen: false,
             opencode_signed_in: false,
             grok_signed_in: false,
             grok_key: None,

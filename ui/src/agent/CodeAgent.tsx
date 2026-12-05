@@ -25,22 +25,21 @@ export function openCodeAgent(id: string) {
   ui.set({ page: 'chat' });
 }
 
-/** The Code agent's row at the top of the Agents list. */
-export function CodeAgentItem({ on, compact }: { on: boolean; compact?: boolean }) {
+/** The Code agent's row in the sidebar: a wide row with its name and what it's up to. */
+export function CodeAgentItem({ on }: { on: boolean }) {
   const { t } = useTranslation();
   const { busy, status, messages } = useView('codeAgent');
   const sessions = useView('sessions');
   const working = sessions.filter((s) => s.running).length;
   const last = messages.filter((m) => m.role === 'agent' || m.role === 'started' || m.role === 'confirm').at(-1);
-  const waiting = last?.role === 'confirm' && last.launch?.state === 'pending';
-  const sub = busy ? status || t('CodeAgent.thinking') : waiting ? t('CodeAgent.waiting_confirm') : working ? t(working === 1 ? 'CodeAgent.working_one' : 'CodeAgent.working_many', { n: working }) : last ? (last.role === 'started' || last.launch?.state === 'approved' ? t('CodeAgent.started', { text: last.text }) : last.text) : t('CodeAgent.starts_after_confirm');
+  const sub = busy ? status : working ? t('CodeAgents.stat_working', { n: working }) : last?.text || t('CodeAgent.starts_after_confirm');
   return (
-    <button type="button" className={`agent-item code-agent-item ${on ? 'on' : ''}`} title={compact ? t('CodeAgent.name') : undefined} aria-label={compact ? t('CodeAgent.name') : undefined} onClick={() => ui.set({ page: 'code' })}>
-      <span className="agent-flip" data-flip="side:code"><Avatar shape="code" color={CODE_AGENT_COLOR} status={busy ? 'thinking' : working ? 'working' : 'idle'} kind="code" size={32} /></span>
-      {!compact && <span className="agent-item-text">
+    <button type="button" className={`agent-item code-agent-item ${on ? 'on' : ''}`} onClick={() => ui.set({ page: 'code' })}>
+      <Avatar shape="code" color={CODE_AGENT_COLOR} status={busy ? 'thinking' : working ? 'working' : 'idle'} kind="code" size={32} />
+      <span className="agent-item-text">
         <span className="agent-item-name">{t('CodeAgent.name')}</span>
-        <span className={`agent-item-sub ${busy || working ? 'st-working' : ''}`}>{sub}</span>
-      </span>}
+        {sub && <span className={`agent-item-sub ${busy || working ? 'st-working' : ''}`}>{sub}</span>}
+      </span>
     </button>
   );
 }

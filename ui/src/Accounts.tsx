@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { act, invoke, type CustomProvider } from './api';
 import { t, useTranslation, type TranslationKey } from './i18n';
 import { core, useView } from './store';
-import { Link, Select, Spinner } from './widgets';
+import { Icon, Link, Select, Spinner } from './widgets';
 import scoutClassic from '../../assets/icon.png';
 
 // The notes are keys: render them with t(), at render time (they're translated in the current language).
@@ -181,6 +181,29 @@ export function SignInEntry({ which, compact = false }: { which: SignInWhich; co
       {!s.code && s.waiting && s.url && <Link href={s.url} className="small">{t('Accounts.open_sign_in_again')}</Link>}
       <div className="small muted">{line}</div>
       <button type="button" className="button" onClick={() => act('cancelSignIn', { which })}>{t('Accounts.cancel')}</button>
+    </div>
+  );
+}
+
+/** The model menu's setup for a provider: big squares to download its CLI (until it's there) and to log in. */
+export function SetupSquares({ which }: { which: SignInWhich }) {
+  const { t } = useTranslation();
+  const login = useView('login');
+  if (login[which]) return <SignInEntry which={which} />;
+  const d = login.downloads[which];
+  const error = login.downloadErrors[which] ?? login[`${which}Error`];
+  const download = which !== 'hermes' && !login.installed.includes(which);
+  return (
+    <div className="stack">
+      <div className="setup-squares">
+        {d ? (
+          <button type="button" className="button square" disabled>
+            <span className="square-progress"><Spinner size={18} />{d.total > 0 ? `${Math.floor((d.done * 100) / d.total)}%` : ''}</span>
+          </button>
+        ) : download && <button type="button" className="button square" onClick={() => act('download', { which })}><Icon name="download" size={36} />{t('Accounts.download')}</button>}
+        <button type="button" className="button square primary" onClick={() => act('signIn', { which })}><Icon name="user" size={36} />{t('Accounts.login')}</button>
+      </div>
+      {error && <div className="red small">{error}</div>}
     </div>
   );
 }

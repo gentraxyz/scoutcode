@@ -1,15 +1,48 @@
-// The first thing a new user sees: a few agents, "Meet your agents", and what they do, over Scout's backdrop.
-import { useEffect } from 'react';
-import { Avatar } from './agent/Avatar';
-import './agent/agent.css';
+// The first thing a new user sees: what Scout is for (coding on free models), over two drifting rows of the free
+// models on offer, and Next.
+import { useEffect, useMemo } from 'react';
 import { useTranslation } from './i18n';
-import { ScoutLogo } from './logo';
+import { MakerIcon } from './ModelMenu';
 import { SaturnScene } from './SaturnScene';
+import { useCore } from './store';
 import { Icon } from './widgets';
 
-/** `onSkip` takes every default and goes straight to the chat; everything is still in Settings. */
-export function WelcomeIntro({ onStart, onSkip }: { onStart: () => void; onSkip: () => void }) {
+type Chip = { id: string; name: string; provider: string };
+
+/** Shown until the model list has loaded: who makes the free models, not which ones. */
+const FREE_MAKERS: Chip[] = [
+  ['deepseek', 'DeepSeek'], ['qwen', 'Qwen'], ['moonshot', 'Moonshot AI'], ['z-ai', 'Z.ai'], ['minimax', 'MiniMax'],
+  ['mistral', 'Mistral'], ['llama', 'Meta'], ['google', 'Google'], ['nvidia', 'NVIDIA'], ['openai', 'OpenAI'],
+].map(([id, name]) => ({ id, name, provider: '' }));
+
+/** At least this many chips in a row, so it's wider than the window before it repeats. */
+const ROW_MIN = 8;
+
+function Row({ chips, reverse }: { chips: Chip[]; reverse?: boolean }) {
+  const filled: Chip[] = [];
+  while (chips.length && filled.length < ROW_MIN) filled.push(...chips);
+  return (
+    <div className={`welcome-row${reverse ? ' reverse' : ''}`} style={{ animationDuration: `${filled.length * 5}s` }}>
+      {[0, 1].map((copy) => filled.map((c, i) => (
+        <span key={`${copy}-${i}`} className="welcome-chip">
+          <MakerIcon id={c.id} name={c.name} provider={c.provider} size={15} />
+          {c.name}
+        </span>
+      )))}
+    </div>
+  );
+}
+
+export function WelcomeIntro({ onStart }: { onStart: () => void }) {
   const { t } = useTranslation();
+  const models = useCore((s) => s.models);
+
+  const rows = useMemo(() => {
+    const free = models.filter((m) => m.hosted && m.free && m.id !== 'auto').map((m) => ({ id: m.id, name: m.label, provider: 'scoutcode' }));
+    const chips = free.length >= 4 ? free : FREE_MAKERS;
+    const half = Math.ceil(chips.length / 2);
+    return [chips.slice(0, half), chips.slice(half)];
+  }, [models]);
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -25,23 +58,19 @@ export function WelcomeIntro({ onStart, onSkip }: { onStart: () => void; onSkip:
     <div className="welcome">
       <SaturnScene />
       <div className="welcome-hero">
-        <div className="welcome-agents" aria-hidden>
-          <Avatar shape="square" color="#22b8cf" size={46} />
-          <Avatar shape="blob" color="#7c5cff" status="waiting" size={72} />
-          <Avatar shape="star" color="#f5c518" size={46} />
-        </div>
-        <div className="welcome-copy">
-          <h1 className="welcome-title">{t('WelcomeIntro.title')}</h1>
-          <p className="welcome-tagline">{t('WelcomeIntro.tagline')}</p>
-        </div>
-        <span className="welcome-brand tiny dim"><ScoutLogo size={16} /> Scout</span>
+        <span className="welcome-badge"><Icon name="gift" size={12} />{t('WelcomeIntro.free_badge')}</span>
+        <h1 className="welcome-title">{t('WelcomeIntro.free_title')}</h1>
+        <p className="welcome-tagline">{t('WelcomeIntro.free_tagline')}</p>
+      </div>
+      <div className="welcome-models" aria-hidden>
+        <Row chips={rows[0]} />
+        <Row chips={rows[1]} reverse />
       </div>
       <div className="welcome-actions">
         <button type="button" className="button primary tall welcome-start" onClick={onStart}>
-          {t('welcome_start')}<Icon name="arrowRight" size={14} />
+          {t('btn_next')}<Icon name="arrowRight" size={14} />
         </button>
-        <button type="button" className="text-button welcome-skip" onClick={onSkip}>{t('welcome_skip')}</button>
-        <span className="tiny dim">{t('welcome_skip_note')}</span>
+        <span className="tiny dim">{t('WelcomeIntro.free_note')}</span>
       </div>
     </div>
   );

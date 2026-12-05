@@ -42,6 +42,7 @@ mod limits;
 mod mcp;
 mod mcp_auth;
 mod mcp_client;
+mod mcp_presets;
 mod music;
 mod node;
 mod memory;
@@ -67,6 +68,7 @@ mod transfer;
 mod usage;
 mod waker;
 mod worktree;
+mod zen;
 #[cfg(all(windows, not(target_env = "msvc")))]
 mod webview2;
 

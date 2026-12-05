@@ -1,61 +1,47 @@
-// Onboarding, built around the agent. After the welcome and the language, the user picks a path:
-// - Just my agent: sign in (required: agents live on the ScoutCode account), meet the agent, appearance. ScoutCode's
-//   steps are offered later, the first time they open the Code tab (CodeSetupPrompt).
-// - Agent + ScoutCode: the same, then Why Scout, providers, project and options.
-// - ScoutCode only (guest): reached from the sign-in step, for someone who won't make an account; skips the agent.
+// Onboarding sets up ScoutCode: the welcome (free models), then the language, the ScoutCode account (optional), Why
+// Scout, providers and options. It ends by flying into Home's prompt box (launch.ts). Nobody has to set up an agent:
+// the Code agent sets itself up, and the others are made from the Agent page.
 // Steps:
-// - Language: Apple-style searchable list for the interface language (English full, the rest partial), plus AI reply language
-// - Path: just the agent, or the agent and ScoutCode
-// - ScoutCode: sign in (with Scout logo); continuing without an account only on the ScoutCode-only path
-// - Meet: the agent asks, in a scripted chat, for its name, title, shape, colour and notes, and is made from the answers
-// - Why Scout (free usage, providers + ScoutCode Cloud, Epsilon, memory, games and music)
-// - Providers: a list to add or remove from, beside a live copy of the model menu showing what they'll get
-// - Project Setup (defaults to ~/Scout; preloads detected chats on mount and groups them by project, defaulting to Skip)
-// - Appearance (theme, accent, window material, logo — with Classic logo fixed)
-// - General Options (sectioned cards with icons: ScoutMote, Discord RPC, Games, Notifications & updates)
-// `ui.onboardingMode` can also open just the agent's steps (from the Agent page, signed out) or just ScoutCode's (from the Code tab).
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { act, invoke, setExplore, type Games, type Music, type View } from './api';
-import { Avatar } from './agent/Avatar';
+// - Language: a big greeting in the language picked, beside a searchable list, plus the AI reply language
+// - ScoutCode: sign in (one glowing card of perks), or go on as a guest
+// - Why Scout: a carousel of tall cards, three in view, drifting slowly
+// - Providers: Arc-style; unused providers on an arc, the chosen ones in a dock under it, and a 3D stack of setup cards between
+// - Options: one sheet with pages for appearance, features and notifications
+// `ui.onboardingMode` can also open just the agent's steps (sign in, meet the agent; from the Agent page, signed out) or
+// just ScoutCode's (from Home's offer).
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { act, invoke, setExplore, type View } from './api';
 import { MeetAgent } from './agent/MeetAgent';
-import { markCodeSetupDone, markCodeSetupPending } from './CodeSetupPrompt';
-import { closeGame } from './Games';
-import { closeMusic } from './Music';
-import { BrowserEntry, logo, providerStatus } from './Accounts';
-import { isFull, replyLanguageFor, setUiLanguage, useTranslation, SUPPORTED_LANGUAGES, type TranslationKey } from './i18n';
+import { markCodeSetupDone } from './CodeSetupPrompt';
+import { BrowserEntry, providerStatus } from './Accounts';
+import { BCP47, isFull, replyLanguageFor, setUiLanguage, useTranslation, SUPPORTED_LANGUAGES, type TranslationKey } from './i18n';
+import { playLaunch } from './launch';
 import { ScoutLogo, LOGOS, logoName, logoSvg } from './logo';
-import { isProviderTab, ModelMenuPreview, RailIcon, useTabAccess } from './ModelMenu';
+import { isProviderTab, ProviderSetup, RailIcon, useTabAccess } from './ModelMenu';
 import { DEFAULT_RAIL, hasSavedRail, seedRail, setRail, TABS, tabName, useRail, type Tab } from './rail';
 import { ui, useCore, useUi, useView } from './store';
 import { themeName, themeNote, BACKGROUNDS, ELEMENTS, MATERIALS, getMaterialError, setTheme, useTheme } from './theme';
 import { WelcomeIntro } from './WelcomeIntro';
-import { Icon, Link, SectionLabel, Select, Spinner, Toggle } from './widgets';
+import { Icon, Link, Select, Toggle } from './widgets';
 
 type Cfg = View['cfg'];
-type StepId = 'language' | 'path' | 'scout' | 'meet' | 'special' | 'providers' | 'project' | 'appearance' | 'options';
-/** What they're setting up: just the agent, the agent and ScoutCode, or (as a guest) only ScoutCode. */
-type Path = 'agent' | 'both' | 'code';
+type StepId = 'language' | 'scout' | 'meet' | 'special' | 'providers' | 'options';
 type Mode = 'full' | 'agent' | 'code';
 
 const STEP_LABEL: Record<StepId, TranslationKey> = {
   language: 'step_language',
-  path: 'Onboarding.step_setup',
   scout: 'step_scoutcode',
   meet: 'Onboarding.step_agent',
   special: 'step_why',
   providers: 'step_providers',
-  project: 'step_project',
-  appearance: 'step_appearance',
   options: 'step_options',
 };
 
-function stepsFor(mode: Mode, path: Path): StepId[] {
+function stepsFor(mode: Mode): StepId[] {
   if (mode === 'agent') return ['scout', 'meet'];
-  if (mode === 'code') return ['special', 'providers', 'project', 'options'];
-  const head: StepId[] = ['language', 'path', 'scout'];
-  if (path === 'agent') return [...head, 'meet', 'appearance'];
-  if (path === 'both') return [...head, 'meet', 'special', 'providers', 'project', 'appearance', 'options'];
-  return [...head, 'special', 'providers', 'project', 'appearance', 'options'];
+  if (mode === 'code') return ['special', 'providers', 'options'];
+  return ['language', 'scout', 'special', 'providers', 'options'];
 }
 
 // ---------- Shared frame ----------
@@ -102,18 +88,6 @@ function finishSetup(cfg: Cfg) {
 
 // ---------- Providers ----------
 
-function Linked({ title, children }: { title: string; children?: ReactNode }) {
-  return (
-    <div className="linked-line">
-      <Icon name="check" size={16} />
-      <div className="stack tight">
-        <b className="strong">{title}</b>
-        {children && <span className="small dim">{children}</span>}
-      </div>
-    </div>
-  );
-}
-
 /** ScoutCode Cloud's terms: one line, with the main points folded away under it. */
 function CloudTerms() {
   const { t } = useTranslation();
@@ -135,51 +109,22 @@ function CloudTerms() {
 
 const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
-/** Flies a copy of a provider's logo from its row into its new spot on the preview's rail, then pops the icon there. */
-function flyToRail(from: HTMLElement, tab: Tab) {
-  if (reducedMotion()) return;
-  requestAnimationFrame(() => requestAnimationFrame(() => {
-    const item = document.querySelector<HTMLElement>(`.ob-preview .rail-item[data-id="${tab}"]`);
-    const icon = item?.querySelector<HTMLElement>('.rail-tab > *');
-    if (!item || !icon) return;
-    item.scrollIntoView({ block: 'nearest' });
-    const s = from.getBoundingClientRect();
-    const r = item.getBoundingClientRect();
-    // The item is still growing in: the middle of its full size is where its icon ends up.
-    const dx = r.left + r.width / 2 - (s.left + s.width / 2);
-    const dy = r.top + 16 - (s.top + s.height / 2);
-    const scale = 16 / Math.max(1, s.width);
-    const ghost = from.cloneNode(true) as HTMLElement;
-    ghost.classList.add('ob-fly');
-    Object.assign(ghost.style, { left: `${s.left}px`, top: `${s.top}px`, width: `${s.width}px`, height: `${s.height}px` });
-    document.body.append(ghost);
-    icon.style.opacity = '0';
-    const lift = Math.min(70, Math.abs(dx) * 0.18 + 24);
-    const flight = ghost.animate([
-      { transform: 'translate(0, 0) scale(1)', opacity: 1 },
-      { transform: `translate(${dx * 0.5}px, ${dy * 0.5 - lift}px) scale(${(1 + scale) * 0.62})`, opacity: 1, offset: 0.5 },
-      { transform: `translate(${dx}px, ${dy}px) scale(${scale})`, opacity: 0.85 },
-    ], { duration: 620, easing: 'cubic-bezier(.45, 0, .25, 1)' });
-    const land = () => {
-      ghost.remove();
-      icon.style.opacity = '';
-      item.querySelector('.rail-tab')?.animate(
-        [{ transform: 'scale(1.35)' }, { transform: 'scale(0.94)', offset: 0.6 }, { transform: 'scale(1)' }],
-        { duration: 380, easing: 'cubic-bezier(.34, 1.56, .64, 1)' },
-      );
-    };
-    flight.onfinish = land;
-    flight.oncancel = land;
-  }));
-}
+// ---------- Language: a greeting in the language picked, beside a searchable list ----------
 
-// ---------- Step 1: Language (Apple-style searchable tall list) ----------
+/** "Hello" in each language, for the big greeting; others show the language's own name. */
+const HELLO: Record<string, string> = {
+  English: 'Hello', Spanish: 'Hola', French: 'Bonjour', German: 'Hallo', Italian: 'Ciao', Portuguese: 'Olá', Russian: 'Привет',
+  Ukrainian: 'Привіт', Polish: 'Cześć', Turkish: 'Merhaba', Dutch: 'Hallo', Chinese: '你好', Japanese: 'こんにちは', Korean: '안녕하세요',
+  Arabic: 'مرحبا', Hindi: 'नमस्ते', Vietnamese: 'Xin chào', Swedish: 'Hej', Danish: 'Hej', Norwegian: 'Hei', Finnish: 'Hei', Czech: 'Ahoj',
+  Greek: 'Γεια σας', Hungarian: 'Szia', Romanian: 'Salut', Indonesian: 'Halo', Thai: 'สวัสดี', Hebrew: 'שלום', Bengali: 'নমস্কার', Filipino: 'Kumusta',
+};
 
 function LanguageStep({ onNext }: { onNext: () => void }) {
   const coreLanguages = useCore((s) => s.statics?.languages);
   const { t, lang: uiLanguage } = useTranslation();
   const [reply, setReply] = useState(replyLanguageFor(uiLanguage));
   const [query, setQuery] = useState('');
+  const listRef = useRef<HTMLDivElement>(null);
 
   const languages = useMemo(() => {
     if (coreLanguages && coreLanguages.length > 0) {
@@ -196,6 +141,7 @@ function LanguageStep({ onNext }: { onNext: () => void }) {
     invoke<string>('language_load').then((language) => {
       if (language !== replyLanguageFor(uiLanguage)) setReply(language);
     }).catch(() => {});
+    listRef.current?.querySelector('.selected')?.scrollIntoView({ block: 'center' });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pick = (id: string) => {
@@ -215,84 +161,92 @@ function LanguageStep({ onNext }: { onNext: () => void }) {
       .filter(([id, label]) => !q || id.toLowerCase().includes(q) || label.toLowerCase().includes(q));
   }, [languages, query]);
 
+  const shown = uiLanguage;
+  const shownLabel = languages.find(([id]) => id === shown)?.[1] ?? shown;
+
   return (
     <StepFrame
       title={t('lang_title')}
       sub={t('lang_sub')}
+      wide
       next={{ label: t('btn_continue'), onClick: handleContinue }}
     >
-      <div className="ob-lang-picker">
-        <div className="ob-lang-search">
-          <Icon name="search" size={14} />
-          <input
-            type="text"
-            placeholder={t('lang_search_ph')}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            aria-label={t('lang_search_aria')}
-          />
-          {query && (
-            <button type="button" className="icon-button" style={{ width: 22, height: 22 }} aria-label={t('lang_clear_aria')} onClick={() => setQuery('')}>
-              <Icon name="close" size={12} />
-            </button>
-          )}
+      <div className="ob-lang">
+        <div className="ob-lang-hero">
+          <span className="ob-lang-orb" aria-hidden />
+          <div className="ob-lang-greet" key={shown}>
+            <div className="ob-lang-hello" lang={BCP47[shown]} dir="auto">{HELLO[shown] ?? shownLabel}</div>
+            <div className="ob-lang-name">
+              <b>{shownLabel}</b>
+              {shownLabel !== shown && <span>{shown}</span>}
+              <span className={`ob-lang-tag ${isFull(shown) ? 'full' : 'partial'}`}>{isFull(shown) ? t('lang_tag_full') : t('lang_tag_partial')}</span>
+            </div>
+          </div>
+          <div className="ob-lang-reply">
+            <label className="row">
+              <Icon name="chat" size={14} />
+              <span className="small grow">{t('lang_replies_in')}</span>
+              <Select className="input select" value={reply} onChange={(e) => setReply(e.target.value)}>
+                {languages.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+              </Select>
+            </label>
+            {!isFull(uiLanguage) && <div className="tiny dim">{t('lang_partial_note', { lang: uiLanguage })}</div>}
+          </div>
         </div>
 
-        <div className="ob-lang-list" role="radiogroup" aria-label={t('step_language')}>
-          {named.length === 0 ? (
-            <div className="ob-lang-empty small dim">{t('lang_no_matches')}</div>
-          ) : named.map(([id, label]) => {
-            const selected = id === uiLanguage;
-            const full = isFull(id);
-            return (
-              <button
-                key={id}
-                type="button"
-                role="radio"
-                aria-checked={selected}
-                className={`ob-lang-row${selected ? ' selected' : ''}`}
-                onClick={() => pick(id)}
-              >
-                <div className="ob-lang-text min0 grow">
+        <div className="ob-lang-picker">
+          <div className="ob-lang-search">
+            <Icon name="search" size={14} />
+            <input
+              type="text"
+              placeholder={t('lang_search_ph')}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              aria-label={t('lang_search_aria')}
+            />
+            {query && (
+              <button type="button" className="icon-button" style={{ width: 22, height: 22 }} aria-label={t('lang_clear_aria')} onClick={() => setQuery('')}>
+                <Icon name="close" size={12} />
+              </button>
+            )}
+          </div>
+
+          <div ref={listRef} className="ob-lang-list" role="radiogroup" aria-label={t('step_language')}>
+            {named.length === 0 ? (
+              <div className="ob-lang-empty small dim">{t('lang_no_matches')}</div>
+            ) : named.map(([id, label]) => {
+              const selected = id === uiLanguage;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  className={`ob-lang-row${selected ? ' selected' : ''}`}
+                  onClick={() => pick(id)}
+                >
                   <span className="ob-lang-native ellipsis">{label}</span>
                   {label !== id && <span className="ob-lang-en small dim ellipsis">{id}</span>}
-                </div>
-                <span className={`ob-lang-tag ${full ? 'full' : 'partial'}`}>
-                  {full ? t('lang_tag_full') : t('lang_tag_partial')}
-                </span>
-                <span className="ob-lang-check" aria-hidden>
-                  {selected && <Icon name="check" size={14} />}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="ob-lang-foot">
-          <div className="row">
-            <Icon name="chat" size={14} />
-            <span className="small grow">{t('lang_replies_in')}</span>
-            <Select className="input select" value={reply} onChange={(e) => setReply(e.target.value)}>
-              {languages.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-            </Select>
+                  <span className="ob-lang-check" aria-hidden>
+                    {selected && <Icon name="check" size={13} />}
+                  </span>
+                </button>
+              );
+            })}
           </div>
-          {!isFull(uiLanguage) && (
-            <div className="tiny dim">
-              {t('lang_partial_note', { lang: uiLanguage })}
-            </div>
-          )}
         </div>
       </div>
     </StepFrame>
   );
 }
 
-// ---------- Step 2: What Makes Scout Different ----------
+// ---------- Why Scout: a carousel of tall cards, three in view, drifting slowly ----------
 
 const SPECIAL_FEATURE_KEYS: { icon: string; titleKey: TranslationKey; descKey: TranslationKey }[] = [
   { icon: 'gift', titleKey: 'special_free_title', descKey: 'special_free_desc' },
   { icon: 'layers', titleKey: 'special_providers_title', descKey: 'special_providers_desc' },
   { icon: 'memory', titleKey: 'special_memory_title', descKey: 'special_memory_desc' },
+  { icon: 'search', titleKey: 'opt_explore_title', descKey: 'opt_explore_desc' },
   { icon: 'game', titleKey: 'special_play_title', descKey: 'special_play_desc' },
 ];
 
@@ -306,31 +260,39 @@ function SpecialStep({ onBack, onNext }: { onBack?: () => void; onNext: () => vo
       back={onBack}
       next={{ label: t('btn_continue'), onClick: onNext }}
     >
-      <div className="ob-special-grid">
-        {SPECIAL_FEATURE_KEYS.map((f) => (
-          <div key={f.titleKey} className="ob-special-card">
-            <div className="ob-special-top row">
-              <span className="ob-feature-icon"><Icon name={f.icon} size={16} /></span>
+      {/* The cards are there twice, so the track can loop: it slides by exactly one set, then starts over unseen. */}
+      <div className="ob-reel">
+        <div className="ob-reel-track" role="list" style={{ animationDuration: `${SPECIAL_FEATURE_KEYS.length * 8}s` }}>
+          {[0, 1].map((copy) => SPECIAL_FEATURE_KEYS.map((f, i) => (
+            <article key={`${copy}-${f.titleKey}`} role="listitem" aria-hidden={copy === 1 || undefined} className="ob-reel-card">
+              <div className="ob-reel-art">
+                <span className="ob-reel-num">{String(i + 1).padStart(2, '0')}</span>
+                <span className="ob-reel-icon"><Icon name={f.icon} size={26} /></span>
+              </div>
               <b className="strong">{t(f.titleKey)}</b>
-            </div>
-            <p className="small dim">{t(f.descKey)}</p>
-          </div>
-        ))}
+              <p className="small dim">{t(f.descKey)}</p>
+            </article>
+          )))}
+        </div>
       </div>
     </StepFrame>
   );
 }
 
-// ---------- Step 3: ScoutCode (before other logins, skippable) ----------
+// ---------- ScoutCode: sign in, or go on as a guest ----------
 
-/**
- * `required`: the agent needs an account, so there's no guest card and Continue waits for a sign-in. `onGuest` (setting up
- * ScoutCode too) still lets them leave the agent out and use ScoutCode as a guest.
- */
-function ScoutLoginStep({ onBack, onNext, required, onGuest }: { onBack?: () => void; onNext: () => void; required?: boolean; onGuest?: () => void }) {
+const ACCOUNT_PERKS: [string, TranslationKey][] = [
+  ['credit', 'scout_perk_credit'],
+  ['layers', 'scout_perk_limits'],
+  ['gift', 'scout_perk_rewards'],
+  ['phone', 'scout_perk_sync'],
+];
+
+/** `required` (the agent's own setup): agents live on the account, so there's no guest way on and Continue waits for a sign-in. */
+function ScoutLoginStep({ onBack, onNext, required }: { onBack?: () => void; onNext: () => void; required?: boolean }) {
   const cfg = useView('cfg');
   const { t } = useTranslation();
-  const skip = () => {
+  const guest = () => {
     if (!cfg.hasKey) act('setGuest', { on: true });
     onNext();
   };
@@ -338,7 +300,7 @@ function ScoutLoginStep({ onBack, onNext, required, onGuest }: { onBack?: () => 
     ? { label: t('btn_continue'), onClick: onNext }
     : required
       ? { label: t('btn_continue'), onClick: onNext, disabled: true }
-      : { label: t('btn_skip'), onClick: skip, ghost: true };
+      : { label: t('btn_skip'), onClick: guest, ghost: true };
   return (
     <StepFrame
       title={required && !cfg.hasKey ? t('Onboarding.scout_required_title') : t('scout_title')}
@@ -347,137 +309,40 @@ function ScoutLoginStep({ onBack, onNext, required, onGuest }: { onBack?: () => 
       back={onBack}
       next={next}
     >
-      {cfg.hasKey ? (
-        <div className="ob-card narrow stack">
-          <div className="row">
-            <ScoutLogo size={32} />
-            <div className="stack tight grow min0">
-              <b className="strong">{cfg.username ? t('scout_signed_in_as', { name: cfg.username }) : t('scout_signed_in')}</b>
-              <span className="tiny dim">{t('scout_credit_ready')}</span>
-            </div>
-            <button type="button" className="button compact" onClick={() => act('signOut')}>{t('btn_sign_out')}</button>
+      <div className="ob-account">
+        <section className={`ob-account-card${cfg.hasKey ? ' in' : ''}`}>
+          <div className="ob-account-mark">
+            <ScoutLogo size={46} />
+            {cfg.hasKey && <span className="ob-account-ok"><Icon name="check" size={11} /></span>}
           </div>
-        </div>
-      ) : (
-        <div className={`ob-choices${required ? ' single' : ''}`}>
-          <div className="ob-choice recommended">
-            <div className="ob-choice-head row">
-              <ScoutLogo size={32} />
-              <div className="stack tight grow min0">
-                <b className="strong big">{t('scout_signin_title')}</b>
-                <span className="tiny dim">{t('scout_signin_sub')}</span>
-              </div>
-              {!required && <span className="ob-choice-badge">{t('scout_recommended')}</span>}
-            </div>
-            <ul className="ob-perks">
-              <li className="ob-perk"><Icon name="credit" size={14} /><span>{t('scout_perk_credit')}</span></li>
-              <li className="ob-perk"><Icon name="layers" size={14} /><span>{t('scout_perk_limits')}</span></li>
-              <li className="ob-perk"><Icon name="gift" size={14} /><span>{t('scout_perk_rewards')}</span></li>
-              <li className="ob-perk"><Icon name="phone" size={14} /><span>{t('scout_perk_sync')}</span></li>
-            </ul>
-            <div className="ob-choice-action stack">
-              <BrowserEntry />
-            </div>
+          <div className="ob-account-title">
+            <b>{!cfg.hasKey ? t('scout_signin_title') : cfg.username ? t('scout_signed_in_as', { name: cfg.username }) : t('scout_signed_in')}</b>
+            <span className="small dim">{cfg.hasKey ? t('scout_credit_ready') : t('scout_signin_sub')}</span>
           </div>
-          {!required && <div className="ob-choice">
-            <div className="ob-choice-head row">
-              <span className="ob-guest-icon"><Icon name="user" size={16} /></span>
-              <div className="stack tight grow min0">
-                <b className="strong big">{t('scout_guest_title')}</b>
-                <span className="tiny dim">{t('scout_guest_sub')}</span>
-              </div>
-            </div>
-            <ul className="ob-perks quiet">
-              <li className="ob-perk"><Icon name="bolt" size={14} /><span>{t('scout_guest_p1')}</span></li>
-              <li className="ob-perk"><Icon name="user" size={14} /><span>{t('scout_guest_p2')}</span></li>
-              <li className="ob-perk"><Icon name="layers" size={14} /><span>{t('scout_guest_p3')}</span></li>
-              <li className="ob-perk"><Icon name="key" size={14} /><span>{t('scout_guest_p4')}</span></li>
-            </ul>
-            <div className="ob-choice-action">
-              <button type="button" className={`button wide${cfg.guest ? ' selected' : ''}`} onClick={skip}>
-                {cfg.guest && <Icon name="check" size={14} />}{t('btn_use_free')}
-              </button>
-            </div>
-          </div>}
-        </div>
-      )}
-      {required && !cfg.hasKey && onGuest && (
-        <button type="button" className="text-button small dim ob-guest-link" onClick={onGuest}>
-          {t('Onboarding.skip_agent_guest')}
-        </button>
-      )}
+          <ul className="ob-account-perks">
+            {ACCOUNT_PERKS.map(([icon, key]) => (
+              <li key={key}><span className="ob-account-perk-icon"><Icon name={icon} size={15} /></span><span>{t(key)}</span></li>
+            ))}
+          </ul>
+          <div className="ob-account-action">
+            {cfg.hasKey
+              ? <button type="button" className="button" onClick={() => act('signOut')}>{t('btn_sign_out')}</button>
+              : <BrowserEntry />}
+          </div>
+        </section>
+        {!required && !cfg.hasKey && (
+          <button type="button" className={`ob-account-guest${cfg.guest ? ' selected' : ''}`} onClick={guest}>
+            <span className="ob-guest-icon"><Icon name="user" size={16} /></span>
+            <span className="stack tight grow min0">
+              <b className="strong">{t('scout_guest_title')}</b>
+              <span className="tiny dim">{t('scout_guest_p2')}</span>
+            </span>
+            <Icon name={cfg.guest ? 'check' : 'arrowRight'} size={14} />
+          </button>
+        )}
+      </div>
       <div className="ob-fineprint">
         <CloudTerms />
-        <span className="tiny dim">{t('scout_team_hint')}</span>
-      </div>
-    </StepFrame>
-  );
-}
-
-// ---------- Path: just the agent, or the agent and ScoutCode ----------
-
-function PathStep({ path, onPick, onBack, onNext }: { path: Path; onPick: (p: Path) => void; onBack: () => void; onNext: () => void }) {
-  const { t } = useTranslation();
-  const card = (id: Path, head: ReactNode, title: string, sub: string, perks: [string, string][], badge?: string) => (
-    <button
-      type="button"
-      role="radio"
-      aria-checked={path === id}
-      className={`ob-choice ob-path${path === id ? ' selected' : ''}`}
-      onClick={() => onPick(id)}
-      onDoubleClick={() => { onPick(id); onNext(); }}
-    >
-      <div className="ob-choice-head row">
-        {head}
-        <div className="stack tight grow min0">
-          <b className="strong big">{title}</b>
-          <span className="tiny dim">{sub}</span>
-        </div>
-        {badge && <span className="ob-choice-badge">{badge}</span>}
-      </div>
-      <ul className="ob-perks">
-        {perks.map(([icon, text]) => <li key={text} className="ob-perk"><Icon name={icon} size={14} /><span>{text}</span></li>)}
-      </ul>
-      <span className="ob-path-check" aria-hidden>{path === id && <Icon name="check" size={13} />}</span>
-    </button>
-  );
-  return (
-    <StepFrame
-      title={t('Onboarding.path_title')}
-      sub={t('Onboarding.path_sub')}
-      wide
-      back={onBack}
-      next={{ label: t('btn_continue'), onClick: onNext }}
-    >
-      <div className="ob-choices even" role="radiogroup" aria-label={t('Onboarding.path_aria')}>
-        {card(
-          'agent',
-          <span className="ob-path-avatars"><Avatar shape="blob" color="#7c5cff" size={34} /></span>,
-          t('Onboarding.path_agent_title'),
-          t('Onboarding.path_agent_sub'),
-          [
-            ['sparkle', t('Onboarding.path_agent_1')],
-            ['cloud', t('Onboarding.path_agent_2')],
-            ['chat', t('Onboarding.path_agent_3')],
-            ['code', t('Onboarding.path_agent_4')],
-          ],
-          t('Onboarding.path_recommended'),
-        )}
-        {card(
-          'both',
-          <span className="ob-path-avatars">
-            <Avatar shape="square" color="#22b8cf" size={30} />
-            <span className="ob-path-code"><Icon name="code" size={14} /></span>
-          </span>,
-          t('Onboarding.path_both_title'),
-          t('Onboarding.path_both_sub'),
-          [
-            ['check', t('Onboarding.path_both_1')],
-            ['layers', t('Onboarding.path_both_2')],
-            ['folder', t('Onboarding.path_both_3')],
-            ['sliders', t('Onboarding.path_both_4')],
-          ],
-        )}
       </div>
     </StepFrame>
   );
@@ -500,40 +365,176 @@ function MeetStep({ onBack, onNext }: { onBack?: () => void; onNext: () => void 
   );
 }
 
-// ---------- Step 4: Providers to Link ----------
+// ---------- Providers: an arc of providers over a dock of the chosen ones ----------
+
+/** How far above the arc's ends its ellipse stops short of a half (radians). */
+const ARC_END = 0.07 * Math.PI;
+const TILE = 48;
+const CARD_H = 340;
+/** How much of each card behind the front one shows above it, and how many show at all. */
+const PEEK = 16;
+const DECK_SHOWN = 3;
+const SPRING = 'cubic-bezier(.34, 1.36, .5, 1)';
+
+type Spot = { x: number; y: number };
+
+/** `n` spots along the top of an ellipse, evenly by length (not angle), at most `gap` apart and centred on its top. */
+function arcSpots(n: number, cx: number, cy: number, rx: number, ry: number, gap = 72): Spot[] {
+  const steps = 240;
+  const pts: Spot[] = [];
+  const len = [0];
+  for (let i = 0; i <= steps; i++) {
+    const a = Math.PI - ARC_END - ((Math.PI - 2 * ARC_END) * i) / steps;
+    pts.push({ x: cx + rx * Math.cos(a), y: cy - ry * Math.sin(a) });
+    if (i) len.push(len[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
+  }
+  const step = n > 1 ? Math.min(gap, len[steps] / (n - 1)) : 0;
+  const start = (len[steps] - step * (n - 1)) / 2;
+  const spots: Spot[] = [];
+  let j = 0;
+  for (let k = 0; k < n; k++) {
+    const at = start + step * k;
+    while (j < steps - 1 && len[j + 1] < at) j++;
+    const f = Math.min(1, Math.max(0, (at - len[j]) / Math.max(1e-6, len[j + 1] - len[j])));
+    spots.push({ x: pts[j].x + (pts[j + 1].x - pts[j].x) * f, y: pts[j].y + (pts[j + 1].y - pts[j].y) * f });
+  }
+  return spots;
+}
+
+/** Plays an element's move from `from` to where it is now (FLIP); `lift` makes it arc up on the way, like a toss. */
+function flipFrom(el: HTMLElement, from: DOMRect, ms: number, lift = 0) {
+  const to = el.getBoundingClientRect();
+  const dx = from.left + from.width / 2 - (to.left + to.width / 2);
+  const dy = from.top + from.height / 2 - (to.top + to.height / 2);
+  if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
+  const start = { transform: `translate(${dx}px, ${dy}px) scale(${from.width / Math.max(1, to.width)})` };
+  el.animate(lift
+    ? [start, { transform: `translate(${dx * 0.45}px, ${dy * 0.45 - lift}px) scale(1.14)`, offset: 0.55 }, { transform: 'none' }]
+    : [start, { transform: 'none' }], { duration: ms, easing: lift ? 'cubic-bezier(.45, 0, .2, 1)' : SPRING });
+}
+
+function useWidth<T extends HTMLElement>() {
+  const ref = useRef<T>(null);
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setWidth(el.clientWidth));
+    ro.observe(el);
+    setWidth(el.clientWidth);
+    return () => ro.disconnect();
+  }, []);
+  return [ref, width] as const;
+}
+
+type Drag = { id: Tab; from: 'arc' | 'dock'; x: number; y: number; ox: number; oy: number; size: number; over: boolean };
 
 /**
- * Left: every provider, with + to put it on the model menu's rail (or a trash can to take it off). Right: the model menu
- * itself, live, so what's picked is what they get and any sign-in happens right there.
+ * Arc-style: the providers not in use sit on an arc; clicking or dragging one drops it into the dock along the bottom
+ * (the model menu's rail), and its X takes it back out. Each one in the dock that still needs a download or sign-in
+ * gets a card in a 3D stack between the two, which leaves once it's set up.
  */
 function ProvidersStep({ onBack, onNext }: { onBack: () => void; onNext: () => void }) {
   const cfg = useView('cfg');
   const { t } = useTranslation();
   const rail = useRail();
   const { shownTab, signedIn } = useTabAccess();
-  const options = TABS.map(([id]) => id).filter(shownTab);
-  const [tab, setTab] = useState<Tab>(() => (rail.includes('scoutcode') ? 'scoutcode' : rail.find(shownTab) ?? 'scoutcode'));
-  const logos = useRef(new Map<Tab, HTMLElement>());
-  const count = rail.filter((x) => shownTab(x) && isProviderTab(x) && signedIn(x)).length;
+  const docked = rail.filter(shownTab);
+  const loose = TABS.map(([id]) => id).filter((x) => shownTab(x) && !rail.includes(x));
+  const needs = (x: Tab) => isProviderTab(x) && !signedIn(x);
+  const count = docked.filter((x) => isProviderTab(x) && signedIn(x)).length;
 
-  const add = (x: Tab) => {
+  // The setup cards: ones they picked last, or brought to the front, go first.
+  const pending = docked.filter(needs);
+  const [order, setOrder] = useState<Tab[]>([]);
+  const deck = [...order.filter((x) => pending.includes(x)), ...pending.filter((x) => !order.includes(x))];
+  const toFront = (x: Tab) => setOrder([x, ...deck.filter((y) => y !== x)]);
+  // The front card plays its way out: up and away once it's set up, down into the dock when it's taken off.
+  const [leaving, setLeaving] = useState<{ id: Tab; done: boolean }[]>([]);
+  const before = useRef(deck);
+  const deckKey = deck.join();
+  useEffect(() => {
+    const front = before.current[0];
+    before.current = deck;
+    if (!front || deck.includes(front) || reducedMotion()) return;
+    const item = { id: front, done: rail.includes(front) };
+    setLeaving((l) => [...l.filter((x) => x.id !== front), item]);
+    setTimeout(() => setLeaving((l) => l.filter((x) => x !== item)), item.done ? 1300 : 420);
+  }, [deckKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const gone = leaving.filter((x) => !deck.includes(x.id));
+
+  const [arcRef, width] = useWidth<HTMLDivElement>();
+  const dockRef = useRef<HTMLDivElement>(null);
+  const [intro, setIntro] = useState(true);
+  useEffect(() => { const id = setTimeout(() => setIntro(false), 1400); return () => clearTimeout(id); }, []);
+
+  // Moves between the arc and the dock are played FLIP style: where things were is noted before the rail changes.
+  const flip = useRef<{ rects: Map<string, DOMRect>; from?: { id: Tab; rect: DOMRect } } | null>(null);
+  const snapshot = (from?: { id: Tab; rect: DOMRect }) => {
+    const rects = new Map<string, DOMRect>();
+    dockRef.current?.querySelectorAll<HTMLElement>('[data-dock]').forEach((el) => rects.set(el.dataset.dock!, el.getBoundingClientRect()));
+    flip.current = { rects, from };
+  };
+  useLayoutEffect(() => {
+    const f = flip.current;
+    flip.current = null;
+    if (!f || reducedMotion()) return;
+    dockRef.current?.querySelectorAll<HTMLElement>('[data-dock]').forEach((el) => {
+      const flown = f.from?.id === el.dataset.dock;
+      const old = flown ? f.from!.rect : f.rects.get(el.dataset.dock!);
+      if (old) flipFrom(el, old, flown ? 620 : 420, flown ? 46 : 0);
+    });
+    const back = f.from && !rail.includes(f.from.id) && arcRef.current?.querySelector<HTMLElement>(`[data-arc="${f.from.id}"]`);
+    if (back) flipFrom(back, f.from!.rect, 620, 40);
+  }, [rail]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const add = (x: Tab, rect?: DOMRect) => {
+    snapshot(rect && { id: x, rect });
     setRail([...rail, x]);
     // Kilo Code needs no sign-in: putting it on the menu turns it on.
     if (x === 'kilo' && !cfg.kilo) act('saveKilo', { enabled: true, key: null });
-    // One that needs a sign-in opens in the preview, unless they're still finishing another one there.
-    if (!signedIn(x) && (signedIn(tab) || !rail.includes(tab))) setTab(x);
-    const from = logos.current.get(x);
-    if (from) flyToRail(from, x);
+    if (needs(x)) setOrder([x, ...order.filter((y) => y !== x)]);
   };
-  const remove = (x: Tab) => {
-    const shown = rail.filter(shownTab);
+  const remove = (x: Tab, rect?: DOMRect) => {
+    snapshot(rect && { id: x, rect });
     setRail(rail.filter((y) => y !== x));
-    if (tab === x) {
-      const i = shown.indexOf(x);
-      const next = shown[i + 1] ?? shown[i - 1];
-      if (next) setTab(next);
-    }
   };
+
+  // Hold and drag: from the arc down to the dock adds, from the dock up out of it removes; let go elsewhere and it springs back.
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const dragged = useRef(false);
+  const press = (e: ReactPointerEvent<HTMLElement>, id: Tab, from: 'arc' | 'dock') => {
+    if (e.button !== 0) return;
+    const el = e.currentTarget;
+    const r = el.getBoundingClientRect();
+    const sx = e.clientX;
+    const sy = e.clientY;
+    let moved = false;
+    let over = false;
+    const move = (ev: PointerEvent) => {
+      if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 5) return;
+      moved = true;
+      const dock = dockRef.current?.getBoundingClientRect();
+      over = !!dock && (from === 'arc' ? ev.clientY > dock.top - 60 : ev.clientY < dock.top - 40);
+      setDrag({ id, from, x: ev.clientX, y: ev.clientY, ox: sx - r.left, oy: sy - r.top, size: r.width, over });
+    };
+    const up = (ev: PointerEvent) => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      if (!moved) return;
+      dragged.current = true;
+      setTimeout(() => { dragged.current = false; }, 0);
+      setDrag(null);
+      const ghost = new DOMRect(ev.clientX - (sx - r.left), ev.clientY - (sy - r.top), r.width, r.height);
+      if (over && ev.type === 'pointerup') (from === 'arc' ? add : remove)(id, ghost);
+      else if (!reducedMotion()) requestAnimationFrame(() => flipFrom(el, ghost, 460));
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  };
+
   const handleNext = () => {
     if (rail.includes('kilo') && !cfg.kilo) act('saveKilo', { enabled: true, key: null });
     if (count === 0 && !cfg.hasKey && !cfg.guest) act('setGuest', { on: true });
@@ -543,495 +544,312 @@ function ProvidersStep({ onBack, onNext }: { onBack: () => void; onNext: () => v
     ? (cfg.hasKey ? t('btn_continue') : t('prov_continue_free'))
     : t('prov_continue_count', { count, s: count === 1 ? '' : 's' });
 
-  return (
-    <StepFrame title={t('prov_title')} sub={t('prov_sub')} wide back={onBack} next={{ label: nextLabel, onClick: handleNext }}>
-      <div className="ob-providers">
-        <section className="ob-prov-list-card">
-          <div className="ob-pane-head">
-            <b className="strong">{t('prov_list_title')}</b>
-            <span className="tiny dim">{t('prov_list_hint')}</span>
-          </div>
-          <div className="ob-prov-list" role="list">
-            {options.map((x, i) => {
-              const on = rail.includes(x);
-              const name = tabName(x);
-              const paid = providerStatus(x) === 'Paid';
-              const ready = signedIn(x);
-              const state = !isProviderTab(x) ? null : ready ? (x === 'kilo' ? t('prov_ready') : t('prov_linked')) : t('prov_needs_setup');
-              return (
-                <div
-                  key={x}
-                  role="listitem"
-                  className={`ob-prov-row${on ? ' on' : ''}${on && tab === x ? ' current' : ''}`}
-                  style={{ '--i': i } as CSSProperties}
-                  onClick={() => { if (on) setTab(x); }}
-                >
-                  <span className="ob-prov-logo" ref={(el) => { if (el) logos.current.set(x, el); else logos.current.delete(x); }}>
-                    <RailIcon tab={x} size={22} />
-                  </span>
-                  <div className="stack tight grow min0">
-                    <b className="strong small ellipsis">{name}</b>
-                    {state && <span className={`tiny ${ready ? 'green' : 'dim'} ob-prov-state`}>{ready && <Icon name="check" size={11} />}{state}</span>}
-                  </div>
-                  <span className={`ob-tag ${paid ? 'paid' : 'free'}`}>{paid ? t('prov_paid') : t('prov_free')}</span>
-                  <button
-                    type="button"
-                    className={`ob-prov-toggle${on ? ' on' : ''}`}
-                    title={on ? t('prov_remove', { name }) : t('prov_add', { name })}
-                    aria-label={on ? t('prov_remove', { name }) : t('prov_add', { name })}
-                    aria-pressed={on}
-                    onClick={(e) => { e.stopPropagation(); if (on) remove(x); else add(x); }}
-                  >
-                    <span className="ico add"><Icon name="plus" size={14} /></span>
-                    <span className="ico del"><Icon name="trash" size={14} /></span>
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-
-        <section className="ob-preview">
-          <div className="ob-pane-head">
-            <b className="strong">{t('prov_preview_title')}</b>
-            <span className="tiny dim">{t('prov_preview_hint')}</span>
-          </div>
-          <div className="ob-preview-menu">
-            <ModelMenuPreview tab={tab} onTab={setTab} />
-          </div>
-        </section>
-      </div>
-    </StepFrame>
+  // The arc wraps round the cards when it's wide enough to; otherwise the cards go under it. It shrinks as they leave.
+  const cards = deck.length + gone.length;
+  const deckH = cards ? CARD_H + PEEK * (Math.min(DECK_SHOWN, Math.max(1, deck.length)) - 1) : 0;
+  const wrap = width >= 640;
+  const rx = Math.max(140, Math.min(width / 2 - TILE / 2 - 8, 470));
+  const ry = wrap ? Math.max(150, deckH + 90) : 140;
+  const arcH = ry + TILE / 2 + 44;
+  const cx = width / 2;
+  const cy = arcH - 10;
+  const spots = width ? arcSpots(loose.length, cx, cy, rx, ry) : [];
+  const ends = [Math.PI - ARC_END, ARC_END].map((a) => `${cx + rx * Math.cos(a)} ${cy - ry * Math.sin(a)}`);
+  const arcPath = { d: `path("M ${ends[0]} A ${rx} ${ry} 0 0 1 ${ends[1]}")` } as CSSProperties;
+  const label = (x: Tab) => (
+    <span className="ob-label">
+      {tabName(x)}
+      {isProviderTab(x) && !signedIn(x) && providerStatus(x) === 'Paid' && <span className="ob-tag paid">{t('prov_paid')}</span>}
+    </span>
   );
-}
-
-// ---------- Step 5: Project Creation + Preloaded Project-Level Import ----------
-
-export type DetectedChat = {
-  id: string;
-  source: 'claude' | 'codex';
-  cwd: string;
-  project: string;
-  title: string;
-  messages: number;
-  updated: number;
-  ago: string;
-};
-
-type Place = { name: string; path: string; icon: string };
-export type Places = { home: string; places: Place[]; drives: Place[] };
-
-type DetectedProject = {
-  key: string;
-  cwd: string;
-  project: string;
-  chatIds: string[];
-  sources: ('claude' | 'codex')[];
-  messages: number;
-  ago: string;
-};
-
-function groupDetectedByProject(chats: DetectedChat[]): DetectedProject[] {
-  const map = new Map<string, DetectedProject>();
-  for (const c of chats) {
-    const key = c.cwd.replace(/\\/g, '/').toLowerCase();
-    const existing = map.get(key);
-    if (existing) {
-      existing.chatIds.push(c.id);
-      if (!existing.sources.includes(c.source)) existing.sources.push(c.source);
-      existing.messages += c.messages;
-    } else {
-      map.set(key, {
-        key,
-        cwd: c.cwd,
-        project: c.project || c.cwd,
-        chatIds: [c.id],
-        sources: [c.source],
-        messages: c.messages,
-        ago: c.ago,
-      });
-    }
-  }
-  return [...map.values()];
-}
-
-function ProjectStep({
-  places,
-  detected,
-  setDetected,
-  onBack,
-  onNext,
-}: {
-  places: Places | null;
-  detected: DetectedChat[];
-  setDetected: (next: DetectedChat[]) => void;
-  onBack: () => void;
-  onNext: () => void;
-}) {
-  const chat = useView('chat');
-  const [projectName, setProjectName] = useState(chat.project);
-  const [creatingIn, setCreatingIn] = useState<string | null>(null);
-  const [newFolderName, setNewFolderName] = useState('');
-  const [folderError, setFolderError] = useState<string | null>(null);
-
-  // Default to Skip: no projects are pre-selected unless the user chooses them.
-  const [selectedProjects, setSelectedProjects] = useState<Set<string>>(() => new Set());
-  const [importing, setImporting] = useState(false);
-  const [importedCount, setImportedCount] = useState<number | null>(null);
-
-  const projects = useMemo(() => groupDetectedByProject(detected), [detected]);
-
-  useEffect(() => {
-    setProjectName(chat.project);
-  }, [chat.project, chat.cwd]);
-
-  const saveProjectName = (name: string) => {
-    setProjectName(name);
-    if (name.trim()) {
-      act('renameProject', { path: chat.cwd, name: name.trim() });
-    }
-  };
-
-  const createNewProjectFolder = async () => {
-    const parent = creatingIn || chat.cwd;
-    const trimmed = newFolderName.trim();
-    if (!trimmed) return;
-    setFolderError(null);
-    try {
-      const made = await invoke<string>('folder_create', { parent, name: trimmed });
-      await invoke('add_project', { dir: made });
-      setNewFolderName('');
-      setCreatingIn(null);
-    } catch (e) {
-      setFolderError(String(e));
-    }
-  };
-
-  const toggleProject = (key: string) => {
-    const next = new Set(selectedProjects);
-    if (next.has(key)) next.delete(key);
-    else next.add(key);
-    setSelectedProjects(next);
-  };
-
-  const selectedChatIds = useMemo(
-    () => projects.filter((p) => selectedProjects.has(p.key)).flatMap((p) => p.chatIds),
-    [projects, selectedProjects],
-  );
-
-  const importSelected = async () => {
-    if (selectedChatIds.length === 0 || importing) return;
-    setImporting(true);
-    try {
-      const count = await invoke<number>('import_external_chats', { ids: selectedChatIds });
-      setImportedCount((prev) => (prev ?? 0) + count);
-      const importedSet = new Set(selectedChatIds);
-      setDetected(detected.filter((c) => !importedSet.has(c.id)));
-      setSelectedProjects(new Set());
-    } finally {
-      setImporting(false);
-    }
-  };
-
-  const handleContinue = async () => {
-    if (projectName.trim() && projectName.trim() !== chat.project) {
-      act('renameProject', { path: chat.cwd, name: projectName.trim() });
-    }
-    if (selectedChatIds.length > 0 && !importing) {
-      await importSelected();
-    }
-    onNext();
-  };
-
-  const { t } = useTranslation();
-  const nextLabel = selectedProjects.size > 0
-    ? t('proj_next_import', { count: selectedProjects.size, s: selectedProjects.size === 1 ? '' : 's' })
-    : projects.length > 0
-      ? t('proj_next_skip')
-      : t('btn_continue');
-
-  return (
-    <StepFrame
-      title={t('proj_title')}
-      sub={t('proj_sub')}
-      back={onBack}
-      next={{ label: nextLabel, onClick: handleContinue, disabled: importing }}
-    >
-      <div className="ob-card stack">
-        <SectionLabel>{t('proj_active_label')}</SectionLabel>
-        <div className="row wrap">
-          <div className="grow min0">
-            <div className="strong ellipsis" title={chat.cwd}>{chat.project}</div>
-            <div className="tiny dim mono ellipsis" title={chat.cwd}>{chat.cwd}</div>
+  const card = (id: Tab, i: number, out?: { done: boolean }) => {
+    const paid = providerStatus(id) === 'Paid';
+    const front = i === 0 && !out;
+    return (
+      <section
+        key={id}
+        className={`ob-card3d${front ? ' front' : ''}${i > 0 ? ' back' : ''}${out ? (out.done ? ' done' : ' gone') : ''}`}
+        aria-hidden={!front || undefined}
+        style={{
+          transform: `translate3d(0, ${-i * PEEK}px, ${-i * 64}px) rotateX(${i ? 3 : 0}deg)`,
+          zIndex: out ? 20 : 10 - i,
+          opacity: i >= DECK_SHOWN ? 0 : 1,
+          pointerEvents: i >= DECK_SHOWN ? 'none' : undefined,
+          '--shade': Math.min(0.7, i * 0.26),
+        } as CSSProperties}
+        onClick={i > 0 ? () => toFront(id) : undefined}
+      >
+        <header className="ob-card3d-head">
+          <span className="ob-card3d-logo"><RailIcon tab={id} size={26} /></span>
+          <div className="stack tight grow min0">
+            <b className="strong ellipsis">{tabName(id)}</b>
+            <span className="tiny dim">{t('Onboarding.card_sub')}</span>
           </div>
-          <button type="button" className="button primary" onClick={() => ui.set({ pickingFolder: true })}>
-            <Icon name="folder" size={14} />{t('proj_browse')}
-          </button>
-          <button
-            type="button"
-            className="button"
-            onClick={() => {
-              setCreatingIn(creatingIn ? null : chat.cwd);
-              setFolderError(null);
-            }}
-          >
-            <Icon name="folderPlus" size={14} />{t('proj_new_subfolder')}
-          </button>
-        </div>
-
-        <label className="stack tight">
-          <span className="small muted">{t('proj_name_label')}</span>
-          <input
-            className="input"
-            placeholder={t('proj_name_ph')}
-            value={projectName}
-            onChange={(e) => setProjectName(e.target.value)}
-            onBlur={() => saveProjectName(projectName)}
-          />
-        </label>
-
-        {creatingIn !== null && (
-          <div className="ob-subcard stack">
-            <div className="small strong">{t('proj_create_in', { path: creatingIn })}</div>
-            <div className="row">
-              <input
-                className="input grow"
-                autoFocus
-                placeholder={t('Onboarding.new_folder_ph')}
-                value={newFolderName}
-                onChange={(e) => setNewFolderName(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && createNewProjectFolder()}
-              />
-              <button type="button" className="button primary" disabled={!newFolderName.trim()} onClick={createNewProjectFolder}>{t('proj_create_btn')}</button>
-              <button type="button" className="button ghost" onClick={() => setCreatingIn(null)}>{t('btn_cancel')}</button>
-            </div>
-            {folderError && <div className="small red">{folderError}</div>}
+          <span className={`ob-tag ${paid ? 'paid' : 'free'}`}>{paid ? t('prov_paid') : t('prov_free')}</span>
+        </header>
+        <div className="ob-card3d-body">{front && <ProviderSetup key={id} tab={id} />}</div>
+        {front && (
+          <footer className="ob-card3d-foot">
+            <span className="tiny dim grow">{t('Onboarding.card_count', { index: 1, total: deck.length })}</span>
+            {deck.length > 1 && <button type="button" className="button compact" onClick={() => setOrder([...deck.slice(1), id])}>{t('Onboarding.card_later')}</button>}
+          </footer>
+        )}
+        {out?.done && (
+          <div className="ob-card3d-done">
+            <span className="ob-card3d-check"><Icon name="check" size={30} /></span>
+            <b className="strong">{id === 'kilo' ? t('prov_ready') : t('prov_linked')}</b>
           </div>
         )}
+      </section>
+    );
+  };
 
-        {places && places.places.length > 0 && (
-          <div className="stack tight">
-            <div className="tiny dim">{t('proj_quick_folders')}</div>
-            <div className="row wrap">
-              {places.places.map((pl) => (
-                <button
-                  key={pl.path}
-                  type="button"
-                  className="chip"
-                  title={pl.path}
-                  onClick={() => invoke('add_project', { dir: pl.path })}
-                >
-                  <Icon name={pl.icon} size={13} />{pl.name}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Summarized by project when Claude Code or Codex chats are detected on this PC */}
-      {projects.length > 0 && (
-        <div className="ob-card stack">
-          <div className="row wrap">
-            <div className="grow min0">
-              <SectionLabel>
-                {t('proj_detected_header', { chats: detected.length, s: detected.length === 1 ? '' : 's', projects: projects.length, p: projects.length === 1 ? '' : 's' })}
-              </SectionLabel>
-              <div className="small dim">
-                {t('proj_detected_sub')}
-              </div>
-            </div>
-            <div className="row">
+  return (
+    <StepFrame title={t('prov_title')} sub={t('Onboarding.prov_sub')} wide back={onBack} next={{ label: nextLabel, onClick: handleNext }}>
+      <div className={`ob-stage${drag ? ' dragging' : ''}`}>
+        <div ref={arcRef} className={`ob-arc${intro ? ' intro' : ''}`} style={{ height: arcH }} role="list" aria-label={t('Onboarding.arc_aria')}>
+          {width > 0 && (
+            <svg aria-hidden>
+              <defs>
+                <linearGradient id="ob-arc-grad" x1="0" x2="1" y1="0" y2="0">
+                  <stop offset="0" stopColor="var(--strong)" stopOpacity="0" />
+                  <stop offset="0.5" stopColor="var(--strong)" stopOpacity="0.32" />
+                  <stop offset="1" stopColor="var(--strong)" stopOpacity="0" />
+                </linearGradient>
+              </defs>
+              <path className="ob-arc-glow" style={arcPath} />
+              <path className="ob-arc-line" style={arcPath} />
+            </svg>
+          )}
+          {width > 0 && loose.length === 0 && <div className="ob-arc-empty small dim" style={{ top: cy - ry - 12 }}>{t('Onboarding.arc_empty')}</div>}
+          {loose.map((x, i) => spots[i] && (
+            <div key={x} role="listitem" className="ob-arc-spot" style={{ transform: `translate(${spots[i].x - TILE / 2}px, ${spots[i].y - TILE / 2}px)`, '--i': i } as CSSProperties}>
               <button
                 type="button"
-                className="button ghost compact"
-                onClick={() => setSelectedProjects(selectedProjects.size === projects.length ? new Set() : new Set(projects.map((p) => p.key)))}
+                data-arc={x}
+                className={`ob-arc-tile${drag?.id === x ? ' dragging' : ''}`}
+                aria-label={t('prov_add', { name: tabName(x) })}
+                onPointerDown={(e) => press(e, x, 'arc')}
+                onClick={(e) => { if (!dragged.current) add(x, e.currentTarget.getBoundingClientRect()); }}
               >
-                {selectedProjects.size === projects.length ? t('proj_clear_all') : t('proj_select_all')}
+                <RailIcon tab={x} size={24} />
               </button>
-              {selectedProjects.size > 0 && (
-                <button
-                  type="button"
-                  className="button primary compact"
-                  disabled={importing}
-                  onClick={importSelected}
-                >
-                  {importing ? <Spinner size={12} /> : null}
-                  {t('proj_import_btn', { count: selectedProjects.size })}
-                </button>
-              )}
+              {label(x)}
             </div>
-          </div>
+          ))}
+        </div>
 
-          <div className="ob-detected-list">
-            {projects.map((p) => {
-              const checked = selectedProjects.has(p.key);
+        <div className="ob-deck" style={{ height: deckH, marginTop: wrap ? -deckH - 14 : cards ? 8 : 0 }} aria-live="polite">
+          {deck.map((id, i) => card(id, i))}
+          {gone.map((g) => card(g.id, 0, g))}
+        </div>
+
+        <div className="ob-dock-row">
+          <div
+            ref={dockRef}
+            className={`ob-dock${drag?.from === 'arc' ? ' target' : ''}${drag?.from === 'arc' && drag.over ? ' over' : ''}`}
+            role="list"
+            aria-label={t('Onboarding.dock_aria')}
+          >
+            {docked.length === 0 && <span className="ob-dock-empty small dim">{t('Onboarding.dock_empty')}</span>}
+            {docked.map((x) => {
+              const name = tabName(x);
               return (
-                <div key={p.key} className={`ob-detected-row${checked ? ' selected' : ''}`}>
-                  <label className="check grow min0">
-                    <input type="checkbox" checked={checked} onChange={() => toggleProject(p.key)} />
-                    <div className="ob-project-logos">
-                      {p.sources.map((s) => <img key={s} src={logo(s)} width={16} height={16} alt={s} />)}
-                    </div>
-                    <div className="stack tight grow min0">
-                      <div className="row">
-                        <span className="strong small ellipsis">{p.project}</span>
-                        <span className="ob-badge">{p.chatIds.length === 1 ? t('Onboarding.chat_count_one') : t('Onboarding.chat_count', { count: p.chatIds.length })}</span>
-                      </div>
-                      <div className="tiny dim mono ellipsis" title={p.cwd}>
-                        {p.cwd}
-                      </div>
-                    </div>
-                  </label>
-                  <button
-                    type="button"
-                    className="button ghost compact"
-                    title={t('Onboarding.switch_folder_tip', { path: p.cwd })}
-                    onClick={() => invoke('add_project', { dir: p.cwd }).catch(() => {})}
-                  >
-                    {t('proj_use_folder')}
-                  </button>
+                <div key={x} role="listitem" data-dock={x} className={`ob-dock-item${drag?.id === x ? ' dragging' : ''}${drag?.id === x && drag.over ? ' out' : ''}`}>
+                  <div className="ob-dock-lift">
+                    <button
+                      type="button"
+                      className={`ob-dock-tile${deck[0] === x ? ' front' : ''}`}
+                      aria-label={name}
+                      onPointerDown={(e) => press(e, x, 'dock')}
+                      onClick={() => { if (!dragged.current && needs(x)) toFront(x); }}
+                    >
+                      <RailIcon tab={x} size={26} />
+                    </button>
+                    <button
+                      type="button"
+                      className="ob-dock-x"
+                      title={t('prov_remove', { name })}
+                      aria-label={t('prov_remove', { name })}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => remove(x, e.currentTarget.previousElementSibling!.getBoundingClientRect())}
+                    >
+                      <Icon name="close" size={9} />
+                    </button>
+                    {label(x)}
+                  </div>
+                  {isProviderTab(x) && <span className={`ob-dock-dot ${needs(x) ? 'setup' : 'ready'}`} />}
                 </div>
               );
             })}
           </div>
         </div>
-      )}
-
-      {importedCount !== null && importedCount > 0 && (
-        <Linked title={t('proj_imported_banner', { count: importedCount, s: importedCount === 1 ? '' : 's' })}>
-          {t('proj_imported_ready')}
-        </Linked>
+      </div>
+      {drag && createPortal(
+        <div className="ob-arc-tile ob-ghost" style={{ left: drag.x - drag.ox, top: drag.y - drag.oy, width: drag.size, height: drag.size }}>
+          <RailIcon tab={drag.id} size={26} />
+        </div>,
+        document.body,
       )}
     </StepFrame>
   );
 }
 
-// ---------- Step 6: Appearance ----------
+// ---------- Options: one sheet with pages for appearance, features and notifications ----------
 
-function AppearanceStep({ onBack, onNext, last }: { onBack: () => void; onNext: () => void; last?: boolean }) {
+function OptGroup({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="ob-opt-group">
+      <div className="ob-opt-label">{label}</div>
+      {children}
+    </div>
+  );
+}
+
+/** `nested`: a setting that only matters while the one above it is on. */
+function OptRow({ icon, title, sub, badge, nested, children }: { icon: string; title: string; sub: string; badge?: string; nested?: boolean; children: ReactNode }) {
+  return (
+    <div className={`ob-opt-row${nested ? ' nested' : ''}`}>
+      <span className="ob-opt-icon"><Icon name={icon} size={16} /></span>
+      <div className="grow min0">
+        <div className="ob-opt-title">{title}{badge && <span className="ob-badge">{badge}</span>}</div>
+        <div className="small dim">{sub}</div>
+      </div>
+      <div className="row ob-opt-control">{children}</div>
+    </div>
+  );
+}
+
+function AppearancePane() {
   const theme = useTheme();
   const { t } = useTranslation();
   const elements = ELEMENTS.find((e) => e.id === theme.elements)!.vars;
   return (
-    <StepFrame
-      title={t('app_title')}
-      sub={t('app_sub')}
-      wide
-      back={onBack}
-      next={{ label: last ? t('opt_finish') : t('btn_continue'), onClick: onNext }}
-    >
-      <div className="ob-appearance">
-        <div className="ob-card stack">
-          <SectionLabel>{t('app_bg')}</SectionLabel>
-          <div className="swatches" role="radiogroup" aria-label={t('app_bg')}>
-            {BACKGROUNDS.map((b) => (
-              <button key={b.id} type="button" role="radio" aria-checked={b.id === theme.background} className={`swatch ${b.id === theme.background ? 'selected' : ''}`} onClick={() => setTheme({ background: b.id })}>
-                <span className="swatch-preview">
-                  <i style={{ width: '30%', background: b.vars.sidebar }} />
-                  <i style={{ flex: 1, background: b.vars.bg, padding: 6 }}>
-                    <i style={{ height: 7, width: '70%', borderRadius: 3, background: b.vars.surface }} />
-                    <i style={{ height: 7, width: '40%', marginTop: 4, marginLeft: 'auto', borderRadius: 3, background: elements.primary }} />
-                  </i>
-                </span>
-                {themeName(b)}
-              </button>
-            ))}
-          </div>
-
-          <SectionLabel>{t('app_elements')}</SectionLabel>
-          <div className="ob-dots" role="radiogroup" aria-label={t('app_elements')}>
-            {ELEMENTS.map((e) => (
-              <button key={e.id} type="button" role="radio" aria-checked={e.id === theme.elements} title={themeName(e)} className={`ob-dot ${e.id === theme.elements ? 'selected' : ''}`} onClick={() => setTheme({ elements: e.id })}>
-                <span className="swatch-dot" style={{ background: e.vars.primary }} />
-                <span className="tiny">{themeName(e)}</span>
-              </button>
-            ))}
-          </div>
+    <>
+      <OptGroup label={t('app_bg')}>
+        <div className="swatches" role="radiogroup" aria-label={t('app_bg')}>
+          {BACKGROUNDS.map((b) => (
+            <button key={b.id} type="button" role="radio" aria-checked={b.id === theme.background} className={`swatch ${b.id === theme.background ? 'selected' : ''}`} onClick={() => setTheme({ background: b.id })}>
+              <span className="swatch-preview">
+                <i style={{ width: '30%', background: b.vars.sidebar }} />
+                <i style={{ flex: 1, background: b.vars.bg, padding: 6 }}>
+                  <i style={{ height: 7, width: '70%', borderRadius: 3, background: b.vars.surface }} />
+                  <i style={{ height: 7, width: '40%', marginTop: 4, marginLeft: 'auto', borderRadius: 3, background: elements.primary }} />
+                </i>
+              </span>
+              {themeName(b)}
+            </button>
+          ))}
         </div>
+      </OptGroup>
 
-        <div className="ob-card stack">
-          <SectionLabel>{t('app_material')}</SectionLabel>
-          <div className="swatches materials" role="radiogroup" aria-label={t('app_material')}>
-            {MATERIALS.map((m) => (
-              <button key={m.id} type="button" role="radio" aria-checked={m.id === theme.material} title={themeNote(m)} className={`swatch ${m.id === theme.material ? 'selected' : ''}`} onClick={() => setTheme({ material: m.id })}>
-                <span className={`swatch-preview material-preview ${m.id}`}>
-                  <i style={{ width: '30%' }} />
-                  <i style={{ flex: 1, padding: 6 }}>
-                    <i style={{ height: 7, width: '70%', borderRadius: 3 }} />
-                    <i style={{ height: 7, width: '40%', marginTop: 4, marginLeft: 'auto', borderRadius: 3, background: elements.primary }} />
-                  </i>
-                </span>
-                {themeName(m)}
-              </button>
-            ))}
-          </div>
-          <div className="tiny dim">{themeNote(MATERIALS.find((m) => m.id === theme.material)!)}</div>
-          {getMaterialError() && <div className="small red">{getMaterialError()}</div>}
-
-          <SectionLabel>{t('app_logo')}</SectionLabel>
-          <div className="ob-logos" role="radiogroup" aria-label={t('app_logo')}>
-            {LOGOS.map((l) => (
-              <button key={l.id} type="button" role="radio" aria-checked={l.id === theme.logo} title={logoName(l)} className={`ob-dot ${l.id === theme.logo ? 'selected' : ''}`} onClick={() => setTheme({ logo: l.id })}>
-                {l.id === 'classic' ? <ScoutLogo size={28} id="classic" /> : <img src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(logoSvg(l))}`} width={28} height={28} alt="" />}
-                <span className="tiny">{logoName(l)}</span>
-              </button>
-            ))}
-          </div>
+      <OptGroup label={t('app_elements')}>
+        <div className="ob-dots" role="radiogroup" aria-label={t('app_elements')}>
+          {ELEMENTS.map((e) => (
+            <button key={e.id} type="button" role="radio" aria-checked={e.id === theme.elements} title={themeName(e)} className={`ob-dot ${e.id === theme.elements ? 'selected' : ''}`} onClick={() => setTheme({ elements: e.id })}>
+              <span className="swatch-dot" style={{ background: e.vars.primary }} />
+              <span className="tiny">{themeName(e)}</span>
+            </button>
+          ))}
         </div>
-      </div>
-    </StepFrame>
+      </OptGroup>
+
+      <OptGroup label={t('app_material')}>
+        <div className="swatches materials" role="radiogroup" aria-label={t('app_material')}>
+          {MATERIALS.map((m) => (
+            <button key={m.id} type="button" role="radio" aria-checked={m.id === theme.material} title={themeNote(m)} className={`swatch ${m.id === theme.material ? 'selected' : ''}`} onClick={() => setTheme({ material: m.id })}>
+              <span className={`swatch-preview material-preview ${m.id}`}>
+                <i style={{ width: '30%' }} />
+                <i style={{ flex: 1, padding: 6 }}>
+                  <i style={{ height: 7, width: '70%', borderRadius: 3 }} />
+                  <i style={{ height: 7, width: '40%', marginTop: 4, marginLeft: 'auto', borderRadius: 3, background: elements.primary }} />
+                </i>
+              </span>
+              {themeName(m)}
+            </button>
+          ))}
+        </div>
+        <div className="tiny dim">{themeNote(MATERIALS.find((m) => m.id === theme.material)!)}</div>
+        {getMaterialError() && <div className="small red">{getMaterialError()}</div>}
+      </OptGroup>
+
+      <OptGroup label={t('app_logo')}>
+        <div className="ob-logos" role="radiogroup" aria-label={t('app_logo')}>
+          {LOGOS.map((l) => (
+            <button key={l.id} type="button" role="radio" aria-checked={l.id === theme.logo} title={logoName(l)} className={`ob-dot ${l.id === theme.logo ? 'selected' : ''}`} onClick={() => setTheme({ logo: l.id })}>
+              {l.id === 'classic' ? <ScoutLogo size={28} id="classic" /> : <img src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(logoSvg(l))}`} width={28} height={28} alt="" />}
+              <span className="tiny">{logoName(l)}</span>
+            </button>
+          ))}
+        </div>
+      </OptGroup>
+    </>
   );
 }
 
-// ---------- Step 7: General Options (sectioned cards with icons) ----------
-
-function OptionSection({ icon, title, desc, badge, children }: { icon: string; title: string; desc?: string; badge?: string; children: ReactNode }) {
-  return (
-    <div className={`ob-card ob-option-card stack ${badge ? 'ob-option-suggested' : ''}`}>
-      <div className="ob-option-head row">
-        <span className="ob-option-icon"><Icon name={icon} size={15} /></span>
-        <div className="stack tight grow min0">
-          <b className="strong">{title}{badge && <span className="ob-badge">{badge}</span>}</b>
-          {desc && <span className="tiny dim">{desc}</span>}
-        </div>
-      </div>
-      <div className="ob-option-body stack">{children}</div>
-    </div>
-  );
-}
-
-function OptionRow({ icon, title, sub, children }: { icon?: string; title: string; sub: string; children: ReactNode }) {
-  return (
-    <div className="setting-row">
-      {icon && <span className="ob-row-icon"><Icon name={icon} size={15} /></span>}
-      <div className="grow min0">
-        <div className="setting-title">{title}</div>
-        <div className="small dim">{sub}</div>
-      </div>
-      <div className="row setting-control">{children}</div>
-    </div>
-  );
-}
-
-function OptionsStep({ onBack, onDone }: { onBack?: () => void; onDone: () => void }) {
+function FeaturesPane() {
   const cfg = useView('cfg');
   const sm = useView('scoutMote');
+  const { t } = useTranslation();
+  return (
+    <>
+      <OptRow icon="search" title={t('opt_explore_enable')} sub={t('opt_explore_enable_sub')} badge={t('opt_suggested')}>
+        <Toggle label={t('opt_explore_enable')} on={cfg.explore.on} onChange={(on) => setExplore(on, cfg.explore.models)} />
+      </OptRow>
+      {cfg.hasKey && (
+        <OptRow icon="phone" title={t('opt_scoutmote_enable')} sub={t('opt_scoutmote_enable_sub', { name: sm.name })}>
+          <Toggle label={t('opt_scoutmote_title')} on={sm.on} onChange={(on) => act('setScoutMote', { on })} />
+        </OptRow>
+      )}
+      <OptRow icon="discord" title={t('opt_discord_show')} sub={t('opt_discord_show_sub')}>
+        <Toggle label={t('opt_discord_show')} on={cfg.discordPresence} onChange={(on) => act('setDiscord', { presence: on, project: on && cfg.discordProject })} />
+      </OptRow>
+      {cfg.discordPresence && (
+        <OptRow nested icon="folder" title={t('opt_discord_project')} sub={t('opt_discord_project_sub')}>
+          <Toggle label={t('opt_discord_project')} on={cfg.discordProject} onChange={(on) => act('setDiscord', { presence: true, project: on })} />
+        </OptRow>
+      )}
+    </>
+  );
+}
+
+function AlertsPane() {
+  const cfg = useView('cfg');
   const updater = useView('updater');
   const { t } = useTranslation();
-
   const flash = cfg.notifyFlash ?? true;
   const toast = cfg.notifyToast ?? false;
-  const games = cfg.games;
-  const setGames = (next: Partial<Games>) => {
-    if (next.on === false || (next.place && next.place !== games.place)) closeGame();
-    act('setGames', { games: { ...games, ...next } });
-  };
-  const music = cfg.music;
-  const setMusic = (next: Partial<Music>) => {
-    if (next.on === false) closeMusic(true);
-    act('setMusic', { music: { ...music, ...next } });
-  };
+  return (
+    <>
+      <OptRow icon="bell" title={t('opt_notify_flash')} sub={t('opt_notify_flash_sub')}>
+        <Toggle label={t('opt_notify_flash')} on={flash} onChange={(on) => act('setNotify', { flash: on, toast })} />
+      </OptRow>
+      <OptRow icon="desktop" title={t('opt_notify_toast')} sub={t('opt_notify_toast_sub')}>
+        <Toggle label={t('opt_notify_toast')} on={toast} onChange={(on) => act('setNotify', { flash, toast: on })} />
+      </OptRow>
+      {updater.enabled && (
+        <OptRow icon="download" title={t('opt_update_auto')} sub={t('opt_update_auto_sub')}>
+          <Toggle label={t('opt_update_auto')} on={cfg.autoUpdate} onChange={(on) => act('setAutoUpdate', { on })} />
+        </OptRow>
+      )}
+    </>
+  );
+}
+
+type Pane = 'look' | 'features' | 'alerts';
+
+function OptionsStep({ onBack, onDone }: { onBack?: () => void; onDone: () => void }) {
+  const updater = useView('updater');
+  const { t } = useTranslation();
+  const [pane, setPane] = useState<Pane>('look');
+
+  const notify = updater.enabled ? t('opt_notify_title_with_updates') : t('opt_notify_title');
+  const panes: { id: Pane; icon: string; label: string; title: string; sub: string }[] = [
+    { id: 'look', icon: 'palette', label: t('step_appearance'), title: t('app_title'), sub: t('app_sub') },
+    { id: 'features', icon: 'sliders', label: t('Onboarding.opt_features'), title: t('Onboarding.opt_features'), sub: t('Onboarding.opt_features_sub') },
+    { id: 'alerts', icon: 'bell', label: t('opt_notify_title'), title: notify, sub: t('opt_notify_desc') },
+  ];
+  const current = panes.find((p) => p.id === pane)!;
 
   return (
     <StepFrame
@@ -1041,103 +859,24 @@ function OptionsStep({ onBack, onDone }: { onBack?: () => void; onDone: () => vo
       back={onBack}
       next={{ label: t('opt_finish'), onClick: onDone }}
     >
-      <div className="ob-options-grid">
-        <OptionSection icon="search" title={t('opt_explore_title')} desc={t('opt_explore_desc')} badge={t('opt_suggested')}>
-          <OptionRow icon="bolt" title={t('opt_explore_enable')} sub={t('opt_explore_enable_sub')}>
-            <Toggle label={t('opt_explore_enable')} on={cfg.explore.on} onChange={(on) => setExplore(on, cfg.explore.models)} />
-          </OptionRow>
-        </OptionSection>
-
-        {cfg.hasKey && (
-          <OptionSection icon="phone" title={t('opt_scoutmote_title')} desc={t('opt_scoutmote_desc')}>
-            <OptionRow
-              icon="globe"
-              title={t('opt_scoutmote_enable')}
-              sub={t('opt_scoutmote_enable_sub', { name: sm.name })}
-            >
-              <Toggle label={t('opt_scoutmote_title')} on={sm.on} onChange={(on) => act('setScoutMote', { on })} />
-            </OptionRow>
-          </OptionSection>
-        )}
-
-        <OptionSection icon="chat" title={t('opt_discord_title')} desc={t('opt_discord_desc')}>
-          <OptionRow
-            icon="user"
-            title={t('opt_discord_show')}
-            sub={t('opt_discord_show_sub')}
-          >
-            <Toggle label={t('opt_discord_show')} on={cfg.discordPresence} onChange={(on) => act('setDiscord', { presence: on, project: on && cfg.discordProject })} />
-          </OptionRow>
-          {cfg.discordPresence && (
-            <OptionRow
-              icon="folder"
-              title={t('opt_discord_project')}
-              sub={t('opt_discord_project_sub')}
-            >
-              <Toggle label={t('opt_discord_project')} on={cfg.discordProject} onChange={(on) => act('setDiscord', { presence: true, project: on })} />
-            </OptionRow>
-          )}
-        </OptionSection>
-
-        <OptionSection icon="game" title={t('opt_games_title')} desc={t('opt_games_desc')}>
-          <OptionRow
-            icon="game"
-            title={t('opt_games_play')}
-            sub={t('opt_games_play_sub')}
-          >
-            <Toggle label={t('opt_games_title')} on={games.on} onChange={(on) => setGames({ on })} />
-          </OptionRow>
-          {games.on && (
-            <>
-              <OptionRow
-                icon="panel"
-                title={t('opt_games_where')}
-                sub={games.place === 'panel' ? t('opt_games_where_sub_panel') : t('opt_games_where_sub_float')}
-              >
-                <Select className="input select" value={games.place} onChange={(e) => setGames({ place: e.target.value as Games['place'] })}>
-                  <option value="float">{t('opt_games_float')}</option>
-                  <option value="panel">{t('opt_games_panel')}</option>
-                </Select>
-              </OptionRow>
-            </>
-          )}
-        </OptionSection>
-
-        <OptionSection icon="music" title={t('opt_music_title')} desc={t('opt_music_desc')}>
-          <OptionRow
-            icon="music"
-            title={t('opt_music_play')}
-            sub={t('opt_music_play_sub')}
-          >
-            <Toggle label={t('opt_music_title')} on={music.on} onChange={(on) => setMusic({ on })} />
-          </OptionRow>
-        </OptionSection>
-
-        <OptionSection icon="bell" title={updater.enabled ? t('opt_notify_title_with_updates') : t('opt_notify_title')} desc={t('opt_notify_desc')}>
-          <OptionRow
-            icon="bell"
-            title={t('opt_notify_flash')}
-            sub={t('opt_notify_flash_sub')}
-          >
-            <Toggle label={t('opt_notify_flash')} on={flash} onChange={(on) => act('setNotify', { flash: on, toast })} />
-          </OptionRow>
-          <OptionRow
-            icon="desktop"
-            title={t('opt_notify_toast')}
-            sub={t('opt_notify_toast_sub')}
-          >
-            <Toggle label={t('opt_notify_toast')} on={toast} onChange={(on) => act('setNotify', { flash, toast: on })} />
-          </OptionRow>
-          {updater.enabled && (
-            <OptionRow
-              icon="download"
-              title={t('opt_update_auto')}
-              sub={t('opt_update_auto_sub')}
-            >
-              <Toggle label={t('opt_update_auto')} on={cfg.autoUpdate} onChange={(on) => act('setAutoUpdate', { on })} />
-            </OptionRow>
-          )}
-        </OptionSection>
+      <div className="ob-sheet">
+        <nav className="ob-sheet-nav" role="tablist" aria-label={t('step_options')}>
+          {panes.map((p) => (
+            <button key={p.id} type="button" role="tab" aria-selected={p.id === pane} className={`ob-sheet-tab${p.id === pane ? ' active' : ''}`} onClick={() => setPane(p.id)}>
+              <span className="ob-sheet-tab-icon"><Icon name={p.icon} size={15} /></span>
+              <span className="grow ellipsis">{p.label}</span>
+            </button>
+          ))}
+        </nav>
+        <div className="ob-sheet-pane" role="tabpanel" key={pane}>
+          <header className="ob-sheet-head">
+            <b>{current.title}</b>
+            <span className="small dim">{current.sub}</span>
+          </header>
+          {pane === 'look' && <AppearancePane />}
+          {pane === 'features' && <FeaturesPane />}
+          {pane === 'alerts' && <AlertsPane />}
+        </div>
       </div>
     </StepFrame>
   );
@@ -1147,49 +886,71 @@ function OptionsStep({ onBack, onDone }: { onBack?: () => void; onDone: () => vo
 
 export function Onboarding({ onDone }: { onDone: () => void }) {
   const mode = useUi((u) => u.onboardingMode);
-  const [path, setPath] = useState<Path>('agent');
-  const steps = stepsFor(mode, path);
+  const steps = stepsFor(mode);
   // 0 is the welcome (only in full setup); 1..steps.length are the steps.
   const [step, setStep] = useState<number>(mode === 'full' ? 0 : 1);
   useState(() => { if (!hasSavedRail()) seedRail(DEFAULT_RAIL); return true; });
   const { t } = useTranslation();
   const cfg = useView('cfg');
 
-  // Preload folder places and detected Claude Code / Codex chats right at the start of onboarding
-  // so they are ready by the time the user reaches the Project step.
-  const [places, setPlaces] = useState<Places | null>(null);
-  const [detected, setDetected] = useState<DetectedChat[]>([]);
-
-  useEffect(() => {
-    invoke<Places>('folder_places').then(setPlaces).catch(() => {});
-    invoke<DetectedChat[]>('detect_external_chats').then(setDetected).catch(() => {});
-  }, []);
-
-  /** Leaving setup from its last step or the welcome's Skip. Lands on the Agent page when there's an account for it. */
+  /** Leaving setup from its last step: into Home's prompt box, or onto the Agent page after the agent's own steps. */
   const finish = () => {
     finishSetup(cfg);
-    if (mode === 'code' || (mode === 'full' && path !== 'agent')) markCodeSetupDone();
-    else if (mode === 'full') markCodeSetupPending();
-    ui.set({ page: mode === 'code' || !cfg.hasKey ? 'chat' : 'agent' });
-    onDone();
+    if (mode !== 'agent') markCodeSetupDone();
+    const agent = mode === 'agent' && cfg.hasKey;
+    ui.set({ page: agent ? 'agent' : 'home' });
+    if (agent) onDone();
+    else playLaunch(document.querySelector<HTMLElement>('.ob-next'), onDone);
   };
 
-  if (step === 0) return <WelcomeIntro onStart={() => setStep(1)} onSkip={finish} />;
+  // Changing step plays the page out (`leaving`) before the next one comes in; `rev` when going back.
+  const [leaving, setLeaving] = useState(false);
+  const [rev, setRev] = useState(false);
+  const leaveTimer = useRef(0);
+  useEffect(() => () => clearTimeout(leaveTimer.current), []);
+  const go = (to: number) => {
+    if (to === step || leaving) return;
+    setRev(to < step);
+    if (reducedMotion()) return setStep(to);
+    setLeaving(true);
+    leaveTimer.current = window.setTimeout(() => { setLeaving(false); setStep(to); }, 140);
+  };
+
+  // The stepper's pill follows the active step; it only slides once it has been placed.
+  const stepsRef = useRef<HTMLElement>(null);
+  const [pill, setPill] = useState<{ x: number; w: number; moving: boolean } | null>(null);
+  useLayoutEffect(() => {
+    const nav = stepsRef.current;
+    if (!nav) return;
+    const place = () => {
+      const el = nav.querySelector<HTMLElement>('.ob-step.active');
+      if (!el) return;
+      const x = el.offsetLeft, w = el.offsetWidth;
+      setPill((p) => (p && p.x === x && p.w === w ? p : { x, w, moving: p !== null }));
+    };
+    place();
+    const ro = new ResizeObserver(place);
+    ro.observe(nav);
+    return () => ro.disconnect();
+  }, [step, t]);
+
+  if (step === 0) return <WelcomeIntro onStart={() => setStep(1)} />;
   const current = steps[Math.min(step, steps.length) - 1];
   const isLast = step >= steps.length;
   const first = step === 1;
-  // Opened from the Agent page or the Code tab, Back on the first step goes back to the app, changing nothing.
-  const back = !first ? () => setStep(step - 1) : mode !== 'full' ? onDone : undefined;
-  const next = () => (isLast ? finish() : setStep(step + 1));
+  // Opened from the Agent page or Home's offer, Back on the first step goes back to the app, changing nothing.
+  const back = !first ? () => go(step - 1) : mode !== 'full' ? onDone : undefined;
+  const next = () => (isLast ? finish() : go(step + 1));
   // The agent needs an account: until they sign in, nothing past the sign-in step can be opened.
-  const needsAccount = mode === 'agent' || (mode === 'full' && path !== 'code');
+  const needsAccount = mode === 'agent';
   const lockedAfter = needsAccount && !cfg.hasKey ? steps.indexOf('scout') + 1 : Infinity;
   // Steps that are never first always have one before them.
-  const back1 = back ?? (() => setStep(1));
+  const back1 = back ?? (() => go(1));
 
   return (
-    <div className="ob-shell">
-      <nav className="ob-steps" aria-label={t('Onboarding.steps_aria')}>
+    <div className={`ob-shell${leaving ? ' leaving' : ''}${rev ? ' rev' : ''}`}>
+      <nav className="ob-steps" ref={stepsRef} aria-label={t('Onboarding.steps_aria')}>
+        {pill && <span className={`ob-steps-pill${pill.moving ? ' moving' : ''}`} style={{ width: pill.w, transform: `translateX(${pill.x}px)` }} aria-hidden />}
         {steps.map((id, i) => {
           const label = STEP_LABEL[id];
           return (
@@ -1199,7 +960,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
               className={`ob-step${i + 1 === step ? ' active' : ''}${i + 1 < step ? ' done' : ''}`}
               aria-current={i + 1 === step ? 'step' : undefined}
               disabled={lockedAfter > 0 && i + 1 > lockedAfter}
-              onClick={() => setStep(i + 1)}
+              onClick={() => go(i + 1)}
             >
               <span className="ob-step-num">{i + 1 < step ? <Icon name="check" size={10} /> : i + 1}</span>
               <span className="ob-step-label">{t(label)}</span>
@@ -1210,28 +971,10 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
 
       <StepCtx.Provider value={{ index: step, total: steps.length }}>
         {current === 'language' && <LanguageStep onNext={next} />}
-        {current === 'path' && <PathStep path={path === 'code' ? 'both' : path} onPick={setPath} onBack={back1} onNext={next} />}
-        {current === 'scout' && (
-          <ScoutLoginStep
-            onBack={back}
-            onNext={next}
-            required={needsAccount}
-            onGuest={mode === 'full' && path === 'both' ? () => { act('setGuest', { on: true }); setPath('code'); setStep(step + 1); } : undefined}
-          />
-        )}
+        {current === 'scout' && <ScoutLoginStep onBack={back} onNext={next} required={needsAccount} />}
         {current === 'meet' && <MeetStep onBack={back} onNext={next} />}
         {current === 'special' && <SpecialStep onBack={back} onNext={next} />}
         {current === 'providers' && <ProvidersStep onBack={back1} onNext={next} />}
-        {current === 'project' && (
-          <ProjectStep
-            places={places}
-            detected={detected}
-            setDetected={setDetected}
-            onBack={back1}
-            onNext={next}
-          />
-        )}
-        {current === 'appearance' && <AppearanceStep onBack={back1} onNext={next} last={isLast} />}
         {current === 'options' && <OptionsStep onBack={back} onDone={finish} />}
       </StepCtx.Provider>
     </div>

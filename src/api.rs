@@ -1633,6 +1633,14 @@ pub fn list_models(cfg: &Config) -> Result<(Vec<ModelInfo>, Option<String>), Api
         .unwrap_or_default();
     if let Some(a) = body.get("data").and_then(Value::as_array) {
         *cold_starts().lock().unwrap() = a.iter().filter(|m| m.get("cold_start").and_then(Value::as_bool) == Some(true)).filter_map(|m| m.get("id").and_then(Value::as_str).map(String::from)).collect();
+        // The Zen model admins set each one to try first, if any (zen.rs).
+        if crate::relay::is_scoutcode(&cfg.base_url) {
+            crate::zen::set_models(
+                a.iter()
+                    .filter_map(|m| Some((m.get("id")?.as_str()?.to_string(), m.get("opencode_first")?.as_str().filter(|z| !z.is_empty())?.to_string())))
+                    .collect(),
+            );
+        }
     }
     Ok((models, user))
 }
@@ -1897,18 +1905,40 @@ pub fn stream_chat(cfg: &Config, req: ChatRequest, on: &mut dyn FnMut(Delta), ca
         }
         abortable_for(cancel, Some(HEADERS_TIMEOUT), move || request.send(payload))
     };
+    // A ScoutCode model admins set to "OpenCode first" goes from this PC to OpenCode Zen first (zen.rs). Nothing of
+    // ScoutCode's goes with it: no key, no desktop header.
+    let mut from_zen = None;
+    if let Some((zen, url)) = crate::relay::is_scoutcode(&cfg.base_url).then(|| crate::zen::model_for(req.model).zip(crate::zen::base())).flatten() {
+        let zen_payload = serde_json::to_vec(&crate::zen::body_for(&body, &zen)).unwrap_or_default();
+        let request = http()
+            .post(&format!("{url}/chat/completions"))
+            .header("Authorization", &format!("Bearer {}", crate::zen::PUBLIC_KEY))
+            .header("Content-Type", "application/json");
+        match abortable_for(cancel, Some(crate::zen::HEADERS_TIMEOUT), move || request.send(zen_payload)) {
+            Err(e) if e.aborted => return Err(e),
+            Ok(Ok(res)) if res.status().is_success() => from_zen = Some(res),
+            Ok(Ok(res)) => crate::zen::mark_down(&zen, res.status().as_u16()),
+            _ => crate::zen::mark_down(&zen, 0),
+        }
+    }
     // ScoutCode's chats stream through a relay on Epsilon first, and go to the site itself when no relay takes them.
-    let res = match crate::relay::pick(&cfg.base_url) {
-        Some(r) => match send(r, payload.clone())? {
-            Ok(res) if !crate::relay::refused(&res) => res,
-            _ => {
-                crate::relay::mark_down(r);
-                send(&cfg.base_url, payload)?.map_err(transport)?
-            }
-        },
-        None => send(&cfg.base_url, payload)?.map_err(transport)?,
+    let res = match from_zen {
+        Some(res) => res,
+        None => {
+            let res = match crate::relay::pick(&cfg.base_url) {
+                Some(r) => match send(r, payload.clone())? {
+                    Ok(res) if !crate::relay::refused(&res) => res,
+                    _ => {
+                        crate::relay::mark_down(r);
+                        send(&cfg.base_url, payload)?.map_err(transport)?
+                    }
+                },
+                None => send(&cfg.base_url, payload)?.map_err(transport)?,
+            };
+            observe_quota(cfg, &res);
+            res
+        }
     };
-    observe_quota(cfg, &res);
     if !res.status().is_success() {
         let mut e = error_from(res);
         if is_kilo(cfg) {

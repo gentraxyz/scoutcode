@@ -1,8 +1,9 @@
 //! Devin by Cognition, on the user's own account. Its CLI runs here as an Agent Client Protocol server: JSON-RPC over
 //! stdio. It loops over the model itself and sends its reads, writes and commands back to Scout, which runs them with
 //! its own permissions and undo. Its searches stay inside it, since ACP has no call for them. The CLI is downloaded at
-//! sign-in and checked against the hashes below, and only ever runs on this PC. Scout never sees the account's token:
-//! the CLI keeps it, in a place that can't be moved on Windows, so the sign-in is shared with any other Devin CLI here.
+//! sign-in and checked against the hashes below, and only ever runs on this PC. The CLI keeps the account's token, in a
+//! place that can't be moved on Windows, so the sign-in is shared with any other Devin CLI here. Scout only reads it
+//! to ask Devin's own server for the plan's limits (`fetch_limits`), and never keeps it.
 
 use crate::tools::{Todo, kill_tree, no_window};
 use serde_json::{Value, json};
@@ -165,11 +166,53 @@ fn cli(args: &[&str]) -> Command {
     c
 }
 
+/// What `devin auth status` says, when it's signed in.
+fn status() -> Option<String> {
+    let o = cli(&["auth", "status"]).output().ok()?;
+    let text = String::from_utf8_lossy(&o.stdout).into_owned();
+    (text.contains("Logged in") && !text.contains("Not logged in")).then_some(text)
+}
+
 pub fn signed_in() -> bool {
-    cli(&["auth", "status"]).output().is_ok_and(|o| {
-        let text = String::from_utf8_lossy(&o.stdout);
-        text.contains("Logged in") && !text.contains("Not logged in")
+    status().is_some()
+}
+
+/// A `key: value` line of `devin auth status`, or a `key = "value"` line of its credentials file.
+fn field<'a>(text: &'a str, key: &str, sep: char) -> Option<&'a str> {
+    text.lines().find_map(|l| {
+        let (k, v) = l.split_once(sep)?;
+        (k.trim() == key).then(|| v.trim().trim_matches(|c| c == '"' || c == '\''))
     })
+}
+
+/// What's left of the plan's daily and weekly quota: the call behind the CLI's `/usage`, which ACP doesn't offer, made
+/// to Devin's own server with the key the CLI saved. The key is read for this call only and never kept. It uses none
+/// of the plan up. The answer goes to `quota`.
+pub fn fetch_limits() -> Result<(), String> {
+    if !installed() {
+        return Ok(());
+    }
+    let Some(text) = status() else { return Ok(()) };
+    let (Some(file), Some(server)) = (field(&text, "File", ':'), field(&text, "API server", ':')) else {
+        return Err("Devin didn't say where its sign-in is.".into());
+    };
+    let creds = std::fs::read_to_string(file).map_err(|e| format!("Couldn't read Devin's sign-in: {e}"))?;
+    let key = field(&creds, "windsurf_api_key", '=').filter(|k| !k.is_empty()).ok_or("Devin's sign-in has no key.")?;
+    let body = json!({"metadata": {"apiKey": key, "ideName": "scout-desktop", "ideVersion": env!("CARGO_PKG_VERSION"), "extensionName": "devin-cli", "extensionVersion": VERSION}});
+    let mut res = crate::api::http()
+        .post(&format!("{}/exa.seat_management_pb.SeatManagementService/GetUserStatus", server.trim_end_matches('/')))
+        .header("Connect-Protocol-Version", "1")
+        .config()
+        .timeout_global(Some(Duration::from_secs(20)))
+        .build()
+        .send_json(&body)
+        .map_err(|e| format!("Couldn't ask Devin for its limits: {e}"))?;
+    if !res.status().is_success() {
+        return Err(format!("Devin didn't say its limits (HTTP {}).", res.status().as_u16()));
+    }
+    let v: Value = res.body_mut().read_json().map_err(|e| e.to_string())?;
+    crate::quota::record_devin(v.get("userStatus").unwrap_or(&Value::Null));
+    Ok(())
 }
 
 /// Signs the CLI out, here and for any other copy on this PC: they share the sign-in.

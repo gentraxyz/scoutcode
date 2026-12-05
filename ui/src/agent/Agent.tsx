@@ -2,14 +2,13 @@
 // sees: agents send files into the chat) and talk to them in a chat. Unlike Code, nothing here shows tool calls: the agent keeps the user posted with its messages, and
 // asks with cards (approve or deny an action, sign in to an app, turn on a setting). See store.ts and, on the site,
 // src/lib/agent-bot.ts.
-import { memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as KE, type ReactNode } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as KE } from 'react';
 import { invoke, openExternal } from '../api';
 import { ui, useUi, useView } from '../store';
 import { t, tOr, useTranslation, type TranslationKey } from '../i18n';
 import { Markdown } from '../Transcript';
 import { CodeAgentItem } from './CodeAgent';
 import { rank as chatRank, Row as ChatRow, stateOf as chatState } from './CodeAgentsPanel';
-import { useFlip } from '../flip';
 import { useProjectName } from '../Sidebar';
 import { CodeStartCard } from './CodeConfirm';
 import { TaskCard } from './TaskCard';
@@ -116,73 +115,134 @@ export function AgentPage() {
   );
 }
 
-/** The left column on the Agent pages and in a Code Agent's chat: your agents, then the Code agent last (its Code Agents are on
- *  the right of its page). Signed out, there are no agents, so only the Code agent shows. At its foot: Connect to Apps, the
- *  account menu and the usage button (SidebarFoot), which the top bar doesn't show where this column is. */
+type SideView = 'code' | 'agents';
+
+const setSideView = (v: SideView) => {
+  localStorage.setItem('scout.sideView', v);
+  ui.set({ sideView: v });
+};
+
+/** The left column, in two views picked by the switch at its top (next to New agent): Code (New chat, the Code agent and
+ *  the open code chats) or Agents (your agents and the Code agent, nothing else of Code's). Switching turns the column
+ *  like a Windows Metro turnstile: to the right into Agents, back to the left into Code. Signed out, there are no
+ *  agents, so only the Code view shows, without the switch. At its foot: Connect to Apps, the account menu and the usage
+ *  button (SidebarFoot), which the top bar doesn't show where this column is. */
 export function AgentSidebar() {
+  const { t } = useTranslation();
   const { hasKey } = useView('cfg');
   const editing = useAgents((s) => s.editing);
+  const list = useAgents((s) => s.list) ?? [];
+  const max = useAgents((s) => s.max);
+  const page = useUi((u) => u.page);
+  const picked = useUi((u) => u.sideView);
+  const view: SideView = hasKey ? picked : 'code';
+  // Opening an agent's chat from elsewhere (a notification, Home's dashboard) shows the Agents view, and a code chat or
+  // New chat shows Code. Only on a change of page, so the switch can still show the other list over the same page.
+  const lastPage = useRef(page);
+  useEffect(() => {
+    if (page === lastPage.current) return;
+    lastPage.current = page;
+    if (page === 'agent') setSideView('agents');
+    else if (page === 'home' || page === 'chat') setSideView('code');
+  }, [page]);
+  const [shown, setShown] = useState(view);
+  const [turn, setTurn] = useState('');
+  useEffect(() => {
+    if (view === shown) {
+      setTurn('');
+      return;
+    }
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setShown(view);
+      return;
+    }
+    const dir = view === 'agents' ? 'right' : 'left';
+    setTurn(`turn-out-${dir}`);
+    const id = setTimeout(() => {
+      setShown(view);
+      setTurn(`turn-in-${dir}`);
+    }, 170);
+    return () => clearTimeout(id);
+  }, [view]);
   return (
     <aside className="agent-list">
-      {hasKey ? <AgentList /> : <div className="agent-block"><AgentsHead /><div className="agent-list-items"><CodeAgentNav /></div></div>}
+      {hasKey && (
+        <div className="agent-list-head side-head">
+          <SideSwitch view={view} />
+          <span className="grow" />
+          <IconButton icon="plus" tip={list.length >= max ? t('Agent.max_agents', { n: max }) : t('Agent.new_agent')} size={26} disabled={list.length >= max} onClick={() => { setSideView('agents'); agentStore.set({ editing: 'new' }); }} />
+        </div>
+      )}
+      <div className={`side-turn ${turn}`} onAnimationEnd={(e) => e.target === e.currentTarget && turn.startsWith('turn-in') && setTurn('')}>
+        {shown === 'agents' ? <SideAgents /> : <SideCode />}
+      </div>
       <SidebarFoot />
       {hasKey && editing && <Editor id={editing} />}
     </aside>
   );
 }
 
-/** The top of the agents column: the controls passed in, then Home under them. */
-function AgentsHead({ children }: { children?: ReactNode }) {
+/** Agents | Code: a pill whose thumb slides under the side that's on. */
+function SideSwitch({ view }: { view: SideView }) {
+  const { t } = useTranslation();
+  const tab = (v: SideView, label: string) => (
+    <button type="button" role="tab" aria-selected={view === v} onClick={() => setSideView(v)}>{label}</button>
+  );
+  return (
+    <div className={`side-switch is-${view}`} role="tablist">
+      <span className="side-switch-thumb" />
+      {tab('code', t('Sidebar.code'))}
+      {tab('agents', t('Home.stat_agents'))}
+    </div>
+  );
+}
+
+/** The Code view: New chat, the Code agent as a wide row, and the open code chats under it. */
+function SideCode() {
   return (
     <>
-      {children && <div className="agent-list-head">{children}</div>}
-      <div className="home-nav-wrap"><HomeNav /></div>
+      <div className="agent-block">
+        <div className="home-nav-wrap"><HomeNav /></div>
+        <div className="agent-list-items"><CodeAgentNav /></div>
+      </div>
+      <SideCodeChats />
     </>
   );
 }
 
-function AgentList() {
+/** The Agents view: each agent as a row with its name and what it's up to, then the Code agent. */
+function SideAgents() {
   const { t } = useTranslation();
   const list = useAgents((s) => s.list) ?? [];
-  const max = useAgents((s) => s.max);
   const selected = useAgents((s) => s.selected);
-  // The last-picked agent stays selected in the store, but it only looks picked while the Agent page is showing: on the
-  // Code screen (which shares this list) no agent is highlighted.
+  const primary = usePrimaryAgent()?.id;
+  // The last-picked agent stays selected in the store, but it only looks picked while the Agent page is showing.
   const onAgents = useUi((u) => u.page === 'agent');
   const highlighted = onAgents ? selected : null;
-  const primary = usePrimaryAgent()?.id;
-  // Home in Code mode: the agents condense into a row of faces (names on hover) and the code chats are listed under them.
-  // It stays that way in the code chats, so opening one doesn't undo the switch to Code.
-  // Each face flies from its row to its place in the row of faces and back (recordFlip in Home's setHomeMode).
-  const compact = useUi((u) => (u.page === 'home' || u.page === 'chat') && u.homeMode === 'code');
-  useFlip(compact);
   return (
-    <>
-    <div className={`agent-block ${compact ? 'compact' : ''}`}>
-      <AgentsHead>
-        <span className="grow" />
-        <IconButton icon="plus" tip={list.length >= max ? t('Agent.max_agents', { n: max }) : t('Agent.new_agent')} size={26} disabled={list.length >= max} onClick={() => agentStore.set({ editing: 'new' })} />
-      </AgentsHead>
+    <div className="agent-block side-agents">
       <div className="agent-list-items">
-        {list.map((a) => (
-          <button key={a.id} type="button" className={`agent-item ${a.id === highlighted ? 'on' : ''}`} title={compact ? a.name : undefined} aria-label={compact ? a.name : undefined} onClick={() => { agentStore.set({ selected: a.id }); ui.set({ page: 'agent' }); }}>
-            <span className="agent-flip" data-flip={`side:${a.id}`}><Avatar shape={a.shape} color={a.color} status={a.status} kind={a.activityKind} size={32} /></span>
-            {!compact && <span className="agent-item-text">
-              <span className="agent-item-name">{a.name}{a.id === primary && <span className="agent-primary" title={t('Agent.primary_agent')}><Icon name="star" size={10} /></span>}</span>
-              <span className={`agent-item-sub st-${a.status}`}>{(a.status === 'idle' || !statusLine(a)) && a.last ? a.last.text || t('Agent.sent_file') : statusLine(a)}</span>
-            </span>}
-            {a.unread > 0 && a.id !== selected && <span className="agent-unread">{a.unread > 9 ? '9+' : a.unread}</span>}
-          </button>
-        ))}
-        <CodeAgentNav compact={compact} />
+        {list.map((a) => {
+          const line = statusLine(a);
+          const sub = (a.status === 'idle' || !line) && a.last?.text ? a.last.text : line || a.title || t('Agent.default_title');
+          return (
+            <button key={a.id} type="button" className={`agent-item ${a.id === highlighted ? 'on' : ''}`} onClick={() => { agentStore.set({ selected: a.id }); ui.set({ page: 'agent' }); }}>
+              <Avatar shape={a.shape} color={a.color} status={a.status} kind={a.activityKind} size={32} />
+              <span className="agent-item-text">
+                <span className="agent-item-name">{a.name}{a.id === primary && <span className="agent-primary" title={t('Agent.primary_agent')}><Icon name="star" size={10} /></span>}</span>
+                <span className={`agent-item-sub st-${a.status}`}>{sub}</span>
+              </span>
+              {a.unread > 0 && a.id !== selected && <span className="agent-unread">{a.unread > 9 ? '9+' : a.unread}</span>}
+            </button>
+          );
+        })}
+        <CodeAgentNav />
       </div>
     </div>
-    {compact && <SideCodeChats />}
-    </>
   );
 }
 
-/** Home in Code mode: the open code chats under the row of faces, the ones that need the user first. */
+/** The open code chats under the Code agent, the ones that need the user first. */
 function SideCodeChats() {
   const { t } = useTranslation();
   const sessions = useView('sessions');
@@ -1402,14 +1462,14 @@ function HomeNav() {
   const on = useUi((u) => u.page === 'home');
   return (
     <button type="button" className={`agent-item home-nav ${on ? 'on' : ''}`} onClick={() => ui.set({ page: 'home' })}>
-      <span className="home-nav-icon"><Icon name="home" size={16} /></span>
-      <span className="agent-item-text"><span className="agent-item-name">{t('Home.title')}</span></span>
+      <span className="home-nav-icon"><Icon name="plus" size={16} /></span>
+      <span className="agent-item-text"><span className="agent-item-name">{t('Sidebar.new_chat')}</span></span>
     </button>
   );
 }
 
 /** The Code agent's row: picked on its page and in its Code Agents' chats. */
-function CodeAgentNav({ compact }: { compact?: boolean }) {
+function CodeAgentNav() {
   const on = useUi((u) => u.page === 'code' || u.page === 'chat');
-  return <CodeAgentItem on={on} compact={compact} />;
+  return <CodeAgentItem on={on} />;
 }

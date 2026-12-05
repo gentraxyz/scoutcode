@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react';
-import { act, openExternal, shortDate, usd, type QuotaMeter, type QuotaSnapshot, type View } from './api';
+import { act, fixed, num, openExternal, shortDate, usd, type QuotaMeter, type QuotaSnapshot, type View } from './api';
 import { ui, useCore, useView } from './store';
-import { Icon } from './widgets';
+import { Icon, Popover } from './widgets';
 import { t, useTranslation, type TranslationKey } from './i18n';
 
 /** How each provider tells Scout its limits: Scout can ask, it says so in its answers, or it doesn't say. */
 const HOW: Record<string, 'asks' | 'answers' | 'never'> = {
   scoutcode: 'asks', openrouter: 'asks', claude: 'asks', codex: 'asks', grok: 'asks',
-  copilot: 'answers', nvidia: 'answers', kilo: 'answers', hermes: 'answers',
-  devin: 'never', kiro: 'never', antigravity: 'never', vibe: 'never', opencode: 'never',
+  devin: 'asks', copilot: 'answers', nvidia: 'answers', kilo: 'answers', hermes: 'answers',
+  kiro: 'never', antigravity: 'never', vibe: 'never', opencode: 'never',
 };
 
 const TIERS: Record<string, TranslationKey> = {
@@ -125,17 +125,15 @@ export function FreeLimits({ snapshots, close }: { snapshots: QuotaSnapshot[]; c
   );
 }
 
-/** Providers whose plan limits Scout asks for, so the composer's ring can show them as soon as one is picked. */
-const PLAN_LIMITS = new Set(['claude', 'codex', 'grok']);
-
-/** The picked provider's plan limit closest to running out, with every meter it has, or null when it hasn't said any. */
+/** The picked provider's plan limit closest to running out, with every meter it has, or null when it hasn't said any.
+ *  Scout asks a provider that can say as soon as it's picked, before any chat. */
 export function usePlanLimit(): { top: QuotaMeter; snapshots: QuotaSnapshot[] } | null {
   const { provider } = useView('model');
   const quotas = useView('quotas');
   const mine = quotas.filter((s) => s.provider === provider);
   const known = mine.length > 0;
   useEffect(() => {
-    if (PLAN_LIMITS.has(provider) && !known) act('quotaRefresh');
+    if (HOW[provider] === 'asks' && !known) act('quotaRefresh');
   }, [provider, known]);
   const top = mine.map(headline).filter((m): m is QuotaMeter => !!m).sort((a, b) => share(a)! - share(b)!)[0];
   return top ? { top, snapshots: mine } : null;
@@ -174,6 +172,63 @@ export function PlanLimits({ snapshots }: { snapshots: QuotaSnapshot[] }) {
         </div>
       ))}
     </div>
+  );
+}
+
+/** The usage ring at the foot of the sidebar, next to the account menu: plan or free-model limits, the balance and this chat's totals. */
+export function UsageRing() {
+  const { t } = useTranslation();
+  const { totals, context } = useView('totals');
+  const cfg = useView('cfg');
+  const { autoCompactTokens } = cfg;
+  const { provider } = useView('model');
+  const account = useView('usage').info;
+  const { additionalProviders } = useCore((s) => s.statics);
+  const started = useCore((s) => s.items.length > 0);
+  // A plan with limits (Claude, Codex, Grok): how much of the window closest to running out is used. Otherwise the
+  // share of the funds this session has spent, grey until the server reports a balance.
+  const plan = usePlanLimit();
+  // A free model's limits (ScoutCode's daily requests, and so on) show here too: the ring turns yellow once less than a tenth is left.
+  const free = useFreeLimit();
+  // Before this chat's first answer says it, ScoutCode's balance is the account's.
+  const said = typeof totals.balance === 'number' && Number.isFinite(totals.balance) ? totals.balance : undefined;
+  const b = said ?? (provider === 'scoutcode' && account && Number.isFinite(account.balance) ? account.balance : undefined);
+  const name = linkedProviders(cfg, additionalProviders).find((p) => p.id === provider)?.name ?? provider;
+  const how = HOW[provider] ?? 'answers';
+  const cost = num(totals.cost);
+  const ctx = num(context);
+  const frac = plan ? usedShare(plan.top) : free ? usedShare(free.top) : b !== undefined && b >= 0 && cost + b > 0 ? Math.min(1, cost / (cost + b)) : 0;
+  const low = plan !== null && frac >= 0.9;
+  const warn = !plan && free !== null && frac >= 0.9;
+  const c = 2 * Math.PI * 6;
+  const limit = Math.max(1, autoCompactTokens);
+  const rows: [string, string][] = [
+    [t('Composer.row_cost'), `$${fixed(cost, 4)}`], [t('Composer.row_requests'), String(num(totals.requests))], [t('Composer.row_prompt_tokens'), t('Composer.prompt_tokens_value', { n: num(totals.promptTokens), cached: num(totals.cachedTokens) })],
+    [t('Composer.row_completion_tokens'), String(num(totals.completionTokens))], [t('Composer.row_context'), t('Composer.context_value', { k: fixed(ctx / 1000, 1), pct: fixed(Math.min(100, (ctx / limit) * 100), 0) })],
+  ];
+  return (
+    <Popover align="start" side="top" width={280} trigger={(open, toggle) => (
+      <button type="button" className={`usage-ring ${warn ? 'warn' : ''} ${open ? 'open' : ''}`} title={plan ? `${plan.top.label}: ${meterText(plan.top)}` : free ? `${free.top.label}: ${meterText(free.top)}` : t('Composer.usage_session')} aria-label={t('Composer.usage')} onClick={() => { if (plan || free || how === 'asks') act('quotaRefresh'); toggle(); }}>
+        <svg width={18} height={18} viewBox="0 0 16 16">
+          <circle cx={8} cy={8} r={6} fill="none" strokeWidth={2.5} className="ring-track" />
+          {frac > 0 && <circle cx={8} cy={8} r={6} fill="none" strokeWidth={2.5} className={`ring-fill ${low ? 'low' : warn ? 'warn' : ''}`} strokeDasharray={`${frac * c} ${c}`} transform="rotate(-90 8 8)" />}
+        </svg>
+      </button>
+    )}>
+      {(close) => (
+        <div className="stack pad">
+          <div className="tiny muted">{name}</div>
+          {plan && <PlanLimits snapshots={plan.snapshots} />}
+          {!plan && free && <FreeLimits snapshots={free.snapshots} close={close} />}
+          {!plan && !free && b === undefined && (
+            <div className="small dim">{how === 'never' ? t('Quota.never_tells', { name }) : how === 'asks' ? t('Quota.asking') : t('Quota.shows_after', { name })}</div>
+          )}
+          {b !== undefined && <div className="stat-row wide-key"><span className="small dim">{t('Composer.balance')}</span><span className="small">{usd(b)}</span></div>}
+          {started && <b className="strong">{t('Composer.usage_session')}</b>}
+          {started && rows.map(([k, v]) => <div key={k} className="stat-row wide-key"><span className="small dim">{k}</span><span className="small">{v}</span></div>)}
+        </div>
+      )}
+    </Popover>
   );
 }
 

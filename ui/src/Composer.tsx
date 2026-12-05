@@ -1,7 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { act, fixed, invoke, num, usd, type Permission } from './api';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { act, invoke, type Permission } from './api';
 import { ModelChip } from './ModelMenu';
-import { FreeLimits, meterText, PlanLimits, useFreeLimit, usePlanLimit, usedShare } from './Quota';
 import { Markdown } from './Transcript';
 import { ui, useCore, useUi, useView } from './store';
 import { CodeBlock, Icon, IconButton, ImageTile, Popover, ShowDisplay, Spinner, TodoList } from './widgets';
@@ -283,8 +282,7 @@ function AttachedFile({ path, cwd, label, onRemove }: { path: string; cwd: strin
   );
 }
 
-/** `controls`: extra controls for the row under the prompt, beside the attach button (Home's Agents / Code switch). */
-function InputBox({ controls }: { controls?: ReactNode }) {
+function InputBox() {
   const { t } = useTranslation();
   const input = useUi((u) => u.input);
   const attachments = useUi((u) => u.attachments);
@@ -488,10 +486,8 @@ function InputBox({ controls }: { controls?: ReactNode }) {
       )}
       <div className="row composer-controls">
         <button type="button" className="round attach" title={t('Composer.attach_tip')} aria-label={t('Composer.attach')} onClick={() => ui.set({ pickingFiles: true })}><Icon name="plus" /></button>
-        {controls}
         <span className="composer-gap" />
         <ModelChip />
-        <UsageRing />
         {(ready || !running) && (
           <button type="button" className={`round send ${ready ? 'ready' : ''}`} disabled={!ready} aria-label={t('Composer.send')} title={running ? t('Composer.queue_tip') : undefined} onClick={(e) => send(e.ctrlKey)}><Icon name="arrowUp" /></button>
         )}
@@ -499,51 +495,6 @@ function InputBox({ controls }: { controls?: ReactNode }) {
         {!running && stopped && <button type="button" className="round resume" aria-label={t('Composer.resume')} title={t('Composer.resume_tip')} onClick={() => act('resume')}><Icon name="play" /></button>}
       </div>
     </div>
-  );
-}
-
-function UsageRing() {
-  const { t } = useTranslation();
-  const { totals, context } = useView('totals');
-  const { autoCompactTokens } = useView('cfg');
-  const started = useCore((s) => s.items.length > 0);
-  // A plan with limits (Claude, Codex, Grok): how much of the window closest to running out is used. Otherwise the
-  // share of the funds this session has spent, grey until the server reports a balance.
-  const plan = usePlanLimit();
-  // A free model's limits (ScoutCode's daily requests, and so on) show here too: the ring turns yellow once less than a tenth is left.
-  const free = useFreeLimit();
-  const b = typeof totals.balance === 'number' && Number.isFinite(totals.balance) ? totals.balance : undefined;
-  const cost = num(totals.cost);
-  const ctx = num(context);
-  const frac = plan ? usedShare(plan.top) : free ? usedShare(free.top) : b !== undefined && b >= 0 && cost + b > 0 ? Math.min(1, cost / (cost + b)) : 0;
-  const low = plan !== null && frac >= 0.9;
-  const warn = !plan && free !== null && frac >= 0.9;
-  const c = 2 * Math.PI * 6;
-  const limit = Math.max(1, autoCompactTokens);
-  if (!plan && !free && !started && b === undefined) return null;
-  const rows: [string, string][] = [
-    [t('Composer.row_cost'), `$${fixed(cost, 4)}`], [t('Composer.row_requests'), String(num(totals.requests))], [t('Composer.row_prompt_tokens'), t('Composer.prompt_tokens_value', { n: num(totals.promptTokens), cached: num(totals.cachedTokens) })],
-    [t('Composer.row_completion_tokens'), String(num(totals.completionTokens))], [t('Composer.row_context'), t('Composer.context_value', { k: fixed(ctx / 1000, 1), pct: fixed(Math.min(100, (ctx / limit) * 100), 0) })],
-  ];
-  return (
-    <Popover align="end" side="top" width={280} trigger={(_, toggle) => (
-      <button type="button" className={`usage-ring ${warn ? 'warn' : ''}`} title={plan ? `${plan.top.label}: ${meterText(plan.top)}` : free ? `${free.top.label}: ${meterText(free.top)}` : t('Composer.usage_session')} aria-label={t('Composer.usage')} onClick={() => { if (plan || free) act('quotaRefresh'); toggle(); }}>
-        <svg width={16} height={16} viewBox="0 0 16 16">
-          <circle cx={8} cy={8} r={6} fill="none" strokeWidth={2.5} className="ring-track" />
-          {frac > 0 && <circle cx={8} cy={8} r={6} fill="none" strokeWidth={2.5} className={`ring-fill ${low ? 'low' : warn ? 'warn' : ''}`} strokeDasharray={`${frac * c} ${c}`} transform="rotate(-90 8 8)" />}
-        </svg>
-      </button>
-    )}>
-      {(close) => (
-        <div className="stack pad">
-          {plan && <PlanLimits snapshots={plan.snapshots} />}
-          {!plan && free && <FreeLimits snapshots={free.snapshots} close={close} />}
-          {b !== undefined && <div className="stat-row wide-key"><span className="small dim">{t('Composer.balance')}</span><span className="small">{usd(b)}</span></div>}
-          {started && <b className="strong">{t('Composer.usage_session')}</b>}
-          {started && rows.map(([k, v]) => <div key={k} className="stat-row wide-key"><span className="small dim">{k}</span><span className="small">{v}</span></div>)}
-        </div>
-      )}
-    </Popover>
   );
 }
 
@@ -618,7 +569,7 @@ export function ComposerSettings() {
   );
 }
 
-export function Composer({ controls }: { controls?: ReactNode } = {}) {
+export function Composer() {
   return (
     <div className="composer">
       <div className="composer-column">
@@ -629,7 +580,7 @@ export function Composer({ controls }: { controls?: ReactNode } = {}) {
         <QueueCard />
         <div className="prompt-stack">
           <Todos />
-          <InputBox controls={controls} />
+          <InputBox />
         </div>
         <Footer />
       </div>

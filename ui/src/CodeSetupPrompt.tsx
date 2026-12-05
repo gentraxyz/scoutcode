@@ -1,5 +1,5 @@
-// Someone who set up only their agent in onboarding is offered ScoutCode's steps (providers, project, options) the first
-// time they switch Home's prompt box to Code, until they run them or dismiss the offer.
+// Someone who set up only their agent in onboarding (the old "Just my agent" path) is offered ScoutCode's steps
+// (providers, project, options) under Home's prompt box, until they run them or dismiss the offer.
 import { useSyncExternalStore } from 'react';
 import { useTranslation } from './i18n';
 import { ScoutLogo } from './logo';
@@ -25,11 +25,6 @@ function write(v: 'pending' | 'done') {
     /* blocked: the offer just doesn't show */
   }
   listeners.forEach((f) => f());
-}
-
-/** Onboarding ended with only the agent set up: offer ScoutCode in Home's Code box (unless it was set up before). */
-export function markCodeSetupPending() {
-  if (read() !== 'done') write('pending');
 }
 
 /** ScoutCode's steps were run, or the offer was dismissed. */

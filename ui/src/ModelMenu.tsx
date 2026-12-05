@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { createPortal } from 'react-dom';
 import { accountLabel, act, tokens, type AgentRouteStep, type AgentRouter, type HomeModel, type Model, type ModelRef } from './api';
-import { AdditionalOptions, statusLabel, AGENT_ONLY_NOTE, BrowserEntry, CODEX_NOTE, COPILOT_NOTE, DEVIN_NOTE, GUEST_NOTE, GuestEntry, HERMES_NOTE, HERMES_WARNING, HermesEntry, KIRO_NOTE, ANTIGRAVITY_NOTE, VIBE_NOTE, KeyField, logo, NvidiaEntry, OPENCODE_NOTE, OPENCODE_WARNING, OpencodeEntry, providerStatus, SignInEntry } from './Accounts';
+import { AdditionalOptions, statusLabel, AGENT_ONLY_NOTE, BrowserEntry, GrokEntry, GUEST_NOTE, GuestEntry, HERMES_WARNING, HermesKeyEntry, KeyField, logo, NvidiaEntry, OPENCODE_WARNING, providerStatus, SetupSquares, SignInEntry } from './Accounts';
 import { ChatbotPage, CHATBOT_ONLY_PAGES, isBotPage } from './Chatbots';
 import { LocalSetup } from './Local';
 import { setRail, TABS, tabName, useRail, type Tab } from './rail';
@@ -177,7 +176,7 @@ const MAKERS: [RegExp, string, () => string][] = [
 const SQUARE_LOGOS = ['kilo', 'kiro'];
 
 /** The logo beside a model's name, in the theme's colour: who made it, or where it runs when that isn't known. Auto picks for you, so it gets a sparkle. */
-function MakerIcon({ id, name = '', provider, size = 15 }: { id: string; name?: string; provider: string; size?: number }) {
+export function MakerIcon({ id, name = '', provider, size = 15 }: { id: string; name?: string; provider: string; size?: number }) {
   if (id === 'auto') return <span className="maker-logo"><Icon name="sparkle" size={size} /></span>;
   if (provider === 'router') return <span className="maker-logo"><Icon name="route" size={size} /></span>;
   const n = `${id} ${name}`.toLowerCase().replace(/(^|\s)hermes\//g, '$1');
@@ -227,15 +226,8 @@ const EFFORT_KEYS: Record<string, TranslationKey> = {
 /** An effort level's name in the interface language. Any other level is just capitalised. */
 const effortLabel = (e: string, tr: (key: TranslationKey) => string) => (EFFORT_KEYS[e] ? tr(EFFORT_KEYS[e]) : capital(e));
 
-/** What the card beside the menu is about: the model row, Home model or Agent Router under the pointer, and where the card goes. */
-type Hover = { row?: ModelRow; router?: AgentRouter; home?: HomeModel; top: number; left: number };
-const CARD_W = 304;
-
-function hoverAt(el: HTMLElement): { top: number; left: number } {
-  const row = el.getBoundingClientRect();
-  const menu = (el.closest('.popover') ?? el.closest('.model-menu'))!.getBoundingClientRect();
-  return { top: row.top, left: Math.min(menu.right + 8, window.innerWidth - CARD_W - 8) };
-}
+/** What the details panel is about: the model row, Home model or Agent Router under the pointer, else the one in use. */
+type Hover = { row?: ModelRow; router?: AgentRouter; home?: HomeModel };
 
 /** What a row's own provider charges, as tiles: per million tokens, per request, or just its price tier. */
 function costTiles(r: ModelRow): [string, string, string][] | null {
@@ -285,18 +277,12 @@ function EffortSlider() {
   );
 }
 
-/** The card beside the menu for the row under the pointer. It can be hovered itself: the effort, the pin and the model's details are in it. */
-function ModelCard({ hover, pinned, picking, onEnter, onLeave, onOrder }: { hover: Hover; pinned: boolean; picking: boolean; onEnter: () => void; onLeave: () => void; onOrder?: (id: string) => void }) {
+/** The details of the row under the pointer, in a hover card beside the menu: the pin and the model's details are in it. */
+function ModelCard({ hover, pinned, picking, onOrder }: { hover: Hover; pinned: boolean; picking: boolean; onOrder?: (id: string) => void }) {
   const { t } = useTranslation();
   const effort = useView('effort');
   const models = useCore((s) => s.models);
-  const ref = useRef<HTMLDivElement>(null);
-  const [top, setTop] = useState(hover.top);
-  useLayoutEffect(() => {
-    const h = ref.current?.offsetHeight ?? 0;
-    setTop(Math.max(8, Math.min(hover.top, window.innerHeight - h - 8)));
-  });
-  const frame = { ref, className: 'model-card', 'data-popover-part': true, style: { top, left: hover.left, width: CARD_W }, onMouseEnter: onEnter, onMouseLeave: onLeave };
+  const frame = { className: 'model-info' };
   const effortName = !picking && <span className="chip-effort"> {effortLabel(effort, t)}</span>;
   if (hover.router) {
     return (
@@ -428,18 +414,20 @@ function AgentOnlyNote({ tab, onOpen }: { tab: Tab; onOpen?: () => void }) {
   );
 }
 
-function SignedOut({ tab }: { tab: Tab }) {
+/** `bare`: without the heading, for onboarding's setup cards, which show the provider's name and price themselves. */
+function SignedOut({ tab, bare = false }: { tab: Tab; bare?: boolean }) {
   const { t } = useTranslation();
   if (tab === 'additional') return <AdditionalOptions />;
   if (tab === 'local') return <LocalSetup mode="menu" />;
   const name = TABS.find(([t]) => t === tab)![1];
   const status = providerStatus(tab);
+  const login = useView('login');
   return (
     <div className="stack">
-      <div className="row">
+      {!bare && <div className="row">
         <b className="strong grow">{tab === 'opencode' ? t('ModelMenu.set_up_opencode') : t('ModelMenu.must_sign_in', { name })}</b>
         <span className={`badge ${status === 'Paid' ? 'paid' : ''}`}>{statusLabel(status)}</span>
-      </div>
+      </div>}
       {tab === 'scoutcode' && (
         <>
           <div className="small dim">{t('ModelMenu.no_key_needed')}</div>
@@ -461,14 +449,9 @@ function SignedOut({ tab }: { tab: Tab }) {
           <NvidiaEntry />
         </>
       )}
-      {tab === 'opencode' && <><div className="small dim">{t(OPENCODE_NOTE)}</div><OpencodeEntry /></>}
-      {tab === 'codex' && <><div className="small dim">{t(CODEX_NOTE)}</div><SignInEntry which="codex" /></>}
-      {tab === 'copilot' && <><div className="small dim">{t(COPILOT_NOTE)}</div><SignInEntry which="copilot" /></>}
-      {tab === 'devin' && <><div className="small dim">{t(DEVIN_NOTE)}</div><SignInEntry which="devin" /></>}
-      {tab === 'kiro' && <><div className="small dim">{t(KIRO_NOTE)}</div><SignInEntry which="kiro" /></>}
-      {tab === 'antigravity' && <><div className="small dim">{t(ANTIGRAVITY_NOTE)}</div><SignInEntry which="antigravity" /></>}
-      {tab === 'vibe' && <><div className="small dim">{t(VIBE_NOTE)}</div><SignInEntry which="vibe" /></>}
-      {tab === 'hermes' && <><div className="small dim">{t(HERMES_NOTE)}</div><HermesEntry /></>}
+      {(['opencode', 'codex', 'copilot', 'devin', 'kiro', 'antigravity', 'vibe', 'hermes'] as const).map((w) => tab === w && <SetupSquares key={w} which={w} />)}
+      {tab === 'opencode' && !login.opencode && <button type="button" className="button wide" onClick={() => act('setOpencode', { on: true, uninstall: false })}>{t('Accounts.use_opencode_free')}</button>}
+      {tab === 'hermes' && !login.hermes && <HermesKeyEntry />}
     </div>
   );
 }
@@ -506,15 +489,6 @@ function Menu({ close, startTab, onPick, preview = false, tab: shownAs, onTab }:
   const setTab = onTab ?? setOwnTab;
   const [search, setSearch] = useState('');
   const [sort, setSortState] = useState<Sort>(savedSort);
-  const [filters, setFilters] = useState(false);
-  useEffect(() => {
-    if (!filters) return;
-    const down = (e: MouseEvent) => { if (!(e.target as HTMLElement).closest('.model-filter')) setFilters(false); };
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setFilters(false); } };
-    document.addEventListener('mousedown', down);
-    window.addEventListener('keydown', key, true);
-    return () => { document.removeEventListener('mousedown', down); window.removeEventListener('keydown', key, true); };
-  }, [filters]);
   const [freeOnly, setFreeOnlyState] = useState(() => localStorage.getItem(FREE_KEY) === '1');
   const setSort = (s: Sort) => { setSortState(s); localStorage.setItem(SORT_KEY, s); };
   const setFreeOnly = (on: boolean) => { setFreeOnlyState(on); localStorage.setItem(FREE_KEY, on ? '1' : '0'); };
@@ -536,6 +510,13 @@ function Menu({ close, startTab, onPick, preview = false, tab: shownAs, onTab }:
     return () => { document.removeEventListener('mousedown', down); window.removeEventListener('keydown', key, true); };
   }, [ctx]);
   const [hover, setHover] = useState<Hover | null>(null);
+  const detail = preview ? null : hover;
+  // The card sits right of the menu, or left of it when the window has no room there.
+  const [flip, setFlip] = useState(false);
+  useLayoutEffect(() => {
+    const box = menuRef.current?.getBoundingClientRect();
+    if (box) setFlip(box.right + 16 + 220 > window.innerWidth - 8 && box.left - 16 - 220 >= 8);
+  }, [!!detail]);
   // The card follows the pointer a beat late, so crossing other rows on the way to it doesn't swap it, and it stays
   // while the pointer is on it.
   const hoverTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -614,7 +595,7 @@ function Menu({ close, startTab, onPick, preview = false, tab: shownAs, onTab }:
                   if (tip) dismissTip();
                 }}
               >
-                <RailIcon tab={t} />
+                <RailIcon tab={t} size={20} />
               </button>
               {preview && !leaving && (
                 <button type="button" className="rail-x" title={tx('ModelMenu.remove_named', { name })} aria-label={tx('ModelMenu.remove_named', { name })} onPointerDown={(e) => e.stopPropagation()} onClick={() => removeTab(t)}>
@@ -631,7 +612,7 @@ function Menu({ close, startTab, onPick, preview = false, tab: shownAs, onTab }:
             const b = e.currentTarget.getBoundingClientRect();
             setCtx({ tab: null, x: b.right - box.left + 4, y: b.top - box.top });
           }}>
-            <Icon name="plus" />
+            <Icon name="plus" size={18} />
           </button>
         )}
       </SortableRail>
@@ -663,40 +644,23 @@ function Menu({ close, startTab, onPick, preview = false, tab: shownAs, onTab }:
       <div className="model-column">
         <div className="model-search-row">
           <label className="model-search">
-            <Icon name="search" size={15} />
+            <Icon name="search" size={17} />
             <input autoFocus={!preview} placeholder={tx('ModelMenu.search_models')} value={search} onChange={(e) => setSearch(e.target.value)} />
           </label>
-          {listed && (
-            <div className="model-filter">
-              <button
-                type="button"
-                className={`filter-button ${filters ? 'open' : ''} ${freeOnly || sort !== 'cheap' ? 'active' : ''}`}
-                title={tx('ModelMenu.sort_models')}
-                aria-label={tx('ModelMenu.sort_models')}
-                aria-expanded={filters}
-                onClick={() => setFilters(!filters)}
-              >
-                <Icon name="filter" size={15} />
-              </button>
-              {filters && (
-                <div className="filter-menu" role="menu">
-                  <div className="tiny dim rail-menu-head">{tx('ModelMenu.sort_models')}</div>
-                  {SORTS.map(([id, label]) => (
-                    <button key={id} type="button" role="menuitemradio" aria-checked={sort === id} className="menu-item" onClick={() => setSort(id)}>
-                      <span className="grow">{tx(label)}</span>
-                      {sort === id && <Icon name="check" size={14} />}
-                    </button>
-                  ))}
-                  <div className="filter-sep" />
-                  <div className="menu-item" title={tx('ModelMenu.free_only_tip')} onClick={() => setFreeOnly(!freeOnly)}>
-                    <span className="grow">{tx('ModelMenu.free_only')}</span>
-                    <span onClick={(e) => e.stopPropagation()}><Switch on={freeOnly} onChange={setFreeOnly} label={tx('ModelMenu.free_only')} /></span>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
         </div>
+        {listed && (
+          <div className="model-sorts" role="radiogroup" aria-label={tx('ModelMenu.sort_models')}>
+            <Icon name="filter" size={14} />
+            {SORTS.map(([id, label]) => (
+              <button key={id} type="button" role="radio" aria-checked={sort === id} className={`sort-chip ${sort === id ? 'on' : ''}`} onClick={() => setSort(id)}>
+                {tx(label)}
+              </button>
+            ))}
+            <button type="button" aria-pressed={freeOnly} title={tx('ModelMenu.free_only_tip')} className={`sort-chip free ${freeOnly ? 'on' : ''}`} onClick={() => setFreeOnly(!freeOnly)}>
+              {freeOnly && <Icon name="check" size={12} />}{tx('ModelMenu.free_only')}
+            </button>
+          </div>
+        )}
         {tip && (
           <div className="card-note menu-tip">
             <div className="row">
@@ -770,8 +734,8 @@ function Menu({ close, startTab, onPick, preview = false, tab: shownAs, onTab }:
               close={close}
               ordering={ordering}
               setOrdering={(id) => { setOrdering(id); setHover(null); }}
-              onHomeHover={(home, el) => hoverSoon({ home, ...hoverAt(el) }, hover ? 160 : 60)}
-              onRouterHover={(router, el) => hoverSoon({ router, ...hoverAt(el) }, hover ? 160 : 60)}
+              onHomeHover={(home) => hoverSoon({ home }, hover ? 120 : 40)}
+              onRouterHover={(router) => hoverSoon({ router }, hover ? 120 : 40)}
             />
           ) : signIn ? <SignedOut tab={tab} /> : rows.map((r) => {
             const m = r.model;
@@ -784,7 +748,7 @@ function Menu({ close, startTab, onPick, preview = false, tab: shownAs, onTab }:
               <div
                 key={`${r.provider}:${r.key}`}
                 className={`model-row ${selected ? 'selected' : ''}`}
-                onMouseEnter={(e) => hoverSoon({ row: r, ...hoverAt(e.currentTarget) }, hover ? 160 : 60)}
+                onMouseEnter={() => hoverSoon({ row: r }, hover ? 120 : 40)}
                 onClick={() => {
                   const pick = () => { if (onPick) onPick(r.key, r.provider); else act('chooseModel', { key: r.key, provider: r.provider }); };
                   // An uncensored model needs an account that agreed to its terms: the popup asks first, then picks it.
@@ -793,9 +757,9 @@ function Menu({ close, startTab, onPick, preview = false, tab: shownAs, onTab }:
                   close();
                 }}
               >
-                <MakerIcon id={`${r.key} ${r.model.id}`} name={r.name} provider={r.provider} />
+                <MakerIcon id={`${r.key} ${r.model.id}`} name={r.name} provider={r.provider} size={17} />
                 <span className="grow ellipsis">{r.name}</span>
-                {on && <span className="row-pin" title={tx('ModelMenu.pinned')} aria-label={tx('ModelMenu.pinned')}><Icon name="pin" size={12} /></span>}
+                {on && <span className="row-pin" title={tx('ModelMenu.pinned')} aria-label={tx('ModelMenu.pinned')}><Icon name="pin" size={13} /></span>}
                 {r.provider === 'scoutcode' && m.uncensored && <span className="badge warn" title={tx('ModelMenu.uncensored_tip')}>18+</span>}
                 {free ? <span className="badge">{tx('ModelMenu.free')}</span> : tier ? <span className="tiny dim">{'$'.repeat(tier)}</span> : null}
                 {/* Every row on a provider's page shares its logo, so it only shows when a search mixes providers. */}
@@ -814,17 +778,16 @@ function Menu({ close, startTab, onPick, preview = false, tab: shownAs, onTab }:
         </div>
         {!onPick && !preview && <EffortSlider />}
       </div>
-      {hover && createPortal(
-        <ModelCard
-          key={hover.row ? `${hover.row.provider}:${hover.row.key}` : hover.home ? `home:${hover.home.id}` : hover.router?.id}
-          hover={hover}
-          pinned={!!hover.row && starred.includes(hover.row.star)}
-          picking={!!onPick || preview}
-          onEnter={() => clearTimeout(hoverTimer.current)}
-          onLeave={() => hoverSoon(null, 240)}
-          onOrder={(id) => { clearTimeout(hoverTimer.current); setHover(null); setOrdering(id); }}
-        />,
-        document.body,
+      {detail && (
+        <aside className={`model-detail ${flip ? 'flip' : ''}`} onMouseEnter={() => clearTimeout(hoverTimer.current)} onMouseLeave={() => hoverSoon(null, 240)}>
+          <ModelCard
+            key={detail.row ? `${detail.row.provider}:${detail.row.key}` : detail.home ? `home:${detail.home.id}` : detail.router?.id}
+            hover={detail}
+            pinned={!!detail.row && starred.includes(detail.row.star)}
+            picking={!!onPick}
+            onOrder={(id) => { clearTimeout(hoverTimer.current); setHover(null); setOrdering(id); setTab('home'); }}
+          />
+        </aside>
       )}
     </div>
   );
@@ -871,7 +834,7 @@ function HomePanel({ close, ordering, setOrdering, onHomeHover, onRouterHover }:
                     close();
                   }}
                 >
-                  <MakerIcon id={`${h.id} ${h.steps[0]?.key ?? ''}`} name={h.name} provider="home" />
+                  <MakerIcon id={`${h.id} ${h.steps[0]?.key ?? ''}`} name={h.name} provider="home" size={17} />
                   <span className="grow ellipsis">{h.name}</span>
                   {h.steps.length === 0 && <span className="tiny dim">{t('ModelMenu.home_off')}</span>}
                   {h.steps.slice(0, 3).map((s) => logo(s.provider) && <img key={s.provider} className="logo row-logo" src={logo(s.provider)} width={13} height={13} alt="" title={runsOn(s.provider)} />)}
@@ -1014,7 +977,7 @@ export function AgentRouterPanel({ compact = false, close, onRowHover }: { compa
               onMouseEnter={onRowHover && ((e) => onRowHover(r, e.currentTarget))}
               onClick={() => choose(r.id)}
             >
-              <Icon name="route" size={14} />
+              <Icon name="route" size={compact ? 17 : 14} />
               <span className="grow ellipsis">
                 {r.name}
                 <span className="tiny dim"> · {routeSummary(r)}</span>
@@ -1381,6 +1344,13 @@ export function ModelPicker({ label, onPick }: { label: string; onPick: (key: st
       {(close) => <Menu close={close} startTab="scoutcode" onPick={onPick} />}
     </Popover>
   );
+}
+
+/** A signed-out provider's setup (download, sign-in or key), as its model menu page has it; Claude and Grok's are their app's sign-in. */
+export function ProviderSetup({ tab }: { tab: Tab }) {
+  if (tab === 'claude') return <SignInEntry which="claude" />;
+  if (tab === 'grok') return <GrokEntry />;
+  return <SignedOut tab={tab} bare />;
 }
 
 /** Onboarding's live copy of the model menu: the same pages and sign-ins, with an X on each rail icon to take it off. */

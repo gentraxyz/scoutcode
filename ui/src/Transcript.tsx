@@ -433,7 +433,7 @@ const Row = memo(function Row({ item, at, editable, hit, showModel = false, onRe
 });
 
 /** A run of two or more tool calls the model has moved on from, under one header. */
-function ToolGroup({ items, first, hit, onRetry }: { items: ToolItem[]; first: number; hit: number | null; onRetry: (at: number) => void }) {
+const ToolGroup = memo(function ToolGroup({ items, first, hit, onRetry }: { items: ToolItem[]; first: number; hit: number | null; onRetry: (at: number) => void }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const counts = new Map<string, number>();
@@ -457,7 +457,11 @@ function ToolGroup({ items, first, hit, onRetry }: { items: ToolItem[]; first: n
       {shown && items.map((item, n) => <Row key={item.id} item={item} at={first + n} editable={false} hit={hit === first + n} onRetry={onRetry} />)}
     </>
   );
-}
+}, (a, b) => {
+  // The run is a new array on every draw of the chat, and a find hit only matters to the group it's in.
+  const inside = (p: typeof a) => (p.hit !== null && p.hit >= p.first && p.hit < p.first + p.items.length ? p.hit : null);
+  return a.first === b.first && a.onRetry === b.onRetry && inside(a) === inside(b) && a.items.length === b.items.length && a.items.every((it, n) => it === b.items[n]);
+});
 
 function itemText(i: Item): string {
   switch (i.kind) {
@@ -573,7 +577,6 @@ const markText = (it: Item | undefined) => (it?.kind === 'user' ? it.text || it.
 /** Stands in for the scrollbar: a tick for each message down the right edge, the one being read lit. Pointing at a tick
  *  shows the start of its message, and clicking goes to it. */
 const MessageRail = memo(function MessageRail({ items, scroller, reveal }: { items: Item[]; scroller: RefObject<HTMLDivElement | null>; reveal: (at: number, block: ScrollLogicalPosition) => void }) {
-  const { t } = useTranslation();
   const all: Mark[] = [];
   items.forEach((it, at) => {
     if (it.kind === 'user' || (it.kind === 'assistant' && it.text.trim())) all.push({ at, id: it.id, user: it.kind === 'user' });
@@ -582,11 +585,11 @@ const MessageRail = memo(function MessageRail({ items, scroller, reveal }: { ite
   // message is added, not for every word.
   const key = all.map((m) => `${m.at}:${m.id}`).join();
   const marks = useMemo(() => all, [key]); // eslint-disable-line
-  const [current, setCurrent] = useState(-1);
-  const [peek, setPeek] = useState<{ mark: Mark; top: number } | null>(null);
   const rail = useRef<HTMLDivElement>(null);
+  const lit = useRef<HTMLElement>(null);
 
   // The message being read: the last one that starts above the middle of what's showing, or the last of all at the bottom.
+  // One bright line is moved over its tick: restyling or drawing the ticks again as the reader scrolls made scrolling stutter.
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
@@ -596,15 +599,30 @@ const MessageRail = memo(function MessageRail({ items, scroller, reveal }: { ite
       let now = marks.length - 1;
       if (el.scrollHeight - el.scrollTop - el.clientHeight > 4) {
         const middle = el.getBoundingClientRect().top + el.clientHeight / 2;
-        now = -1;
-        for (const [n, m] of marks.entries()) {
-          const row = el.querySelector(`[data-at="${m.at}"]`);
-          if (!row || row.getBoundingClientRect().top > middle) break;
-          now = n;
+        // The drawn rows are in order, so halving finds the last one that starts above the middle, then its mark.
+        const rows = el.querySelectorAll<HTMLElement>('[data-at]');
+        let lo = 0;
+        let hi = rows.length;
+        while (lo < hi) {
+          const mid = (lo + hi) >> 1;
+          if (rows[mid].getBoundingClientRect().top > middle) hi = mid;
+          else lo = mid + 1;
         }
-        now = Math.max(now, 0);
+        const at = lo > 0 ? Number(rows[lo - 1].dataset.at) : -1;
+        lo = 0;
+        hi = marks.length;
+        while (lo < hi) {
+          const mid = (lo + hi) >> 1;
+          if (marks[mid].at > at) hi = mid;
+          else lo = mid + 1;
+        }
+        now = Math.max(lo - 1, 0);
       }
-      setCurrent(now);
+      const tick = rail.current?.children[now] as HTMLElement | undefined;
+      if (!tick || !lit.current) return;
+      lit.current.classList.toggle('user', marks[now].user);
+      lit.current.style.transform = `translateY(${tick.offsetTop + tick.offsetHeight / 2}px)`;
+      lit.current.style.visibility = 'visible';
     };
     const queue = () => { frame ||= requestAnimationFrame(find); };
     find();
@@ -619,20 +637,24 @@ const MessageRail = memo(function MessageRail({ items, scroller, reveal }: { ite
   }, [marks, scroller]);
 
   if (marks.length < 2) return null;
+  return <RailTicks marks={marks} rail={rail} lit={lit} reveal={reveal} />;
+});
+
+/** The rail's ticks. Drawn again only when a message is added, not for every word of a reply: a long chat has a tick
+ *  for each of its messages. */
+const RailTicks = memo(function RailTicks({ marks, rail, lit, reveal }: { marks: Mark[]; rail: RefObject<HTMLDivElement | null>; lit: RefObject<HTMLElement | null>; reveal: (at: number, block: ScrollLogicalPosition) => void }) {
+  const { t, lang } = useTranslation();
+  const [peek, setPeek] = useState<{ mark: Mark; top: number } | null>(null);
+  const items = core.get().items;
+  const show = useCallback((mark: Mark, el: HTMLElement) => setPeek({ mark, top: el.offsetTop + el.offsetHeight / 2 }), []);
+  const hide = useCallback(() => setPeek(null), []);
+  const ticks = useMemo(() => marks.map((m) => (
+    <RailTick key={m.id} mark={m} label={t(m.user ? 'Transcript.go_to_your_message' : 'Transcript.go_to_reply', { text: markText(core.get().items[m.at]).slice(0, 80) })} show={show} hide={hide} reveal={reveal} />
+  )), [marks, lang, show, hide, reveal]); // eslint-disable-line
   return (
-    <div className="msg-rail" ref={rail} onMouseLeave={() => setPeek(null)}>
-      {marks.map((m, n) => (
-        <button
-          key={m.id}
-          type="button"
-          className={`msg-tick ${m.user ? 'user' : ''} ${n === current ? 'on' : ''}`}
-          aria-label={t(m.user ? 'Transcript.go_to_your_message' : 'Transcript.go_to_reply', { text: markText(items[m.at]).slice(0, 80) })}
-          onMouseEnter={(e) => setPeek({ mark: m, top: e.currentTarget.offsetTop + e.currentTarget.offsetHeight / 2 })}
-          onFocus={(e) => setPeek({ mark: m, top: e.currentTarget.offsetTop + e.currentTarget.offsetHeight / 2 })}
-          onBlur={() => setPeek(null)}
-          onClick={() => reveal(m.at, 'start')}
-        ><i /></button>
-      ))}
+    <div className="msg-rail" ref={rail} onMouseLeave={hide}>
+      {ticks}
+      <i className="msg-lit" ref={lit} />
       {peek && (
         <div className="msg-peek" style={{ top: Math.max(0, Math.min(peek.top, (rail.current?.clientHeight ?? 0))) }}>
           <div className="msg-peek-who small"><b className="strong">{peek.mark.user ? t('Transcript.you') : 'Scout'}</b></div>
@@ -640,6 +662,20 @@ const MessageRail = memo(function MessageRail({ items, scroller, reveal }: { ite
         </div>
       )}
     </div>
+  );
+});
+
+const RailTick = memo(function RailTick({ mark, label, show, hide, reveal }: { mark: Mark; label: string; show: (mark: Mark, el: HTMLElement) => void; hide: () => void; reveal: (at: number, block: ScrollLogicalPosition) => void }) {
+  return (
+    <button
+      type="button"
+      className={`msg-tick ${mark.user ? 'user' : ''}`}
+      aria-label={label}
+      onMouseEnter={(e) => show(mark, e.currentTarget)}
+      onFocus={(e) => show(mark, e.currentTarget)}
+      onBlur={hide}
+      onClick={() => reveal(mark.at, 'start')}
+    ><i /></button>
   );
 });
 

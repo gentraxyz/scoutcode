@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { accountLabel, act, invoke, money, restartBlocker, num, openExternal, parseUsd, setExplore, shortDate, usd, usedPct, DISCORD_INVITE_URL, type AccountProvider, type Games, type McpServer, type ModelRef, type Music, type UsageInfo } from './api';
+import { accountLabel, act, invoke, money, restartBlocker, num, openExternal, parseUsd, setExplore, shortDate, usd, usedPct, DISCORD_INVITE_URL, type AccountProvider, type Games, type McpIntegration, type McpServer, type ModelRef, type Music, type UsageInfo } from './api';
 import { closeGame } from './Games';
 import { closeMusic } from './Music';
 import { AgentRouterPanel, ModelList } from './ModelMenu';
@@ -24,7 +24,7 @@ const TABS: { id: SettingsTab; title: TranslationKey; icon: string; group: strin
   { id: 'providers', title: 'Settings.tab_providers' as TranslationKey, icon: 'layers', group: 'Models', keywords: 'providers link unlink connect sign in sign out key claude code codex chatgpt anthropic openai copilot github openrouter nvidia opencode grok xai hermes nous devin kiro antigravity google gemini mistral vibe devstral kilo models local llama llama.cpp gguf gpu offload offline ollama tools small model chatbots chatbot web connector link mcp claude.ai cursor claude desktop' },
   { id: 'router', title: 'Settings.tab_router' as TranslationKey, icon: 'route', group: 'Models', keywords: 'custom agents agent router routing route fallback fallbacks backup fails failed error retry jev rate limit 429 provider models intelligence tier' },
   { id: 'skills', title: 'Settings.tab_skills' as TranslationKey, icon: 'file', group: 'Tools', keywords: 'skills upload directory skills.sh install instructions @ mention' },
-  { id: 'mcp', title: 'Settings.tab_mcp' as TranslationKey, icon: 'terminal', group: 'Tools', keywords: 'mcp servers custom tools connect add command url http stdio integrations' },
+  { id: 'mcp', title: 'Settings.tab_mcp' as TranslationKey, icon: 'terminal', group: 'Tools', keywords: 'mcp servers custom tools connect add command url http stdio integrations roblox studio blender luau 3d' },
   { id: 'account', title: 'Settings.tab_account' as TranslationKey, icon: 'user', group: 'Scout', keywords: 'account scoutcode sign in sign out login key username billing rewards daily streak claim referral referrals invite code bonus credit season scout points battle pass tiers scoutpass' },
   { id: 'updates', title: 'Settings.tab_updates' as TranslationKey, icon: 'download', group: 'Scout', keywords: 'updates version upgrade download restart release notes about' },
   { id: 'logs', title: 'Settings.tab_logs' as TranslationKey, icon: 'files', group: 'Scout', keywords: 'logs log crash crashed crashes error errors bug report debug diagnostics support copy save session' },
@@ -167,27 +167,15 @@ function Appearance() {
         </Select>
       </SettingRow>
       <SectionLabel>{t('Settings.background')}</SectionLabel>
-      <div className="swatches" role="radiogroup" aria-label={t('Settings.background')}>
+      <div className="color-circles" role="radiogroup" aria-label={t('Settings.background')}>
         {BACKGROUNDS.map((b) => (
-          <button key={b.id} type="button" role="radio" aria-checked={b.id === theme.background} className={`swatch ${b.id === theme.background ? 'selected' : ''}`} onClick={() => setTheme({ background: b.id })}>
-            <span className="swatch-preview">
-              <i style={{ width: '30%', background: b.vars.sidebar }} />
-              <i style={{ flex: 1, background: b.vars.bg, padding: 7 }}>
-                <i style={{ height: 8, width: '70%', borderRadius: 3, background: b.vars.surface }} />
-                <i style={{ height: 8, width: '40%', marginTop: 5, marginLeft: 'auto', borderRadius: 3, background: elements.primary }} />
-              </i>
-            </span>
-            {themeName(b)}
-          </button>
+          <button key={b.id} type="button" role="radio" aria-checked={b.id === theme.background} aria-label={themeName(b)} title={themeName(b)} className={`color-circle ${b.id === theme.background ? 'selected' : ''}`} style={{ background: b.vars.bg }} onClick={() => setTheme({ background: b.id })} />
         ))}
       </div>
       <SectionLabel>{t('Settings.buttons_highlights')}</SectionLabel>
-      <div className="swatches" role="radiogroup" aria-label={t('Settings.buttons_highlights')}>
+      <div className="color-circles" role="radiogroup" aria-label={t('Settings.buttons_highlights')}>
         {ELEMENTS.map((e) => (
-          <button key={e.id} type="button" role="radio" aria-checked={e.id === theme.elements} className={`swatch ${e.id === theme.elements ? 'selected' : ''}`} onClick={() => setTheme({ elements: e.id })}>
-            <span className="swatch-dot" style={{ background: e.vars.primary }} />
-            {themeName(e)}
-          </button>
+          <button key={e.id} type="button" role="radio" aria-checked={e.id === theme.elements} aria-label={themeName(e)} title={themeName(e)} className={`color-circle ${e.id === theme.elements ? 'selected' : ''}`} style={{ background: e.vars.primary }} onClick={() => setTheme({ elements: e.id })} />
         ))}
       </div>
       <SectionLabel>{t('Settings.window_material')}</SectionLabel>
@@ -1231,6 +1219,90 @@ function McpStateLine(s: McpServer, t: ReturnType<typeof useTranslation>['t']): 
   }
 }
 
+/** One numbered step of a guided setup. */
+function Step({ n, children }: { n: number; children: ReactNode }) {
+  return <li className="mcp-app-step" value={n}>{children}</li>;
+}
+
+/** Roblox Studio and Blender: set up in a click, or step by step, then shown with their server's state. */
+export function McpApps({ servers }: { servers: McpServer[] }) {
+  const { t } = useTranslation();
+  const [apps, setApps] = useState<McpIntegration[] | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [steps, setSteps] = useState<string | null>(null);
+  const [notes, setNotes] = useState<Record<string, { ok: boolean; text: string }>>({});
+  const load = () => invoke<McpIntegration[]>('mcp_integrations').then(setApps, () => setApps([]));
+  useEffect(() => { load(); }, []);
+  const install = (id: string, full: boolean) => {
+    setBusy(id);
+    setNotes((n) => ({ ...n, [id]: { ok: true, text: '' } }));
+    invoke<string>('mcp_integration_install', { id, full })
+      .then((text) => setNotes((n) => ({ ...n, [id]: { ok: true, text } })), (e) => setNotes((n) => ({ ...n, [id]: { ok: false, text: String(e) } })))
+      .finally(() => { setBusy(null); load(); });
+  };
+  const about: Record<McpIntegration['id'], { icon: string; text: string }> = {
+    roblox: { icon: 'game', text: t('Settings.mcpi_roblox_about') },
+    blender: { icon: 'palette', text: t('Settings.mcpi_blender_about') },
+  };
+  const state = (a: McpIntegration): string => {
+    const s = servers.find((x) => x.name === a.name);
+    if (a.setUp && s) return McpStateLine(s, t);
+    if (!a.supported) return t('Settings.mcpi_unsupported');
+    if (a.id === 'roblox') return a.found ? t('Settings.mcpi_ready') : t('Settings.mcpi_roblox_missing');
+    return a.found ? `${a.detail} · ${t('Settings.mcpi_ready')}` : a.detail ?? '';
+  };
+  const scoutButton = (a: McpIntegration) => (
+    <button type="button" className="button" disabled={busy !== null} onClick={() => install(a.id, false)}>
+      {a.id === 'roblox' ? t('Settings.mcpi_add') : t('Settings.mcpi_setup_scout')}
+    </button>
+  );
+  return (
+    <div className="stack">
+      <Part title={t('Settings.mcpi_title')} sub={t('Settings.mcpi_sub')} icon="sparkle" />
+      {!apps && <p className="small dim">{t('Settings.mcpi_checking')}</p>}
+      {apps?.map((a) => {
+        const note = notes[a.id];
+        return (
+          <div key={a.id} className="card-note">
+            <SettingRow title={a.name.replace('_', ' ')} sub={`${about[a.id].text}
+${busy === a.id ? t('Settings.mcpi_working') : state(a)}`}>
+              <button type="button" className="button primary" disabled={!a.supported || busy !== null} onClick={() => install(a.id, true)}>
+                {a.setUp ? t('Settings.mcpi_redo') : t('Settings.mcpi_auto')}
+              </button>
+              <button type="button" className="button" disabled={!a.supported} onClick={() => setSteps(steps === a.id ? null : a.id)}>
+                {steps === a.id ? t('Settings.mcpi_hide_steps') : t('Settings.mcpi_guided')}
+              </button>
+            </SettingRow>
+            {a.id === 'blender' && !a.setUp && <div className="tiny dim">{t('Settings.mcpi_blender_auto_note')}</div>}
+            {note?.text && <div className={`small ${note.ok ? '' : 'red'}`}>{note.text}</div>}
+            {steps === a.id && (
+              <ol className="mcp-app-steps small">
+                {a.id === 'roblox' ? (
+                  <>
+                    <Step n={1}>{t('Settings.mcpi_roblox_step1')}</Step>
+                    <Step n={2}>{t('Settings.mcpi_roblox_step2')}</Step>
+                    <Step n={3}><span>{t('Settings.mcpi_roblox_step3')}</span> {scoutButton(a)}</Step>
+                    <Step n={4}>{t('Settings.mcpi_roblox_step4')}</Step>
+                  </>
+                ) : (
+                  <>
+                    <Step n={1}>{t('Settings.mcpi_blender_step1')}</Step>
+                    <Step n={2}>{t('Settings.mcpi_blender_step2')}</Step>
+                    <Step n={3}>{t('Settings.mcpi_blender_step3')} <code>https://lab.blender.org/</code></Step>
+                    <Step n={4}><span>{t('Settings.mcpi_blender_step4')}</span> {scoutButton(a)}</Step>
+                    <Step n={5}>{t('Settings.mcpi_blender_step5')}</Step>
+                  </>
+                )}
+              </ol>
+            )}
+          </div>
+        );
+      })}
+      <Part title={t('Settings.mcpi_other')} sub="" icon="terminal" />
+    </div>
+  );
+}
+
 function Mcp() {
   const { error, servers } = useView('mcp');
   const [form, setForm] = useState<McpFormState | null>(null);
@@ -1245,6 +1317,7 @@ function Mcp() {
   return (
     <>
       <Heading title={t('Settings.tab_mcp')} sub={t('Settings.mcp_sub')} />
+      <McpApps servers={servers} />
       {error && <div className="small red">{error}</div>}
       {servers.length === 0 && <p className="small dim">{t('Settings.none_yet')}</p>}
       {servers.map((s) => (

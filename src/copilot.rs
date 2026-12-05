@@ -464,28 +464,34 @@ pub fn newest_images(messages: &[Message]) -> Vec<(String, String)> {
     }
 }
 
+/// How much earlier conversation `as_prompt` carries, in characters (about 75k tokens): well inside a 128k-token window
+/// once the CLI's own system prompt and tools are added. A CLI that still finds it too long is retried with less.
+pub const HISTORY_BUDGET: usize = 300_000;
+
 /// A conversation as the system prompt and one message: the SDK has no way to hand it earlier turns, so they go in as
-/// text, tagged so the model tells them from what's new. Images can't go this way: see `newest_images`.
-pub fn as_prompt(messages: &[Message]) -> (String, String) {
+/// text, tagged so the model tells them from what's new. Images can't go this way: see `newest_images`. The earlier
+/// turns are kept within `budget` characters: see `fit`.
+pub fn as_prompt(messages: &[Message], budget: usize) -> (String, String) {
     let mut system = String::new();
-    let mut lines = vec![];
+    // Each line, and whether it's tool output (a call's arguments or its result), which is left out first.
+    let mut lines: Vec<(String, bool)> = vec![];
     let mut names = std::collections::HashMap::new();
     let last_user = messages.iter().rposition(|m| matches!(m, Message::User { .. })).unwrap_or(messages.len());
     let tail = messages.iter().skip(last_user + 1).count();
     for m in &messages[..if tail == 0 { last_user } else { messages.len() }] {
         match m {
             Message::System { content } => system.push_str(content),
-            Message::User { content } => lines.push(format!("[user]\n{}", content.text())),
+            Message::User { content } => lines.push((format!("[user]\n{}", content.text()), false)),
             Message::Assistant { content, tool_calls, .. } => {
                 if let Some(c) = content.as_deref().filter(|c| !c.is_empty()) {
-                    lines.push(format!("[assistant]\n{c}"));
+                    lines.push((format!("[assistant]\n{c}"), false));
                 }
                 for c in tool_calls.iter().flatten() {
                     names.insert(c.id.clone(), c.function.name.clone());
-                    lines.push(format!("[tool call: {}]\n{}", c.function.name, c.function.arguments));
+                    lines.push((format!("[tool call: {}]\n{}", c.function.name, c.function.arguments), true));
                 }
             }
-            Message::Tool { tool_call_id, content } => lines.push(format!("[tool result: {}]\n{content}", names.get(tool_call_id).map_or("tool", String::as_str))),
+            Message::Tool { tool_call_id, content } => lines.push((format!("[tool result: {}]\n{content}", names.get(tool_call_id).map_or("tool", String::as_str)), true)),
         }
     }
     // The newest user message, when nothing came after it, is the one to answer.
@@ -496,8 +502,55 @@ pub fn as_prompt(messages: &[Message]) -> (String, String) {
     if lines.is_empty() {
         return (system, newest);
     }
-    let history = lines.join("\n\n");
+    let history = fit(lines, budget).join("\n\n");
     (system, format!("<earlier_conversation>\n{history}\n</earlier_conversation>\n\nThat was this conversation so far, for context. Answer this new message from the user:\n\n{newest}"))
+}
+
+/// Lines of earlier conversation cut down to `budget` characters, keeping the newest: first long tool output becomes a
+/// one-line stub, oldest first; then the oldest lines go, with a note saying how many; last, a line still too long on
+/// its own keeps only its start.
+fn fit(mut lines: Vec<(String, bool)>, budget: usize) -> Vec<String> {
+    const KEEP_UNDER: usize = 400;
+    let mut total = lines.iter().map(|(l, _)| l.len() + 2).sum::<usize>();
+    for (line, tool) in lines.iter_mut() {
+        if total <= budget {
+            break;
+        }
+        if !*tool || line.len() <= KEEP_UNDER {
+            continue;
+        }
+        let head = line.split_once('\n').map_or(line.as_str(), |(h, _)| h);
+        let stub = format!("{head}\n[{} KB left out to save room; read it again if it's needed]", line.len().div_ceil(1024));
+        total = total - line.len() + stub.len();
+        *line = stub;
+    }
+    let mut dropped = 0;
+    while total > budget && lines.len() > 1 {
+        total -= lines.remove(0).0.len() + 2;
+        dropped += 1;
+    }
+    let mut out: Vec<String> = lines.into_iter().map(|(l, _)| l).collect();
+    if total > budget {
+        let line = &mut out[0];
+        let mut end = budget.min(line.len());
+        while !line.is_char_boundary(end) {
+            end -= 1;
+        }
+        line.truncate(end);
+        line.push_str("\n[the rest left out to save room]");
+    }
+    if dropped > 0 {
+        out.insert(0, format!("[{dropped} earlier message{} left out to save room]", if dropped == 1 { "" } else { "s" }));
+    }
+    out
+}
+
+/// Whether a CLI's error says the prompt didn't fit the model's context, so a shorter one may work.
+pub fn too_long(message: &str) -> bool {
+    let m = message.to_lowercase();
+    ["prompt is too long", "context length", "context window", "maximum context", "too many tokens", "input is too long", "context_length_exceeded", "exceeds the context", "request too large"]
+        .iter()
+        .any(|p| m.contains(p))
 }
 
 #[cfg(test)]
@@ -511,7 +564,7 @@ mod tests {
 
     #[test]
     fn a_first_message_goes_alone() {
-        let (system, prompt) = as_prompt(&[Message::System { content: "Be Scout.".into() }, user("hi")]);
+        let (system, prompt) = as_prompt(&[Message::System { content: "Be Scout.".into() }, user("hi")], HISTORY_BUDGET);
         assert_eq!((system.as_str(), prompt.as_str()), ("Be Scout.", "hi"));
     }
 
@@ -525,15 +578,62 @@ mod tests {
             Message::Tool { tool_call_id: "c1".into(), content: "text of a".into() },
             user("thanks"),
         ];
-        let (_, prompt) = as_prompt(&msgs);
+        let (_, prompt) = as_prompt(&msgs, HISTORY_BUDGET);
         assert!(prompt.contains("[user]\nread a") && prompt.contains("[tool call: view]") && prompt.contains("[tool result: view]\ntext of a"));
         assert!(prompt.ends_with("thanks") && !prompt.contains("[user]\nthanks"));
     }
 
     #[test]
     fn a_conversation_ending_on_a_tool_result_carries_on() {
-        let (_, prompt) = as_prompt(&[user("go"), Message::Tool { tool_call_id: "x".into(), content: "done".into() }]);
+        let (_, prompt) = as_prompt(&[user("go"), Message::Tool { tool_call_id: "x".into(), content: "done".into() }], HISTORY_BUDGET);
         assert!(prompt.contains("[user]\ngo") && prompt.contains("done") && prompt.ends_with("Continue from where the conversation left off."));
+    }
+
+    fn read(id: &str, out: String) -> [Message; 2] {
+        let call = ToolCall { id: id.into(), kind: "function".into(), extra_content: None, function: FunctionCall { name: "view".into(), arguments: "{}".into() } };
+        [
+            Message::Assistant { content: None, tool_calls: Some(vec![call]), reasoning_content: None, model: None, provider: None },
+            Message::Tool { tool_call_id: id.into(), content: out },
+        ]
+    }
+
+    #[test]
+    fn old_tool_output_is_left_out_first_when_the_history_is_too_long() {
+        let mut msgs = vec![user("read both")];
+        msgs.extend(read("a", "A".repeat(5000)));
+        msgs.extend(read("b", "B".repeat(5000)));
+        msgs.push(user("now what"));
+        let (_, prompt) = as_prompt(&msgs, 7000);
+        assert!(prompt.contains("[user]\nread both") && !prompt.contains("AAAA") && prompt.contains(&"B".repeat(5000)));
+        assert!(prompt.contains("[tool result: view]\n[5 KB left out to save room"));
+        assert!(prompt.ends_with("now what"));
+    }
+
+    #[test]
+    fn the_oldest_turns_go_when_stubs_are_not_enough() {
+        let mut msgs = vec![];
+        for i in 0..50 {
+            msgs.push(user(&format!("message {i} {}", "x".repeat(300))));
+        }
+        let (_, prompt) = as_prompt(&msgs, 2000);
+        let history = prompt.split("</earlier_conversation>").next().unwrap();
+        assert!(history.len() < 2100 && history.contains("earlier messages left out") && history.contains("message 48") && !history.contains("message 0 "));
+        // The newest message is never cut.
+        assert!(prompt.contains("message 49"));
+    }
+
+    #[test]
+    fn one_huge_line_keeps_its_start() {
+        let msgs = [user(&"é".repeat(10_000)), user("hi")];
+        let (_, prompt) = as_prompt(&msgs, 1001);
+        assert!(prompt.contains("[the rest left out to save room]") && prompt.len() < 1300);
+    }
+
+    #[test]
+    fn context_errors_are_recognised() {
+        assert!(too_long("Claude Code: Internal error: Prompt is too long"));
+        assert!(too_long("This model's maximum context length is 128000 tokens"));
+        assert!(!too_long("Not authenticated"));
     }
 
     #[test]

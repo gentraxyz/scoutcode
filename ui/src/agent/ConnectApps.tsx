@@ -9,6 +9,7 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { act, invoke, num, openExternal, usd } from '../api';
 import { AccountMenu } from '../AccountMenu';
+import { UsageRing } from '../Quota';
 import { useView } from '../store';
 import { Icon, IconButton, Modal, Spinner } from '../widgets';
 import { useTranslation, type TranslationKey } from '../i18n';
@@ -161,6 +162,7 @@ export function SidebarFoot() {
       )}
       <div className="agent-side-account">
         <AccountMenu placement="in-side" />
+        <UsageRing />
       </div>
       {open && <ConnectApps />}
     </div>

@@ -21,25 +21,42 @@
 .agent-item.on { background: var(--surface-hi); }
 .agent-item-text { display: flex; flex-direction: column; min-width: 0; flex: 1; gap: 1px; }
 .agent-item-name { color: var(--strong); font-size: 13px; font-weight: 500; }
-.agent-item-sub { font-size: 11.5px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .st-working, .st-thinking { color: var(--accent) !important; }
 .st-waiting { color: var(--usage) !important; }
 .st-blocked, .st-error { color: var(--red) !important; }
-/* What it's up to, as text in the list and the header: plain white, not the state colour. */
-.agent-item-sub.st-working, .agent-item-sub.st-thinking, .agent-item-sub.st-waiting,
+/* What it's up to, as text in the header: plain white, not the state colour. */
 .agent-head-text .st-working, .agent-head-text .st-thinking, .agent-head-text .st-waiting { color: var(--strong) !important; }
 .agent-unread { min-width: 16px; height: 16px; padding: 0 5px; border-radius: 8px; background: var(--primary); color: var(--primary-ink); font-size: 11px; font-weight: 600; display: grid; place-items: center; }
 
-/* Home in Code mode: the agents condense into a row of faces (names on hover; AgentList in Agent.tsx), each face flying
-   from its row (flip.ts), and the open code chats are listed under them. */
-.agent-flip { display: inline-flex; flex: none; transform-origin: center; }
-.agent-block.compact .agent-list-items { flex-direction: row; flex-wrap: wrap; gap: 2px; padding: 4px 10px 10px; }
-.agent-block.compact .agent-list-items .agent-item { position: relative; width: auto; padding: 5px; border-radius: 12px; }
-.agent-block.compact .agent-item .agent-unread { position: absolute; top: 0; right: 0; min-width: 14px; height: 14px; padding: 0 4px; font-size: 10px; }
-.side-chats { flex: 1 1 auto; min-height: 0; border-top: 1px solid var(--border); margin-top: 2px; animation: side-chats-in 0.4s 0.14s cubic-bezier(0.2, 0.9, 0.3, 1) both; }
+.agent-item-sub { font-size: 11.5px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.agent-item-sub.st-working, .agent-item-sub.st-thinking, .agent-item-sub.st-waiting { color: var(--strong) !important; }
+.agent-primary { display: inline-flex; margin-left: 5px; color: var(--muted); vertical-align: 1px; }
+
+/* The sidebar (AgentSidebar in Agent.tsx): the Code / Agents switch and New agent on top, then the view it picks. */
+.side-head { padding-left: 12px; }
+.side-switch { position: relative; flex: none; display: inline-grid; grid-template-columns: 1fr 1fr; padding: 2px; border-radius: 999px; background: color-mix(in srgb, var(--strong) 4%, transparent); border: 1px solid var(--border); }
+.side-switch button { position: relative; z-index: 1; height: 24px; padding: 0 11px; border-radius: 999px; border: 0; background: transparent; color: var(--dim); font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; transition: color 0.2s ease; }
+.side-switch button:hover { color: var(--text); }
+.side-switch button[aria-selected="true"] { color: var(--strong); }
+.side-switch-thumb { position: absolute; top: 2px; bottom: 2px; left: 2px; width: calc(50% - 2px); border-radius: 999px; background: var(--surface-hi); box-shadow: 0 1px 3px rgb(0 0 0 / 18%); transition: transform 0.32s cubic-bezier(0.3, 1.3, 0.5, 1); }
+.side-switch.is-agents .side-switch-thumb { transform: translateX(100%); }
+
+/* The view under the switch turns about its left edge like a Windows Metro turnstile: the old list swings away, the new
+   one swings in after it, to the right into Agents and back to the left into Code. */
+.side-turn { flex: 1 1 auto; display: flex; flex-direction: column; transform-origin: left center; backface-visibility: hidden; }
+.side-turn.turn-out-right { animation: side-out-right 0.17s cubic-bezier(0.6, 0, 1, 0.6) forwards; }
+.side-turn.turn-in-right { animation: side-in-right 0.36s cubic-bezier(0.1, 0.9, 0.2, 1) both; }
+.side-turn.turn-out-left { animation: side-out-left 0.17s cubic-bezier(0.6, 0, 1, 0.6) forwards; }
+.side-turn.turn-in-left { animation: side-in-left 0.36s cubic-bezier(0.1, 0.9, 0.2, 1) both; }
+@keyframes side-out-right { to { opacity: 0; transform: perspective(700px) rotateY(75deg); } }
+@keyframes side-in-right { from { opacity: 0; transform: perspective(700px) rotateY(-75deg); } }
+@keyframes side-out-left { to { opacity: 0; transform: perspective(700px) rotateY(-75deg); } }
+@keyframes side-in-left { from { opacity: 0; transform: perspective(700px) rotateY(75deg); } }
+.side-chats { flex: 1 1 auto; min-height: 0; border-top: 1px solid var(--border); margin-top: 2px; }
 .side-chats-list { padding: 2px 8px 12px; display: flex; flex-direction: column; gap: 1px; }
-@keyframes side-chats-in { from { opacity: 0; transform: translateY(8px); } }
-@media (prefers-reduced-motion: reduce) { .side-chats { animation: none; } }
+.side-agents .agent-list-items { padding-top: 6px; }
+.agent-list .agent-item .agent-unread { flex: none; }
+@media (prefers-reduced-motion: reduce) { .side-turn, .side-switch-thumb { animation: none !important; transition: none; } }
 
 /* ---------- main ---------- */
 .agent-main { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; position: relative; }
@@ -458,6 +475,8 @@
 .refer-bonus { flex: none; padding: 1px 6px; border-radius: 999px; font-size: 11px; font-weight: 500; color: var(--strong); background: var(--menu-hover); }
 .agent-side-account { display: flex; align-items: center; gap: 2px; padding-top: 6px; margin-top: 2px; border-top: 1px solid var(--border); }
 .agent-side-account .account-anchor { flex: none; display: flex; }
+.agent-side-account .usage-ring { width: 32px; height: 32px; margin: 0; align-items: center; justify-content: center; border-radius: 50%; transition: background-color var(--fast) var(--ease); }
+.agent-side-account .usage-ring:hover, .agent-side-account .usage-ring.open { background: var(--menu-hover); }
 .account-btn.in-side { width: 40px; height: 40px; margin: 0; padding: 0; border-radius: 50%; }
 .account-btn.in-side .avatar { width: 28px; height: 28px; border-radius: 50%; font-size: 12px; background: linear-gradient(135deg, #8a6cff, #4f8cf5); color: #fff; }
 
@@ -624,7 +643,6 @@
 }
 
 /* The primary agent (primary.tsx): its star in the list, and the picker after signing in. */
-.agent-primary { display: inline-flex; margin-left: 5px; color: var(--muted); vertical-align: 1px; }
 .primary-dialog { max-width: 460px; display: flex; flex-direction: column; gap: 12px; }
 .primary-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
 .primary-pick { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 6px; border-radius: 10px; border: 1px solid var(--border); background: transparent; color: var(--text); font-size: 12px; cursor: pointer; min-width: 0; max-width: 100%; }

@@ -81,8 +81,8 @@ export const ui = createStore({
   /** A model marked uncensored was picked before the account could use it: the popup asks, then `pick` picks it. */
   uncensored: null as { name: string; pick: () => void } | null,
   renaming: null as string | null,
-  /** The folder picker is up, to add a project. */
-  pickingFolder: false,
+  /** The folder picker is up, to add a project ('temp': to open a folder as a temporary project). */
+  pickingFolder: false as boolean | 'temp',
   /** The same picker is up, to attach files to the message. */
   pickingFiles: false,
   input: '',

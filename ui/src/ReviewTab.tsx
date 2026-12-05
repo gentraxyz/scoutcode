@@ -3,7 +3,7 @@ import { act, invoke, type ModelRef, type Review, type ReviewFinding } from './a
 import { logo } from './Accounts';
 import { ModelPicker, useModelName } from './ModelMenu';
 import { useCore, useView } from './store';
-import { fileTarget, openFileAt } from './Transcript';
+import { fileTarget, openFileAt, toolIcon } from './Transcript';
 import { Icon, IconButton, SectionLabel, Select, Spinner, Toggle } from './widgets';
 import { t, useTranslation, type TranslationKey } from './i18n';
 
@@ -265,7 +265,7 @@ function ReviewResult({ review, cwd, running }: { review: Review; cwd: string; r
         <div className="review-steps">
           <div className="row tight small"><Spinner />{t('ReviewTab.reviewing')}{review.findings.length ? t('ReviewTab.found_so_far', { n: review.findings.length }) : '…'}</div>
           {lastSteps.map((s, i) => (
-            <div key={review.steps.length - lastSteps.length + i} className={`tiny dim ellipsis review-step ${s.failed ? 'red' : ''}`}>{s.done ? '✓' : '…'} {s.tool} {s.label}</div>
+            <div key={review.steps.length - lastSteps.length + i} className={`tiny dim ellipsis review-step ${s.failed ? 'red' : ''}`}>{s.failed ? <Icon name="close" size={11} /> : s.done ? <Icon name={toolIcon(s.tool)} size={11} /> : '…'} {s.tool} {s.label}</div>
           ))}
         </div>
       )}

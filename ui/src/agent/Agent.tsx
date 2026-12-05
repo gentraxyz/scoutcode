@@ -14,7 +14,7 @@ import { useProjectName } from '../Sidebar';
 import { CodeStartCard } from './CodeConfirm';
 import { TaskCard } from './TaskCard';
 import { SidebarFoot } from './ConnectApps';
-import { Icon, IconButton, Modal, Spinner, Toggle } from '../widgets';
+import { Icon, IconButton, ImageTile, Modal, Spinner, Toggle, useImageUrl } from '../widgets';
 import { AGENT_COLORS, AGENT_SHAPES, Avatar } from './Avatar';
 import { ReviewSettings, TemplatePicker } from './AgentTemplates';
 import { DEFAULT_TRIGGER, type Template, type Trigger } from './templates';
@@ -767,6 +767,21 @@ function PermissionCard({ setting, text }: { setting: 'localAccess'; text: strin
   );
 }
 
+/** An attached file: a preview square for an image, a chip with its name for anything else. */
+function AttachedFile({ file, onRemove }: { file: File; onRemove: () => void }) {
+  const url = useImageUrl(file);
+  const label = t('Agent.remove_file', { name: file.name });
+  if (url) return <ImageTile src={url} name={file.name} removeLabel={label} onRemove={onRemove} />;
+  const folder = file.type === FOLDER_TYPE;
+  const name = folder ? file.name.replace(/\.zip$/, '') : file.name;
+  return (
+    <span className="agent-file" title={folder ? t('Agent.folder_zipped', { name }) : undefined}>
+      <Icon name={folder ? 'folder' : 'paperclip'} size={11} />{name}
+      <button type="button" aria-label={label} onClick={onRemove}><Icon name="close" size={10} /></button>
+    </span>
+  );
+}
+
 function AgentComposer({ agent }: { agent: Agent }) {
   const { t } = useTranslation();
   const [text, setText] = useState('');
@@ -811,10 +826,7 @@ function AgentComposer({ agent }: { agent: Agent }) {
         <div className="agent-files">
           {(dropErr ?? fileErr) && <span className="agent-file red">{dropErr ?? fileErr}</span>}
           {files.map((f, i) => (
-            <span key={`${f.name}${i}`} className="agent-file" title={f.type === FOLDER_TYPE ? t('Agent.folder_zipped', { name: f.name.replace(/\.zip$/, '') }) : undefined}>
-              <Icon name={f.type === FOLDER_TYPE ? 'folder' : 'paperclip'} size={11} />{f.type === FOLDER_TYPE ? f.name.replace(/\.zip$/, '') : f.name}
-              <button type="button" aria-label={t('Agent.remove_file', { name: f.name })} onClick={() => setFiles(files.filter((_, j) => j !== i))}><Icon name="close" size={10} /></button>
-            </span>
+            <AttachedFile key={`${f.name}${i}`} file={f} onRemove={() => setFiles(files.filter((_, j) => j !== i))} />
           ))}
         </div>
       )}

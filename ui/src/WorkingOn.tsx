@@ -18,7 +18,7 @@ export function WorkingOn({ disabled }: { disabled?: boolean }) {
     <span className="working-on">
       <Popover width={260} side="top" trigger={(open, toggle) => (
         <button type="button" className={`chip working-chip ${open ? 'open' : ''}`} disabled={disabled} title={t('WorkingOn.switch_tip', { path: chat.cwd })} onClick={toggle}>
-          <Icon name="folderOpen" size={14} />
+          <Icon name={chat.temp ? 'clock' : 'folderOpen'} size={14} />
           <span className="ellipsis">{chat.project}</span>
         </button>
       )}>
@@ -33,6 +33,7 @@ export function WorkingOn({ disabled }: { disabled?: boolean }) {
             ))}
             <hr />
             <MenuItem icon="folderPlus" onClick={() => { close(); ui.set({ pickingFolder: true }); }}>{t('WorkingOn.new_project')}</MenuItem>
+            <MenuItem icon="clock" selected={!!chat.temp} onClick={() => { close(); ui.set({ pickingFolder: 'temp' }); }}>{t('WorkingOn.temp_project')}</MenuItem>
           </div>
         )}
       </Popover>

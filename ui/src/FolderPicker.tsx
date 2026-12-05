@@ -10,7 +10,7 @@ type Places = { home: string; places: Place[]; drives: Place[] };
 type Folder = { name: string; path: string; hidden: boolean; repo: boolean };
 type FileRow = { name: string; path: string; hidden: boolean; size: number };
 type Listing = { path: string; parent: string | null; folders: Folder[]; files: FileRow[]; error: string | null };
-type Mode = 'project' | 'files';
+type Mode = 'project' | 'temp' | 'files';
 
 const MAX_FILES = 500;
 const fileSize = (n: number) => (n >= 1e9 ? t('FolderPicker.size_gb', { n: (n / 1e9).toFixed(1) }) : n >= 1e6 ? t('FolderPicker.size_mb', { n: (n / 1e6).toFixed(1) }) : n >= 1000 ? t('FolderPicker.size_kb', { n: Math.round(n / 1000) }) : t('FolderPicker.size_b', { n }));
@@ -180,6 +180,13 @@ function Picker({ mode, onClose }: { mode: Mode; onClose: () => void }) {
     if (!dir || busy) return;
     setBusy(true);
     try {
+      // A temporary project opens the folder without adding it to the projects.
+      if (mode === 'temp') {
+        await invoke('act', { action: { type: 'tempProject', dir } });
+        onClose();
+        focusComposer();
+        return;
+      }
       const fresh = await invoke<string | null>('add_project', { dir });
       onClose();
       if (fresh) ui.set({ renaming: fresh });
@@ -235,7 +242,7 @@ function Picker({ mode, onClose }: { mode: Mode; onClose: () => void }) {
   return (
     <div className="fp" onKeyDown={onKey}>
       <aside className="fp-side">
-        <div className="fp-title">{files ? t('FolderPicker.attach_files') : t('FolderPicker.add_project')}</div>
+        <div className="fp-title">{files ? t('FolderPicker.attach_files') : mode === 'temp' ? t('WorkingOn.temp_project') : t('FolderPicker.add_project')}</div>
         {places && (
           <>
             <div className="fp-group">
@@ -380,7 +387,7 @@ function Picker({ mode, onClose }: { mode: Mode; onClose: () => void }) {
             </button>
           ) : (
             <button type="button" className="button primary" disabled={!target || !!listing?.error || busy} title="Ctrl+Enter" onClick={() => choose()}>
-              {busy ? <Spinner size={11} /> : null}{target ? t('FolderPicker.add_named', { name: baseName(target) }) : t('FolderPicker.add_folder')}
+              {busy ? <Spinner size={11} /> : null}{mode === 'temp' ? t('FolderPicker.open_named', { name: target ? baseName(target) : '…' }) : target ? t('FolderPicker.add_named', { name: baseName(target) }) : t('FolderPicker.add_folder')}
             </button>
           )}
         </footer>
@@ -396,7 +403,7 @@ export function FolderPicker() {
   const close = () => ui.set({ pickingFolder: false, pickingFiles: false });
   return (
     <Modal onClose={close} className="folder-picker">
-      <Picker mode={files ? 'files' : 'project'} onClose={close} />
+      <Picker mode={files ? 'files' : folder === 'temp' ? 'temp' : 'project'} onClose={close} />
     </Modal>
   );
 }

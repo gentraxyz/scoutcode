@@ -37,6 +37,20 @@ export const setExplore = (on: boolean, models: ModelRef[]) => act('setExplore',
 export type AgentRouteStep = { key: string; provider: string; intelligence: 1 | 2 | 3; retryRateLimit: boolean };
 /** The Agent Router: an ordered list of provider/model steps, optionally routed by Jev prompt difficulty. */
 export type AgentRouter = { id: string; name: string; useJev: boolean; steps: AgentRouteStep[]; lastProvider: string | null };
+/**
+ * A model on the Home tab, set by admins: listed once and run on its providers in order, moving on as each fails.
+ * `steps` are the ones a turn tries here; `options` every provider it could use, in the default order (`works`: linked
+ * and serving it; `default`: on unless the user turns it off, false for API-key providers); `order` the user's own
+ * order, or null for the default.
+ */
+export type HomeModel = {
+  id: string;
+  name: string;
+  description: string | null;
+  steps: ModelRef[];
+  options: (ModelRef & { works: boolean; default: boolean })[];
+  order: ModelRef[] | null;
+};
 
 export type Model = {
   id: string; label: string; description: string | null; context: number | null; tools: boolean | null; vision: boolean | null; cost: string | null;
@@ -198,7 +212,9 @@ export type View = {
   local: LocalView;
   review: ReviewView;
   mode: string;
-  model: { id: string; provider: string; key: string; short: string };
+  /** On a Home model, `via` is the provider the running turn is on. */
+  model: { id: string; provider: string; key: string; short: string; via?: string | null };
+  home: HomeModel[];
   effort: string;
   starred: string[];
   modelsLoading: number;
@@ -221,9 +237,9 @@ export type View = {
   steering: string[];
   sessions: { id: string; cwd: string; title: string; ago: string; updated?: number; running: boolean; waiting: boolean; unread: boolean; errored: boolean; done?: boolean;
     /** What it's doing right now (while it works), its model, to-dos done/total, its latest words, and whether the Code agent started it. */
-    status?: string; model?: string | null; todos?: [number, number] | null; preview?: string | null; byCode?: boolean }[];
+    status?: string; model?: string | null; todos?: [number, number] | null; preview?: string | null; byCode?: boolean; temp?: boolean }[];
   projects: { name: string; path: string }[];
-  chat: { id: string | null; cwd: string; project: string; title: string; epoch: number; git?: boolean; inWorktree?: boolean; worktree?: boolean };
+  chat: { id: string | null; cwd: string; project: string; title: string; epoch: number; git?: boolean; inWorktree?: boolean; worktree?: boolean; temp?: boolean };
   /** The Code agent at the top of the Agents list (gui/src/code_agent.rs): its chat, kept on this PC. */
   codeAgent: { messages: CodeAgentMsg[]; busy: boolean; status: string; started: string[] };
   filesEpoch: number;

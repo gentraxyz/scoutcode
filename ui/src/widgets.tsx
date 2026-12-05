@@ -533,3 +533,34 @@ export function CodeBlock({ code }: { code: string }) {
     </div>
   );
 }
+
+/** An attached image in a prompt box: a small square of it, with a button to take it off. */
+export function ImageTile({ src, name, removeLabel, onRemove }: { src: string; name: string; removeLabel: string; onRemove: () => void }) {
+  return (
+    <span className="image-tile" title={name}>
+      <img src={src} alt={name} draggable={false} />
+      <button type="button" aria-label={removeLabel} onClick={onRemove}><Icon name="close" size={10} /></button>
+    </span>
+  );
+}
+
+/** A small preview of a picked or pasted image File (a data URL: the CSP has no blob:), or null when it isn't one. */
+export function useImageUrl(file: File): string | null {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    setUrl(null);
+    if (!file.type.startsWith('image/')) return;
+    let stale = false;
+    createImageBitmap(file).then((bmp) => {
+      const scale = Math.min(1, 160 / Math.max(bmp.width, bmp.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(bmp.width * scale));
+      canvas.height = Math.max(1, Math.round(bmp.height * scale));
+      canvas.getContext('2d')?.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+      bmp.close();
+      if (!stale) setUrl(canvas.toDataURL('image/png'));
+    }, () => {});
+    return () => { stale = true; };
+  }, [file]);
+  return url;
+}

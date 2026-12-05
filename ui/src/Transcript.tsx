@@ -22,6 +22,15 @@ export function toolTitle(name: string): string {
   return titles[name] ?? name.replace(/^mcp__/, '');
 }
 
+export function toolIcon(name: string): string {
+  const icons: Record<string, string> = {
+    view: 'file', write_file: 'pencil', edit_file: 'pencil', multi_edit: 'pencil', apply_patch: 'changes', list_dir: 'folderOpen', glob: 'files', grep: 'search', bash: 'terminal',
+    shell_output: 'terminal', kill_shell: 'stop', web_fetch: 'browser', web_search: 'globe', todo_write: 'board', task: 'sparkle', present_plan: 'route', ask_questions: 'chat', update_memory: 'memory',
+    claude: 'code', codex: 'code', kiro: 'code', antigravity: 'code', vibe: 'code', opencode: 'code', grok: 'code',
+  };
+  return icons[name] ?? (name.startsWith('mcp__') ? 'bolt' : 'hammer');
+}
+
 /** Whether a tool's output starts open: the ones that change files, whose diffs are the point. */
 const OPEN_BY_DEFAULT = new Set(['write_file', 'edit_file', 'multi_edit', 'apply_patch', 'todo_write']);
 
@@ -261,7 +270,7 @@ function ToolRow({ item }: { item: ToolItem }) {
   return (
     <div className="tool">
       <button type="button" className={`tool-row ${canOpen ? 'can-open' : ''}`} onClick={() => canOpen && setOpened(!open)}>
-        {!r ? <span className="tool-status"><Spinner /></span> : <span className={`tool-status ${r.isError ? 'bad' : 'good'}`}><Icon name={r.isError ? 'close' : 'check'} size={12} /></span>}
+        {!r ? <span className="tool-status"><Spinner /></span> : <span className={`tool-status ${r.isError ? 'bad' : 'good'}`}><Icon name={r.isError ? 'close' : toolIcon(item.name)} size={13} /></span>}
         <b>{toolTitle(item.name)}</b>
         {label && <span className="mono muted ellipsis tool-label">{label.split('\n')[0].slice(0, 160)}</span>}
         {r?.summary && <span className={`tool-summary ellipsis ${r.isError ? 'red' : 'dim'}`}>· {r.summary}</span>}
@@ -291,7 +300,7 @@ function AgentView({ steps, answer }: { steps: AgentStep[]; answer: string }) {
         <ol className="agent-steps">
           {steps.map((s, i) => s.tool ? (
             <li key={i} className="agent-step">
-              {!s.done ? <span className="tool-status"><Spinner size={10} /></span> : <span className={`tool-status ${s.isError ? 'bad' : 'good'}`}><Icon name={s.isError ? 'close' : 'check'} size={11} /></span>}
+              {!s.done ? <span className="tool-status"><Spinner size={10} /></span> : <span className={`tool-status ${s.isError ? 'bad' : 'good'}`}><Icon name={s.isError ? 'close' : toolIcon(s.tool)} size={12} /></span>}
               <b>{toolTitle(s.tool)}</b>
               {s.label && <span className="mono muted ellipsis tool-label" title={s.label}>{s.label.split('\n')[0].slice(0, 200)}</span>}
               {s.summary && <span className={`tool-summary ellipsis ${s.isError ? 'red' : 'dim'}`}>· {s.summary}</span>}
@@ -437,7 +446,7 @@ function ToolGroup({ items, first, hit, onRetry }: { items: ToolItem[]; first: n
     <>
       <div className="item" data-at={shown ? undefined : first}>
         <button type="button" className="tool-row can-open" onClick={() => setOpen(!open)}>
-          <span className="tool-status good"><Icon name="check" size={12} /></span>
+          <span className="tool-status good"><Icon name="layers" size={13} /></span>
           <b>{t('Transcript.tool_calls', { n: items.length })}</b>
           <span className="tool-summary dim ellipsis">· {summary}</span>
           <span className="grow" />
@@ -544,6 +553,7 @@ function EmptyState() {
                     ))}
                     {projects.length > 0 && <hr />}
                     <MenuItem icon="plus" onClick={() => { close(); addProject(); }}>{t('Transcript.new_project')}</MenuItem>
+                    <MenuItem icon="clock" selected={!!chat.temp} onClick={() => { close(); ui.set({ pickingFolder: 'temp' }); }}>{t('WorkingOn.temp_project')}</MenuItem>
                   </>
                 )}
               </Popover>

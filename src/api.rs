@@ -608,6 +608,88 @@ pub fn apply_intelligence(models: &mut [ModelInfo]) {
     }
 }
 
+// ---------- the Home tab's models admins set ----------
+
+/// One provider of a Home model: the provider, and the id it knows the model by.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
+pub struct HomeRoute {
+    pub provider: String,
+    pub model: String,
+}
+
+/// A model on the Home tab: listed once, run on the first of its providers that's linked, in the order admins set.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
+pub struct HomeModel {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub description: Option<String>,
+    pub routes: Vec<HomeRoute>,
+}
+
+/// Providers that run on the user's own API keys: a Home model only uses them when the user adds them to its order.
+pub fn is_key_provider(provider: &str) -> bool {
+    matches!(provider, "openrouter" | "nvidia") || crate::config::additional_provider(provider).is_some()
+}
+
+fn home_file() -> std::path::PathBuf {
+    crate::config::home().join("home-models.json")
+}
+
+/// The Home models from the server's model list, kept on disk for starts without a connection.
+fn home_store() -> &'static Mutex<Vec<HomeModel>> {
+    static HOME: OnceLock<Mutex<Vec<HomeModel>>> = OnceLock::new();
+    HOME.get_or_init(|| Mutex::new(std::fs::read_to_string(home_file()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()))
+}
+
+pub fn home_models() -> Vec<HomeModel> {
+    home_store().lock().unwrap().clone()
+}
+
+fn set_home_models(list: Vec<HomeModel>) {
+    let mut cur = home_store().lock().unwrap();
+    if *cur != list {
+        let _ = std::fs::write(home_file(), serde_json::to_string(&list).unwrap_or_default());
+        *cur = list;
+    }
+}
+
+impl ModelInfo {
+    /// Whether `provider` lists this model, under an id of its own.
+    pub fn served_by(&self, provider: &str) -> bool {
+        match provider {
+            "scoutcode" => self.hosted,
+            "openrouter" => self.openrouter_id.is_some(),
+            "nvidia" => self.nvidia_id.is_some(),
+            "kilo" => self.kilo_id.is_some(),
+            "opencode" => self.opencode_id.is_some(),
+            "copilot" => self.copilot_id.is_some(),
+            "devin" => self.devin_id.is_some(),
+            "kiro" => self.kiro_id.is_some(),
+            "antigravity" => self.antigravity_id.is_some(),
+            "vibe" => self.vibe_id.is_some(),
+            "codex" => self.codex_id.is_some(),
+            "claude" => self.claude_id.is_some(),
+            "grok" => self.grok_id.is_some(),
+            "hermes" => self.hermes_id.is_some(),
+            crate::local::PROVIDER => self.id.starts_with("local/"),
+            p => self.additional.as_ref().is_some_and(|(a, _)| *a == p),
+        }
+    }
+}
+
+/// The list key of the model `provider` serves as `model` (its own id, or the list's), if the list has it.
+pub fn home_key(models: &[ModelInfo], provider: &str, model: &str) -> Option<String> {
+    let found: Vec<&ModelInfo> = models.iter().filter(|m| m.served_by(provider)).collect();
+    found.iter().find(|m| m.request_id(provider) == model).or_else(|| found.iter().find(|m| m.id == model)).map(|m| m.id.clone())
+}
+
+/// The list key of a model `provider` serves under the same name as `name`, for adding an API-key provider to an order.
+pub fn home_key_by_name(models: &[ModelInfo], provider: &str, name: &str) -> Option<String> {
+    let want = squash(name.split_once(": ").map(|(_, n)| n).unwrap_or(name));
+    models.iter().find(|m| m.served_by(provider) && !want.is_empty() && match_key(m) == want).map(|m| m.id.clone())
+}
+
 // ---------- the saved lists ----------
 
 impl ModelInfo {
@@ -983,6 +1065,19 @@ pub fn check_kilo(cfg: &Config) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_home_model_finds_each_providers_own_entry() {
+        let scout = ModelInfo { id: "deepseek/deepseek-v4.1-flash".into(), name: Some("DeepSeek v4.1 Flash".into()), hosted: true, ..Default::default() };
+        let opencode = ModelInfo { id: "opencode/deepseek-v4.1-flash-1017".into(), name: Some("DeepSeek v4.1 Flash 1017".into()), opencode_id: Some("deepseek-v4.1-flash-1017".into()), ..Default::default() };
+        let models = vec![scout, opencode];
+        assert_eq!(home_key(&models, "opencode", "deepseek-v4.1-flash-1017").as_deref(), Some("opencode/deepseek-v4.1-flash-1017"));
+        assert_eq!(home_key(&models, "scoutcode", "deepseek/deepseek-v4.1-flash").as_deref(), Some("deepseek/deepseek-v4.1-flash"));
+        // ScoutCode's id isn't OpenCode's, and a provider that doesn't list the model has none.
+        assert_eq!(home_key(&models, "opencode", "deepseek/deepseek-v4.1-flash"), None);
+        assert_eq!(home_key(&models, "copilot", "deepseek-v4.1-flash-1017"), None);
+        assert!(is_key_provider("openrouter") && is_key_provider("nvidia") && !is_key_provider("opencode") && !is_key_provider("scoutcode"));
+    }
 
     #[test]
     fn a_stop_does_not_wait_for_a_call_that_never_answers() {
@@ -1521,6 +1616,10 @@ pub fn list_models(cfg: &Config) -> Result<(Vec<ModelInfo>, Option<String>), Api
     let body: Value = res.into_body().read_json().map_err(transport)?;
     if let Some(Value::Object(levels)) = body.get("intelligence") {
         set_intelligence(levels.iter().filter_map(|(k, v)| Some((k.clone(), v.as_u64().filter(|n| (1..=3).contains(n))? as u8))).collect());
+    }
+    // Missing on a server from before Home models: the saved list stays.
+    if let Some(list) = body.get("home").and_then(|v| serde_json::from_value::<Vec<HomeModel>>(v.clone()).ok()) {
+        set_home_models(list);
     }
     // Missing on a server from before uncensored models; none are marked then either.
     if let Some(t) = body.get("uncensored_terms") {

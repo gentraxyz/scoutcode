@@ -4,7 +4,7 @@ import { ModelChip } from './ModelMenu';
 import { FreeLimits, meterText, PlanLimits, useFreeLimit, usePlanLimit, usedShare } from './Quota';
 import { Markdown } from './Transcript';
 import { ui, useCore, useUi, useView } from './store';
-import { CodeBlock, Icon, IconButton, Popover, ShowDisplay, Spinner, TodoList } from './widgets';
+import { CodeBlock, Icon, IconButton, ImageTile, Popover, ShowDisplay, Spinner, TodoList } from './widgets';
 import { WorkingOn } from './WorkingOn';
 import { CODE_MAX_PROMPT_CHARS, lengthNote } from './limits';
 import { useTranslation, type TranslationKey } from './i18n';
@@ -23,21 +23,26 @@ function ModalBar({ pct }: { pct: number }) {
   );
 }
 
+/** The task list, as a tab on top of the prompt box: one line with the task being worked on, opening to the whole list. */
 function Todos() {
   const { t } = useTranslation();
   const todos = useView('todos');
   const { running } = useView('run');
+  const [open, setOpen] = useState(false);
   const finished = (s: string) => s === 'completed' || s === 'cancelled';
   if (todos.length === 0 || (todos.every((t) => finished(t.status)) && !running)) return null;
   const done = todos.filter((t) => finished(t.status)).length;
+  const current = todos.find((t) => t.status === 'in_progress') ?? todos.find((t) => !finished(t.status));
   return (
-    <div className="panel">
-      <div className="row">
-        <b className="strong">{t('Composer.tasks')}</b>
-        <span className="small dim grow">{t('Composer.tasks_progress', { done, total: todos.length })}</span>
+    <div className={`todo-tray ${open ? 'open' : ''}`}>
+      <button type="button" className="todo-tray-head" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className="todo-mark">{current?.status === 'in_progress' ? <Spinner size={10} /> : current ? <span className="todo-dot" /> : <Icon name="check" size={13} />}</span>
+        <span className="small strong ellipsis grow">{open || !current ? t('Composer.tasks') : current.content}</span>
+        <span className="tiny dim nowrap">{t('Composer.tasks_progress', { done, total: todos.length })}</span>
         <span className="meter"><span style={{ width: `${(done * 100) / todos.length}%` }} /></span>
-      </div>
-      <TodoList todos={todos} />
+        <Icon name={open ? 'chevronDown' : 'chevronUp'} size={13} />
+      </button>
+      {open && <div className="todo-tray-body"><TodoList todos={todos} /></div>}
     </div>
   );
 }
@@ -256,6 +261,28 @@ function currentWord(text: string, cursor: number) {
 
 const history: string[] = [];
 
+const IMAGE_EXT = /\.(png|jpe?g|gif|webp|bmp)$/i;
+
+/** An attached file: a preview square for an image, a chip with its name for anything else. */
+function AttachedFile({ path, cwd, label, onRemove }: { path: string; cwd: string; label: string; onRemove: () => void }) {
+  const [thumb, setThumb] = useState<string | null>(null);
+  useEffect(() => {
+    setThumb(null);
+    if (!IMAGE_EXT.test(path)) return;
+    let stale = false;
+    invoke<string | null>('image_thumb', { cwd, path }).then((url) => { if (!stale) setThumb(url); }, () => {});
+    return () => { stale = true; };
+  }, [path, cwd]);
+  const name = path.split(/[\\/]/).pop() ?? path;
+  if (thumb) return <ImageTile src={thumb} name={name} removeLabel={label} onRemove={onRemove} />;
+  return (
+    <span className="file-chip" title={path}>
+      <Icon name="file" size={13} /><span className="ellipsis">{name}</span>
+      <button type="button" aria-label={label} onClick={onRemove}><Icon name="close" size={11} /></button>
+    </span>
+  );
+}
+
 /** `controls`: extra controls for the row under the prompt, beside the attach button (Home's Agents / Code switch). */
 function InputBox({ controls }: { controls?: ReactNode }) {
   const { t } = useTranslation();
@@ -417,10 +444,7 @@ function InputBox({ controls }: { controls?: ReactNode }) {
       {attachments.length > 0 && (
         <div className="chips">
           {attachments.map((f) => (
-            <span key={f} className="file-chip" title={f}>
-              <Icon name="file" size={13} /><span className="ellipsis">{f.split(/[\\/]/).pop()}</span>
-              <button type="button" aria-label={t('Composer.remove_file', { file: f })} onClick={() => ui.set({ attachments: attachments.filter((a) => a !== f) })}><Icon name="close" size={11} /></button>
-            </span>
+            <AttachedFile key={f} path={f} cwd={chat.cwd} label={t('Composer.remove_file', { file: f })} onRemove={() => ui.set({ attachments: attachments.filter((a) => a !== f) })} />
           ))}
         </div>
       )}
@@ -598,13 +622,15 @@ export function Composer({ controls }: { controls?: ReactNode } = {}) {
   return (
     <div className="composer">
       <div className="composer-column">
-        <Todos />
         <PermissionCard />
         <LinkPermissionCard />
         <PlanCard />
         <QuestionsCard />
         <QueueCard />
-        <InputBox controls={controls} />
+        <div className="prompt-stack">
+          <Todos />
+          <InputBox controls={controls} />
+        </div>
         <Footer />
       </div>
     </div>

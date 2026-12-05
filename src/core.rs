@@ -165,6 +165,10 @@ struct Chat {
     fallback: Option<FallbackRun>,
 }
 
+/// The provider a Home model is chosen under (its model key is the Home model's id): the turn runs on its providers in
+/// order, as each fails.
+const HOME: &str = "home";
+
 /// One step in a custom agent's run.
 #[derive(Clone, Debug)]
 struct FallbackStep {
@@ -893,9 +897,12 @@ impl Core {
             let sources = model_sources(&cfg);
             let mut lists = crate::api::load_model_cache();
             let preferred = if cfg.provider == "router" {
-                cfg.agent_router(&cfg.model).and_then(|r| r.steps.first()).map(|s| s.provider.as_str()).unwrap_or("scoutcode")
+                cfg.agent_router(&cfg.model).and_then(|r| r.steps.first()).map(|s| s.provider.clone()).unwrap_or_else(|| "scoutcode".into())
+            } else if cfg.provider == HOME {
+                let admins = || crate::api::home_models().into_iter().find(|h| h.id == cfg.model).and_then(|h| h.routes.into_iter().find(|r| r.provider != "scoutcode" && !crate::api::is_key_provider(&r.provider))).map(|r| r.provider);
+                cfg.home_orders.get(&cfg.model).and_then(|o| o.first()).map(|m| m.provider.clone()).or_else(admins).unwrap_or_else(|| "scoutcode".into())
             } else {
-                cfg.provider.as_str()
+                cfg.provider.clone()
             };
             let first = sources.iter().copied().find(|s| *s == preferred);
             let mut results = vec![];
@@ -1166,7 +1173,9 @@ impl Core {
                         self.push(ItemKind::Notice(format!("{} failed: {short} Trying {}.", self.model_label(&failed), self.model_label(&next))));
                         fall_back = Some(next);
                     } else if let Some(run) = &self.chat.fallback {
-                        let msg = if run.is_router {
+                        let msg = if run.from.provider == HOME {
+                            format!("{e}\n\nEvery provider of this model failed.")
+                        } else if run.is_router {
                             format!("{e}\n\nEvery model in this custom agent failed.")
                         } else {
                             format!("{e}\n\nThe other models failed too.")
@@ -2441,7 +2450,7 @@ impl Core {
                 a.cfg.take_keys(&self.cfg);
             }
         }
-        let model = if provider == "router" {
+        let model = if provider == "router" || provider == HOME {
             key.to_string()
         } else {
             self.models.iter().find(|m| m.id == key).map(|m| m.request_id(provider).to_string()).unwrap_or_else(|| key.to_string())
@@ -2498,6 +2507,9 @@ impl Core {
     /// Prepares a turn on the Agent Router by switching to its first step and queuing the rest. False when the router
     /// has no steps yet.
     fn begin_router_turn(&mut self) -> bool {
+        if self.chat.provider == HOME {
+            return self.begin_home_turn();
+        }
         if self.chat.provider != "router" {
             return true;
         }
@@ -2518,6 +2530,110 @@ impl Core {
         });
         self.switch_model(&first.key, &first.provider, false);
         true
+    }
+
+    /// Prepares a turn on a Home model: its first provider that works here, then the others in order as each fails.
+    /// False when none of them works here.
+    fn begin_home_turn(&mut self) -> bool {
+        let id = self.chat.model.clone();
+        let Some((home, steps)) = self.home_steps(&id) else {
+            self.push(ItemKind::Notice("That Home model isn't offered any more. Pick another in the model menu.".into()));
+            return false;
+        };
+        let Some(first) = steps.first().cloned() else {
+            self.push(ItemKind::Notice(format!("None of the providers {} runs on is linked here. Link one, or change its order in the model menu's Home tab.", home.name)));
+            return false;
+        };
+        self.chat.fallback = Some(FallbackRun {
+            from: ModelRef { key: id, provider: HOME.into() },
+            is_router: true,
+            current_retry_rate_limit: None,
+            left: steps[1..].iter().map(|m| FallbackStep { model: m.clone(), retry_rate_limit: None }).collect(),
+        });
+        self.switch_model(&first.key, &first.provider, false);
+        true
+    }
+
+    /// Whether a Home model may run on `provider` here: it's linked, and in a Scout Enterprise team, the team runs it.
+    fn home_provider_on(&self, provider: &str) -> bool {
+        model_sources(&self.cfg).iter().any(|s| *s == provider) && self.cfg.team.as_ref().is_none_or(|t| t.runs(provider))
+    }
+
+    /// Every provider a Home model could run on, in the order it's tried by default: admins' order with ScoutCode last,
+    /// then the API-key providers, which are off until the user adds them. Each is (step, works here, on by default).
+    fn home_options(&self, h: &crate::api::HomeModel) -> Vec<(ModelRef, bool, bool)> {
+        let mut out: Vec<(ModelRef, bool, bool)> = h
+            .routes
+            .iter()
+            .map(|r| {
+                let key = crate::api::home_key(&self.models, &r.provider, &r.model);
+                let works = key.is_some() && self.home_provider_on(&r.provider);
+                (ModelRef { key: key.unwrap_or_else(|| r.model.clone()), provider: r.provider.clone() }, works, !crate::api::is_key_provider(&r.provider))
+            })
+            .collect();
+        // Stable: admins' order stays within each group.
+        out.sort_by_key(|(m, _, on)| if !on { 2 } else if m.provider == "scoutcode" { 1 } else { 0 });
+        for p in model_sources(&self.cfg) {
+            if crate::api::is_key_provider(p) && !out.iter().any(|(m, ..)| m.provider == p) {
+                if let Some(key) = crate::api::home_key_by_name(&self.models, p, &h.name) {
+                    out.push((ModelRef { key, provider: p.into() }, self.home_provider_on(p), false));
+                }
+            }
+        }
+        out
+    }
+
+    /// A Home model and the steps its turn tries, in order: the user's order, else the default, keeping only the
+    /// providers that work here.
+    fn home_steps(&self, id: &str) -> Option<(crate::api::HomeModel, Vec<ModelRef>)> {
+        let home = crate::api::home_models().into_iter().find(|h| h.id == id)?;
+        let opts = self.home_options(&home);
+        let steps = match self.cfg.home_orders.get(id) {
+            Some(order) => order.iter().filter(|m| opts.iter().any(|(o, works, _)| *works && o == *m)).cloned().collect(),
+            None => opts.into_iter().filter(|(_, works, on)| *works && *on).map(|(m, ..)| m).collect(),
+        };
+        Some((home, steps))
+    }
+
+    /// The Home tab: each Home model that some provider linked here serves, with the steps it tries and every provider
+    /// the user can put in its order.
+    fn home_view(&self) -> Value {
+        let list: Vec<Value> = crate::api::home_models()
+            .iter()
+            .filter_map(|h| {
+                let opts = self.home_options(h);
+                if !opts.iter().any(|(_, works, _)| *works) {
+                    return None;
+                }
+                let (_, steps) = self.home_steps(&h.id)?;
+                let step = |m: &ModelRef| json!({ "key": m.key, "provider": m.provider });
+                Some(json!({
+                    "id": h.id,
+                    "name": h.name,
+                    "description": h.description,
+                    "steps": steps.iter().map(step).collect::<Vec<_>>(),
+                    "options": opts.iter().map(|(m, works, on)| json!({ "key": m.key, "provider": m.provider, "works": works, "default": on })).collect::<Vec<_>>(),
+                    "order": self.cfg.home_orders.get(&h.id),
+                }))
+            })
+            .collect();
+        json!(list)
+    }
+
+    /// Saves the order the user gave a Home model's providers, or None to go back to the one admins set.
+    pub fn set_home_order(&mut self, id: String, order: Option<Vec<ModelRef>>) {
+        match order {
+            Some(o) => self.cfg.home_orders.insert(id, o),
+            None => self.cfg.home_orders.remove(&id),
+        };
+        if self.cfg.home_orders.values().flatten().any(|s| s.provider == "kilo") && !self.cfg.kilo_enabled {
+            self.cfg.kilo_enabled = true;
+            config::save_one("kiloEnabled", json!(true));
+        }
+        config::save_one("homeOrders", json!(self.cfg.home_orders));
+        if let Some(a) = &mut self.chat.agent {
+            a.cfg.take_keys(&self.cfg);
+        }
     }
 
     /// Saves the Agent Routers from the model menu or Settings > Agent Router.
@@ -2971,7 +3087,7 @@ impl Core {
         self.next_chat += 1;
         let shared = self.chat.shared.for_new_chat();
         if let Some(run) = &self.chat.fallback {
-            *shared.model.lock().unwrap() = if run.from.provider == "router" { run.from.key.clone() } else { self.cfg.model.clone() };
+            *shared.model.lock().unwrap() = if run.from.provider == "router" || run.from.provider == HOME { run.from.key.clone() } else { self.cfg.model.clone() };
             *shared.provider.lock().unwrap() = run.from.provider.clone();
         }
         let mut chat = Chat::new(self.next_chat, s, &self.cfg, shared);
@@ -3014,12 +3130,49 @@ impl Core {
                 self.sessions.insert(0, SessionInfo { id: c.session_id.clone(), cwd: c.cwd.clone(), title, updated: session::now_ms(), errored: false });
             }
         }
+        self.forget_temp_folders();
+    }
+
+    /// Forgets the temporary folders no chat is in any more (their chats were deleted, or left before they were saved).
+    /// The folders themselves are the user's and stay.
+    fn forget_temp_folders(&mut self) {
+        let open = std::iter::once(&self.chat).chain(&self.background).map(|c| &c.cwd);
+        let cwds: Vec<String> = self.sessions.iter().map(|s| &s.cwd).chain(open).map(|d| crate::worktree::project_dir(d)).collect();
+        let before = self.cfg.temp_folders.len();
+        self.cfg.temp_folders.retain(|t| cwds.iter().any(|d| session::same_dir(d, t)));
+        if self.cfg.temp_folders.len() != before {
+            self.save_temp_folders();
+        }
+    }
+
+    fn save_temp_folders(&self) {
+        config::save_one("desktopTempFolders", json!(self.cfg.temp_folders));
+    }
+
+    /// Whether chats in `dir` are in a temporary project: a folder opened without adding it to the projects.
+    pub fn is_temp_project(&self, dir: &str) -> bool {
+        let dir = crate::worktree::project_dir(dir);
+        self.project_index(&dir).is_none() && self.cfg.temp_folders.iter().any(|t| session::same_dir(t, &dir))
     }
 
     /// Starts a new chat in the folder.
     pub fn change_project(&mut self, dir: String) {
         let s = session::new_session(&dir, &self.chat.model);
         self.open_session(s);
+    }
+
+    /// Starts a new chat in a folder the user picked, as a temporary project: it isn't added to the projects, nor
+    /// opened next launch. A folder that's already a project just opens as one.
+    pub fn temp_project(&mut self, dir: String) {
+        if !std::path::Path::new(&dir).is_dir() {
+            self.chat.status = "That folder doesn't exist.".into();
+            return;
+        }
+        if self.project_index(&dir).is_none() && !self.is_temp_project(&dir) {
+            self.cfg.temp_folders.push(crate::worktree::project_dir(&dir));
+            self.save_temp_folders();
+        }
+        self.change_project(dir);
     }
 
     // ---------- projects: named folders that chats belong to (by the folder they ran in) ----------
@@ -3041,6 +3194,10 @@ impl Core {
     /// Every folder Scout works in is a project; the first visit names it after the folder.
     /// Also remembers it as the folder to open next launch.
     fn enter_project(&mut self, dir: &str) {
+        // A temporary project isn't kept: not as a project, nor as the folder to open next time.
+        if self.is_temp_project(dir) {
+            return;
+        }
         // A worktree's chats belong to the repository it was made from.
         let dir = &crate::worktree::project_dir(dir);
         if self.project_index(dir).is_none() {
@@ -3053,6 +3210,12 @@ impl Core {
     /// Starts a chat in the folder the user picked. True when it's a new project, which they then get to name.
     pub fn add_project(&mut self, dir: String) -> bool {
         let is_new = self.project_index(&dir).is_none();
+        // Adding a temporary project's folder makes it a real one.
+        let before = self.cfg.temp_folders.len();
+        self.cfg.temp_folders.retain(|t| !session::same_dir(t, &crate::worktree::project_dir(&dir)));
+        if self.cfg.temp_folders.len() != before {
+            self.save_temp_folders();
+        }
         self.change_project(dir);
         is_new
     }
@@ -4019,7 +4182,13 @@ impl Core {
             ("local", crate::local::view(&cfg.local)),
             ("review", crate::review::view(&self.chat.session_id)),
             ("mode", json!(self.chat.shared.mode())),
-            ("model", if let Some(id) = (self.chat.provider == "router").then(|| self.chat.model.clone()).or_else(|| self.chat.fallback.as_ref().filter(|r| r.is_router).map(|r| r.from.key.clone())) {
+            ("home", self.home_view()),
+            ("model", if let Some(id) = (self.chat.provider == HOME).then(|| self.chat.model.clone()).or_else(|| self.chat.fallback.as_ref().filter(|r| r.from.provider == HOME).map(|r| r.from.key.clone())) {
+                let name = crate::api::home_models().into_iter().find(|h| h.id == id).map(|h| h.name).unwrap_or_else(|| id.clone());
+                // While a turn runs, where it is running now.
+                let via = (self.chat.provider != HOME).then(|| self.chat.provider.clone());
+                json!({ "id": id, "provider": HOME, "key": id, "short": name, "via": via })
+            } else if let Some(id) = (self.chat.provider == "router").then(|| self.chat.model.clone()).or_else(|| self.chat.fallback.as_ref().filter(|r| r.is_router).map(|r| r.from.key.clone())) {
                 let router = self.cfg.agent_router(&id);
                 let id = router.map(|r| r.id.clone()).unwrap_or(id);
                 let short = router.map(|r| r.name.clone()).unwrap_or_else(|| "Agent Router".into());
@@ -4061,12 +4230,13 @@ impl Core {
                 }));
                 let by_code = self.code.started().iter().any(|x| *x == s.id);
                 json!({ "id": s.id, "cwd": s.cwd, "title": s.title, "ago": session::ago(s.updated), "updated": s.updated, "running": running, "waiting": waiting, "unread": live.is_some_and(|c| c.unread), "errored": s.errored, "done": done,
-                    "status": status, "model": model, "todos": todos, "preview": preview, "byCode": by_code })
+                    "status": status, "model": model, "todos": todos, "preview": preview, "byCode": by_code, "temp": self.is_temp_project(&s.cwd) })
             }).collect::<Vec<_>>())),
             ("projects", json!(self.projects)),
             ("chat", json!({
                 "id": self.chat.session_id, "cwd": self.chat.cwd, "project": self.project_label(), "title": self.chat_title(), "epoch": self.chat_epoch,
                 "git": crate::worktree::in_repo_cached(&self.chat.cwd), "inWorktree": crate::worktree::home_of(&self.chat.cwd).is_some(), "worktree": self.worktree,
+                "temp": self.is_temp_project(&self.chat.cwd),
             })),
             ("codeAgent", self.code.view()),
             ("filesEpoch", json!(self.files_epoch)),
@@ -4213,6 +4383,8 @@ impl Core {
     fn code_system(&self) -> String {
         let model = if self.chat.provider == "router" {
             self.cfg.agent_router(&self.chat.model).map(|r| format!("{} (custom agent)", r.name)).unwrap_or_else(|| self.chat.model.clone())
+        } else if self.chat.provider == HOME {
+            format!("{} (Home, on the first linked provider)", self.model_label_of(&self.chat.model, HOME))
         } else {
             format!("{} on {}", crate::api::short_id(&self.chat.model), self.chat.provider)
         };
@@ -4319,6 +4491,9 @@ impl Core {
     fn model_label_of(&self, key: &str, provider: &str) -> String {
         if provider == "router" {
             return self.cfg.agent_router(key).map(|r| r.name.clone()).unwrap_or_else(|| key.to_string());
+        }
+        if provider == HOME {
+            return crate::api::home_models().into_iter().find(|h| h.id == key).map(|h| h.name).unwrap_or_else(|| key.to_string());
         }
         self.models.iter().find(|m| m.id == key).map(|m| m.label()).unwrap_or_else(|| crate::api::short_id(key))
     }
@@ -4643,6 +4818,7 @@ mod tests {
             temperature: None,
             starred_models: vec![],
             projects: vec![],
+            temp_folders: vec![],
             done_chats: HashMap::new(),
             chat_order: vec![],
             notify_flash: None,
@@ -4652,6 +4828,7 @@ mod tests {
             discord_project: false,
             auto_update: false,
             last_version: None,
+            home_orders: HashMap::new(),
             explore: Default::default(),
             games: Default::default(),
             music: Default::default(),

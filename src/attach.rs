@@ -73,6 +73,21 @@ fn image_part(path: &Path) -> Result<Value, String> {
     Ok(json!({ "type": "image_url", "image_url": { "url": format!("data:{mime};base64,{data}") } }))
 }
 
+/// The longest side of an attached image's preview in the prompt box.
+const THUMB_EDGE: u32 = 160;
+
+/// A small PNG of an attached image, as a data URL, for its preview in the prompt box. None when it isn't an image.
+pub fn thumbnail(cwd: &str, path: &str) -> Option<String> {
+    let abs = tools::resolve(cwd, path).ok()?;
+    if !is_image(&abs) || std::fs::metadata(&abs).ok()?.len() > MAX_IMAGE_FILE {
+        return None;
+    }
+    let img = ImageReader::open(&abs).ok()?.with_guessed_format().ok()?.decode().ok()?;
+    let mut out = Cursor::new(vec![]);
+    img.thumbnail(THUMB_EDGE, THUMB_EDGE).write_to(&mut out, ImageFormat::Png).ok()?;
+    Some(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(out.into_inner())))
+}
+
 /// The message to send, and the files the agent may now read and edit without a view first: the ones whose contents it
 /// carries, and larger ones it can read in parts, even from outside the project.
 pub fn build(cwd: &str, text: &str, files: &[String]) -> (Content, Vec<PathBuf>) {
@@ -305,6 +320,11 @@ mod tests {
         assert_eq!(saved.images().len(), 3);
         // A model that can't see them gets a note instead.
         assert!(content.without_images().images().is_empty());
+        // The prompt box's preview is small, and only for images.
+        let thumb = thumbnail(&cwd, "big.png").unwrap();
+        let png = base64::engine::general_purpose::STANDARD.decode(thumb.strip_prefix("data:image/png;base64,").unwrap()).unwrap();
+        assert_eq!(image::load_from_memory(&png).unwrap().dimensions(), (THUMB_EDGE, THUMB_EDGE / 2));
+        assert!(thumbnail(&cwd, "fake.png").is_none());
         let _ = std::fs::remove_dir_all(dir);
     }
 

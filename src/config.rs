@@ -326,6 +326,8 @@ pub struct Config {
     pub starred_models: Vec<String>,
     /// Desktop app only: named folders that chats are grouped under.
     pub projects: Vec<Project>,
+    /// Desktop app only: folders opened as temporary projects, which chats run in without becoming projects.
+    pub temp_folders: Vec<String>,
     /// Desktop app only: chats marked Done, by id, with when. A chat updated after that is back in Recent.
     pub done_chats: HashMap<String, u64>,
     /// Desktop app only: chats in the order the user dragged them into, by id. Chats not in it stay above these, newest first.
@@ -348,6 +350,9 @@ pub struct Config {
     /// Desktop app only: the user's Agent Routers, each an ordered route across providers with optional Jev
     /// difficulty routing. One is chosen like a model: provider "router", model its id.
     pub agent_routers: Vec<AgentRouter>,
+    /// Desktop app only: the order the user gave a Home model's providers, by Home model id: the steps to try, in order.
+    /// A model with none uses the order admins set (see `api::HomeModel`).
+    pub home_orders: HashMap<String, Vec<ModelRef>>,
     /// Explore: read-only research on a free model, for Scout's sub-agents and as a tool in Claude Code and Codex. Off
     /// until turned on.
     pub explore: crate::explore::Settings,
@@ -716,6 +721,7 @@ pub fn load_config() -> Config {
         temperature: s.get("temperature").and_then(Value::as_f64),
         starred_models: s.get("starredModels").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default(),
         projects: s.get("desktopProjects").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default(),
+        temp_folders: s.get("desktopTempFolders").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default(),
         done_chats: s.get("desktopDone").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default(),
         chat_order: s.get("desktopChatOrder").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default(),
         notify_flash: s.get("desktopFlash").and_then(Value::as_bool),
@@ -726,6 +732,7 @@ pub fn load_config() -> Config {
         auto_update: s.get("desktopAutoUpdate").and_then(Value::as_bool).unwrap_or(true),
         last_version: s.get("desktopLastVersion").and_then(Value::as_str).map(str::to_string),
         agent_routers: saved_agent_routers(&s),
+        home_orders: s.get("homeOrders").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default(),
         explore: s.get("explore").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default(),
         games: s.get("games").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default(),
         music: s.get("music").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default(),

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
-import { accountLabel, act, tokens, type AgentRouteStep, type AgentRouter, type Model, type ModelRef } from './api';
+import { accountLabel, act, tokens, type AgentRouteStep, type AgentRouter, type HomeModel, type Model, type ModelRef } from './api';
 import { AdditionalOptions, statusLabel, AGENT_ONLY_NOTE, BrowserEntry, CODEX_NOTE, COPILOT_NOTE, DEVIN_NOTE, GUEST_NOTE, GuestEntry, HERMES_NOTE, HERMES_WARNING, HermesEntry, KIRO_NOTE, ANTIGRAVITY_NOTE, VIBE_NOTE, KeyField, logo, NvidiaEntry, OPENCODE_NOTE, OPENCODE_WARNING, OpencodeEntry, providerStatus, SignInEntry } from './Accounts';
 import { ChatbotPage, CHATBOT_ONLY_PAGES, isBotPage } from './Chatbots';
 import { LocalSetup } from './Local';
@@ -159,6 +159,7 @@ const MAKERS: [RegExp, string, () => string][] = [
   [/upstage|solar-?(pro|mini|open)/, 'Upstage', () => makerLogo('upstage')],
   [/baidu|ernie|wenxin|qianfan/, 'Baidu', () => makerLogo('baidu')],
   [/agnes/, 'Agnes AI', () => makerLogo('agnes')],
+  [/xiaomi|mimo/, 'Xiaomi', () => makerLogo('xiaomi')],
   [/\bmuse\b|muse-?spark/, 'Meta', () => makerLogo('meta')],
   [/mistral|codestral|devstral|magistral|pixtral/, 'Mistral', () => logo('vibe')],
   [/cohere|command-?[ar]\b/, 'Cohere', () => logo('cohere')],
@@ -190,7 +191,7 @@ function MakerIcon({ id, name = '', provider, size = 15 }: { id: string; name?: 
 }
 
 export function RailIcon({ tab, size = 16 }: { tab: Tab; size?: number }) {
-  if (tab === 'router') return <Icon name="route" size={size} />;
+  if (tab === 'home') return <Icon name="home" size={size} />;
   if (tab === 'additional') return <Icon name="plus" size={size} />;
   if (tab === 'chatbots') return <Icon name="chat" size={size} />;
   const src = logo(tab);
@@ -198,7 +199,7 @@ export function RailIcon({ tab, size = 16 }: { tab: Tab; size?: number }) {
 }
 
 /** Pages on the rail that aren't a provider you sign in to. */
-const NOT_PROVIDERS: Tab[] = ['router', 'chatbots'];
+const NOT_PROVIDERS: Tab[] = ['home', 'chatbots'];
 export const isProviderTab = (t: Tab): boolean => !NOT_PROVIDERS.includes(t);
 
 /** Which rail tabs are signed in (or need nothing), and which this user may see at all. */
@@ -209,8 +210,9 @@ export function useTabAccess(picking = false) {
   // A team's member sees what the team runs, and the providers on this PC it allows.
   const team = cfg.team;
   const teamRuns = (t: Tab) => !!team && (team.providers.includes(t) || (t === 'additional' && additionalProviders.some((a) => team.providers.includes(a.id))));
-  const shownTab = (t: Tab) => (!picking || (t !== 'router' && !CHATBOT_ONLY_PAGES.includes(t))) && (!team || t === 'router' || CHATBOT_ONLY_PAGES.includes(t) || teamRuns(t) || team.acp.includes(t));
-  const signedIn = (t: Tab): boolean => teamRuns(t) || ({ scoutcode: cfg.hasKey || cfg.guest, openrouter: cfg.openrouterKeys.length > 0, nvidia: cfg.nvidiaKey !== null, opencode: cfg.opencode, copilot: cfg.copilot, devin: cfg.devin, kiro: cfg.kiro, antigravity: cfg.antigravity, vibe: cfg.vibe, codex: cfg.codex, claude: cfg.claude, grok: cfg.grokSignedIn || cfg.grokKey !== null, hermes: cfg.hermesSignedIn || cfg.hermesKey !== null, local: cfg.local.models.length > 0, additional: cfg.additional.length > 0, router: true, kilo: true, chatbots: link.on })[t];
+  // Home's models and custom agents can't be handed to a picker: they're run here, through several providers.
+  const shownTab = (t: Tab) => (!picking || (t !== 'home' && !CHATBOT_ONLY_PAGES.includes(t))) && (!team || t === 'home' || CHATBOT_ONLY_PAGES.includes(t) || teamRuns(t) || team.acp.includes(t));
+  const signedIn = (t: Tab): boolean => teamRuns(t) || ({ scoutcode: cfg.hasKey || cfg.guest, openrouter: cfg.openrouterKeys.length > 0, nvidia: cfg.nvidiaKey !== null, opencode: cfg.opencode, copilot: cfg.copilot, devin: cfg.devin, kiro: cfg.kiro, antigravity: cfg.antigravity, vibe: cfg.vibe, codex: cfg.codex, claude: cfg.claude, grok: cfg.grokSignedIn || cfg.grokKey !== null, hermes: cfg.hermesSignedIn || cfg.hermesKey !== null, local: cfg.local.models.length > 0, additional: cfg.additional.length > 0, home: true, kilo: true, chatbots: link.on })[t];
   return { shownTab, signedIn, teamRuns };
 }
 
@@ -225,8 +227,8 @@ const EFFORT_KEYS: Record<string, TranslationKey> = {
 /** An effort level's name in the interface language. Any other level is just capitalised. */
 const effortLabel = (e: string, tr: (key: TranslationKey) => string) => (EFFORT_KEYS[e] ? tr(EFFORT_KEYS[e]) : capital(e));
 
-/** What the card beside the menu is about: the model row or Agent Router under the pointer, and where the card goes. */
-type Hover = { row?: ModelRow; router?: AgentRouter; top: number; left: number };
+/** What the card beside the menu is about: the model row, Home model or Agent Router under the pointer, and where the card goes. */
+type Hover = { row?: ModelRow; router?: AgentRouter; home?: HomeModel; top: number; left: number };
 const CARD_W = 304;
 
 function hoverAt(el: HTMLElement): { top: number; left: number } {
@@ -284,9 +286,10 @@ function EffortSlider() {
 }
 
 /** The card beside the menu for the row under the pointer. It can be hovered itself: the effort, the pin and the model's details are in it. */
-function ModelCard({ hover, pinned, picking, onEnter, onLeave }: { hover: Hover; pinned: boolean; picking: boolean; onEnter: () => void; onLeave: () => void }) {
+function ModelCard({ hover, pinned, picking, onEnter, onLeave, onOrder }: { hover: Hover; pinned: boolean; picking: boolean; onEnter: () => void; onLeave: () => void; onOrder?: (id: string) => void }) {
   const { t } = useTranslation();
   const effort = useView('effort');
+  const models = useCore((s) => s.models);
   const ref = useRef<HTMLDivElement>(null);
   const [top, setTop] = useState(hover.top);
   useLayoutEffect(() => {
@@ -300,6 +303,42 @@ function ModelCard({ hover, pinned, picking, onEnter, onLeave }: { hover: Hover;
       <div {...frame}>
         <div className="ellipsis"><b className="strong">{hover.router.name}</b>{effortName}</div>
         <div className="tiny dim">{routeSummary(hover.router)}</div>
+      </div>
+    );
+  }
+  if (hover.home) {
+    const h = hover.home;
+    const first = h.steps[0] && models.find((x) => x.id === h.steps[0].key);
+    const level = first ? intelligence(first) : null;
+    return (
+      <div {...frame}>
+        <div className="ellipsis"><b className="strong">{h.name}</b>{effortName}</div>
+        {first?.context ? <div className="tiny dim">{t('ModelMenu.context', { n: tokens(first.context) })}</div> : null}
+        {h.description && <div className="small muted">{h.description}</div>}
+        {level && (
+          <div className="mc-row">
+            <span className="small dim">{t('ModelMenu.intel_index')}</span>
+            <span className="mc-intel small"><IntelBars level={level} />{t(INTEL_NAMES[level])}</span>
+          </div>
+        )}
+        <hr />
+        <div className="tiny dim strong">{t('ModelMenu.home_order')}</div>
+        {h.steps.length ? (
+          <div className="stack" style={{ gap: 4 }}>
+            {h.steps.map((s, i) => (
+              <div key={`${s.provider}:${s.key}`} className="row small" style={{ gap: 6 }}>
+                <span className="dim mono">{i + 1}.</span>
+                {logo(s.provider) && <img className="logo row-logo" src={logo(s.provider)} width={13} height={13} alt="" />}
+                <span className="grow ellipsis">{runsOn(s.provider)}</span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="small dim">{t('ModelMenu.home_none_on')}</div>
+        )}
+        {!picking && onOrder && (
+          <div><button type="button" className="button compact" onClick={() => onOrder(h.id)}>{t('ModelMenu.home_change_order')}</button></div>
+        )}
       </div>
     );
   }
@@ -540,12 +579,14 @@ function Menu({ close, startTab, onPick, preview = false, tab: shownAs, onTab }:
   // A chatbot's page holds its link; Claude and Grok also list their models under it. Chatbots bring their own model.
   const botPage = !q && !bare && isBotPage(tab);
   const chatbotOnly = !q && !bare && CHATBOT_ONLY_PAGES.includes(tab);
-  const routerTab = !q && !bare && tab === 'router';
+  const homeTab = !q && !bare && tab === 'home';
+  // The Home model whose provider order is being changed, from its card's button.
+  const [ordering, setOrdering] = useState<string | null>(null);
   // Whether the model list shows: not for the sign-in, the router, or a chatbot-only page.
   const agentOnlyTab = !q && !bare && !signIn && AGENT_ONLY_TABS.includes(tab);
-  const listed = !bare && !routerTab && !signIn && !chatbotOnly && !agentOnlyTab && !(botPage && !signedIn(tab));
+  const listed = !bare && !homeTab && !signIn && !chatbotOnly && !agentOnlyTab && !(botPage && !signedIn(tab));
   const empty = loading > 0 ? tx('ModelMenu.loading_models') : q ? tx('ModelMenu.no_models_match') : tx('ModelMenu.no_models_yet');
-  const openTab = (t: Tab) => { setTab(t); setSearch(''); setAdding(false); };
+  const openTab = (t: Tab) => { setTab(t); setSearch(''); setAdding(false); setOrdering(null); };
   const menuItem = (t: Tab) => (t === 'opencode' ? tx('ModelMenu.set_up_opencode') : t === 'local' ? tx('ModelMenu.set_up_local') : t === 'additional' ? tx('ModelMenu.add_a_provider') : t === 'chatbots' ? tx('ModelMenu.connect_chatbot') : tx('ModelMenu.sign_in_to', { name: tabName(t) }));
   return (
     <div className={`model-menu ${preview ? 'preview' : ''}`} ref={menuRef}>
@@ -723,8 +764,16 @@ function Menu({ close, startTab, onPick, preview = false, tab: shownAs, onTab }:
         <div key={q ? "search" : tab} className="model-list" onMouseLeave={() => hoverSoon(null, 240)}>
           {bare && <div className="rail-empty small dim"><Icon name="plus" size={18} />Add a provider from the list to see it here.</div>}
           {botPage && <ChatbotPage key={tab} tab={tab} close={close} />}
-          {agentOnlyTab && <AgentOnlyNote tab={tab} onOpen={shownTab('router') ? () => openTab('router') : undefined} />}
-          {routerTab ? <AgentRouterPanel compact close={close} onRowHover={(router, el) => hoverSoon({ router, ...hoverAt(el) }, hover ? 160 : 60)} /> : signIn ? <SignedOut tab={tab} /> : rows.map((r) => {
+          {agentOnlyTab && <AgentOnlyNote tab={tab} onOpen={shownTab('home') ? () => openTab('home') : undefined} />}
+          {homeTab ? (
+            <HomePanel
+              close={close}
+              ordering={ordering}
+              setOrdering={(id) => { setOrdering(id); setHover(null); }}
+              onHomeHover={(home, el) => hoverSoon({ home, ...hoverAt(el) }, hover ? 160 : 60)}
+              onRouterHover={(router, el) => hoverSoon({ router, ...hoverAt(el) }, hover ? 160 : 60)}
+            />
+          ) : signIn ? <SignedOut tab={tab} /> : rows.map((r) => {
             const m = r.model;
             // NIM's list has no prices, and what another provider charges says nothing about it.
             const free = rowFree(r);
@@ -767,15 +816,129 @@ function Menu({ close, startTab, onPick, preview = false, tab: shownAs, onTab }:
       </div>
       {hover && createPortal(
         <ModelCard
-          key={hover.row ? `${hover.row.provider}:${hover.row.key}` : hover.router?.id}
+          key={hover.row ? `${hover.row.provider}:${hover.row.key}` : hover.home ? `home:${hover.home.id}` : hover.router?.id}
           hover={hover}
           pinned={!!hover.row && starred.includes(hover.row.star)}
           picking={!!onPick || preview}
           onEnter={() => clearTimeout(hoverTimer.current)}
           onLeave={() => hoverSoon(null, 240)}
+          onOrder={(id) => { clearTimeout(hoverTimer.current); setHover(null); setOrdering(id); }}
         />,
         document.body,
       )}
+    </div>
+  );
+}
+
+/** Providers that run on the user's own API keys: a Home model only uses them once the user turns them on in its order. */
+const isKeyProvider = (provider: string, additionalProviders: { id: string }[]) => provider === 'nvidia' || isAgentOnly(provider, additionalProviders);
+
+/**
+ * The Home tab: the models admins set, each listed once and run on the user's linked providers in order, then the
+ * user's custom agents. A Home model's card shows its order and has the button that opens `HomeOrderEditor`.
+ */
+function HomePanel({ close, ordering, setOrdering, onHomeHover, onRouterHover }: {
+  close: () => void;
+  ordering: string | null;
+  setOrdering: (id: string | null) => void;
+  onHomeHover: (h: HomeModel, el: HTMLElement) => void;
+  onRouterHover: (r: AgentRouter, el: HTMLElement) => void;
+}) {
+  const { t } = useTranslation();
+  const home = useView('home') ?? [];
+  const current = useView('model');
+  const editing = ordering ? home.find((h) => h.id === ordering) : undefined;
+  if (editing) return <HomeOrderEditor home={editing} onBack={() => setOrdering(null)} />;
+  return (
+    <div className="stack">
+      <div className="router-panel stack compact">
+        <span className="tiny dim strong">{t('ModelMenu.home_models_caps')}</span>
+        {home.length === 0 ? (
+          <div className="small dim pad router-empty">{t('ModelMenu.home_empty')}</div>
+        ) : (
+          <div className="stack" style={{ gap: 2 }}>
+            {home.map((h) => {
+              const selected = current.provider === 'home' && current.key === h.id;
+              return (
+                <div
+                  key={h.id}
+                  className={`model-row ${selected ? 'selected' : ''}`}
+                  onMouseEnter={(e) => onHomeHover(h, e.currentTarget)}
+                  onClick={() => {
+                    // With none of its providers on, it opens on its order to turn one on.
+                    if (h.steps.length === 0) return setOrdering(h.id);
+                    act('chooseModel', { key: h.id, provider: 'home' });
+                    close();
+                  }}
+                >
+                  <MakerIcon id={`${h.id} ${h.steps[0]?.key ?? ''}`} name={h.name} provider="home" />
+                  <span className="grow ellipsis">{h.name}</span>
+                  {h.steps.length === 0 && <span className="tiny dim">{t('ModelMenu.home_off')}</span>}
+                  {h.steps.slice(0, 3).map((s) => logo(s.provider) && <img key={s.provider} className="logo row-logo" src={logo(s.provider)} width={13} height={13} alt="" title={runsOn(s.provider)} />)}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+      <AgentRouterPanel compact close={close} onRowHover={onRouterHover} />
+    </div>
+  );
+}
+
+/**
+ * The order a Home model's providers are tried in: on ones from the top, each moved on from when it fails. API-key
+ * providers start off. Every change is saved at once; Reset goes back to the order admins set.
+ */
+function HomeOrderEditor({ home, onBack }: { home: HomeModel; onBack: () => void }) {
+  const { t } = useTranslation();
+  const models = useCore((s) => s.models);
+  const { additionalProviders } = useCore((s) => s.statics);
+  const same = (a: ModelRef, b: ModelRef) => a.provider === b.provider && a.key === b.key;
+  type Item = ModelRef & { works: boolean; on: boolean };
+  const items: Item[] = useMemo(() => {
+    const on = home.order ?? home.options.filter((o) => o.default);
+    const found = (m: ModelRef) => home.options.find((o) => same(o, m));
+    return [
+      ...on.map((m) => ({ key: m.key, provider: m.provider, works: found(m)?.works ?? false, on: true })),
+      ...home.options.filter((o) => !on.some((m) => same(m, o))).map((o) => ({ key: o.key, provider: o.provider, works: o.works, on: false })),
+    ];
+  }, [home]);
+  const save = (next: Item[]) => act('setHomeOrder', { id: home.id, order: next.filter((i) => i.on).map(({ key, provider }) => ({ key, provider })) });
+  const move = (i: number, dir: -1 | 1) => {
+    const j = i + dir;
+    if (j < 0 || j >= items.length) return;
+    const next = [...items];
+    [next[i], next[j]] = [next[j], next[i]];
+    save(next);
+  };
+  return (
+    <div className="router-panel stack compact">
+      <div className="router-header row">
+        <IconButton icon="back" tip={t('ModelMenu.back')} size={24} onClick={onBack} />
+        <b className="strong grow ellipsis">{home.name}</b>
+        {home.order && <button type="button" className="button compact" onClick={() => act('setHomeOrder', { id: home.id, order: null })}>{t('ModelMenu.home_reset')}</button>}
+      </div>
+      <div className="tiny dim">{t('ModelMenu.home_order_note')}</div>
+      <div className="router-steps stack">
+        {items.map((it, i) => {
+          const name = models.find((m) => m.id === it.key)?.label ?? it.key.split('/').pop();
+          return (
+            <div key={`${it.provider}:${it.key}`} className="router-step">
+              <div className="row" style={{ gap: 6 }}>
+                <span className="dim small mono">{i + 1}.</span>
+                {logo(it.provider) && <img className="logo row-logo" src={logo(it.provider)} width={14} height={14} alt="" />}
+                <span className={`grow ellipsis small ${it.on && it.works ? 'strong' : 'dim'}`} title={name}>{runsOn(it.provider)}</span>
+                {isKeyProvider(it.provider, additionalProviders) && <span className="badge">{t('ModelMenu.home_api_key')}</span>}
+                {!it.works && <span className="tiny dim">{t('ModelMenu.home_not_linked')}</span>}
+                <IconButton icon="chevronUp" tip={t('ModelMenu.move_up')} size={20} disabled={i === 0} onClick={() => move(i, -1)} />
+                <IconButton icon="chevronDown" tip={t('ModelMenu.move_down')} size={20} disabled={i === items.length - 1} onClick={() => move(i, 1)} />
+                <Switch on={it.on} onChange={(on) => save(items.map((x, j) => (j === i ? { ...x, on } : x)))} label={t('ModelMenu.home_use_provider', { name: runsOn(it.provider) })} />
+              </div>
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -1232,12 +1395,17 @@ export function ModelChip({ code = false }: { code?: boolean }) {
   const models = useCore((s) => s.models);
   const { additionalProviders } = useCore((s) => s.statics);
   const isRouter = current.provider === 'router';
-  const label = isRouter ? current.short || t('ModelMenu.custom_agent') : models.find((m) => m.id === current.key)?.label ?? current.short;
+  const isHome = current.provider === 'home';
+  const label = isRouter ? current.short || t('ModelMenu.custom_agent') : isHome ? current.short : models.find((m) => m.id === current.key)?.label ?? current.short;
   const shown = label.length > 26 ? `${label.slice(0, 25)}…` : label;
   const onAdditional = additionalProviders.some((a) => a.id === current.provider);
   const effort = useView('effort');
-  const hint = isRouter ? t('ModelMenu.hint_agent', { short: current.short }) : current.provider === 'scoutcode' ? t('ModelMenu.model') : t('ModelMenu.hint_running', { provider: runsOn(current.provider) });
-  const start: Tab = isRouter ? 'router' : onAdditional ? 'additional' : TABS.some(([t]) => t === current.provider) ? (current.provider as Tab) : 'scoutcode';
+  const hint = isRouter
+    ? t('ModelMenu.hint_agent', { short: current.short })
+    : isHome
+      ? current.via ? t('ModelMenu.hint_home_via', { provider: runsOn(current.via) }) : t('ModelMenu.hint_home')
+      : current.provider === 'scoutcode' ? t('ModelMenu.model') : t('ModelMenu.hint_running', { provider: runsOn(current.provider) });
+  const start: Tab = isRouter || isHome ? 'home' : onAdditional ? 'additional' : TABS.some(([t]) => t === current.provider) ? (current.provider as Tab) : 'scoutcode';
   const [key, setKey] = useState(0);
   return (
     <Popover align="end" side="top" className="model-popover" onOpen={() => setKey(key + 1)} trigger={(open, toggle) => (
@@ -1258,8 +1426,10 @@ export function ModelChip({ code = false }: { code?: boolean }) {
 export function useModelName(m?: Partial<ModelRef> | null): string {
   const { t } = useTranslation();
   const models = useCore((s) => s.models);
+  const home = useView('home');
   if (!m?.key) return '';
   if (m.provider === 'router' || m.key === 'router') return t('ModelMenu.custom_agent');
+  if (m.provider === 'home') return home?.find((h) => h.id === m.key)?.name ?? m.key;
   const key = m.key;
   const found = models.find(
     (x) =>

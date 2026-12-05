@@ -10,7 +10,7 @@ import { ErrorBoundary } from './ErrorBoundary';
 import { useTranslation, type TranslationKey } from './i18n';
 import { AGENT_MAX_TEXT_CHARS, agentFilesProblem, lengthNote } from './limits';
 import { ui, useCore, useUi, useView, type HomeMode } from './store';
-import { Icon, Select, Spinner } from './widgets';
+import { Icon, ImageTile, Select, Spinner, useImageUrl } from './widgets';
 import { Avatar } from './agent/Avatar';
 import { AGENT_DROP, FOLDER_TYPE, type AgentDrop } from './agent/drop';
 import { usePrimaryAgent } from './agent/primary';
@@ -120,6 +120,20 @@ function useTarget(list: Agent[] | null): [Agent | null, (id: string) => void] {
   return [target, pick];
 }
 
+/** An attached file: a preview square for an image, a chip with its name for anything else. */
+function AttachedFile({ file, label, onRemove }: { file: File; label: string; onRemove: () => void }) {
+  const url = useImageUrl(file);
+  if (url) return <ImageTile src={url} name={file.name} removeLabel={label} onRemove={onRemove} />;
+  const folder = file.type === FOLDER_TYPE;
+  return (
+    <span className="file-chip">
+      <Icon name={folder ? 'folder' : 'file'} size={13} />
+      <span className="ellipsis">{folder ? file.name.replace(/\.zip$/, '') : file.name}</span>
+      <button type="button" aria-label={label} onClick={onRemove}><Icon name="close" size={11} /></button>
+    </span>
+  );
+}
+
 /** Agents mode: a message to one of the agents. Looks like the Code box, so the switch only shifts what's in it. */
 function AgentPrompt() {
   const { t } = useTranslation();
@@ -190,11 +204,7 @@ function AgentPrompt() {
         <div className="chips">
           {(dropErr ?? fileErr) && <span className="agent-file red">{dropErr ?? fileErr}</span>}
           {files.map((f, i) => (
-            <span key={`${f.name}${i}`} className="file-chip">
-              <Icon name={f.type === FOLDER_TYPE ? 'folder' : 'file'} size={13} />
-              <span className="ellipsis">{f.type === FOLDER_TYPE ? f.name.replace(/\.zip$/, '') : f.name}</span>
-              <button type="button" aria-label={t('Agent.remove_file', { name: f.name })} onClick={() => setFiles(files.filter((_, j) => j !== i))}><Icon name="close" size={11} /></button>
-            </span>
+            <AttachedFile key={`${f.name}${i}`} file={f} label={t('Agent.remove_file', { name: f.name })} onRemove={() => setFiles(files.filter((_, j) => j !== i))} />
           ))}
         </div>
       )}

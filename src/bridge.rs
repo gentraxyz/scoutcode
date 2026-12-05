@@ -16,7 +16,7 @@ type Shared<'a> = State<'a, Arc<Mutex<Core>>>;
 
 /// Commands too frequent to log each call: they'd bury everything else.
 const UNLOGGED: &[&str] = &[
-    "snapshot", "provider_icon", "window_ready", "background_shells", "display_path", "mention_search", "search_chats", "folder_list",
+    "snapshot", "provider_icon", "window_ready", "background_shells", "display_path", "image_thumb", "mention_search", "search_chats", "folder_list",
     "usage_log", "dir_read", "file_read", "file_mtime", "files_list", "files_search", "terminal_suggestions", "terminal_list",
     "terminal_write", "terminal_resize", "browser_bounds", "browser_status", "browser_find", "claude_setup_status", "changes_load",
     "changes_diff", "music_list", "log_ui", "logs_list", "logs_read", "clipboard_read",
@@ -63,6 +63,7 @@ fn generated<R: Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sy
         background_shells,
         stop_background_shell,
         paste_image,
+        image_thumb,
         crate::transfer::save_download,
         crate::transfer::read_dropped,
         crate::transfer::clipboard_read,
@@ -208,7 +209,10 @@ enum Action {
     SendQueued { at: usize },
     RetryTurn { key: Option<String>, provider: Option<String> },
     SetAgentRouters { agent_routers: Vec<AgentRouter> },
+    /// The order a Home model's providers are tried in; None goes back to the one admins set.
+    SetHomeOrder { id: String, order: Option<Vec<ModelRef>> },
     ChangeProject { dir: String },
+    TempProject { dir: String },
     RenameProject { path: String, name: String },
     RemoveProject { path: String },
     AnswerPermission { answer: String, feedback: Option<String> },
@@ -355,7 +359,9 @@ fn act_inner(core: Shared, action: Action) -> Result<(), String> {
         Action::SendQueued { at } => c.send_queued(at),
         Action::RetryTurn { key, provider } => c.retry(key.zip(provider)),
         Action::SetAgentRouters { agent_routers } => c.set_agent_routers(agent_routers),
+        Action::SetHomeOrder { id, order } => c.set_home_order(id, order),
         Action::ChangeProject { dir } => c.change_project(dir),
+        Action::TempProject { dir } => c.temp_project(dir),
         Action::RenameProject { path, name } => c.rename_project(&path, &name),
         Action::RemoveProject { path } => c.remove_project(&path),
         Action::AnswerPermission { answer, feedback } => c.answer_permission(permission_answer(&answer, feedback)),
@@ -604,6 +610,12 @@ fn paste_image(data: String, ext: String) -> Result<String, String> {
     let path = dir.join(format!("pasted-{}.{ext}", crate::session::now_ms()));
     std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
     Ok(path.to_string_lossy().to_string())
+}
+
+/// A preview of an attached image for the prompt box (a data URL), or None when the file isn't one.
+#[tauri::command(async)]
+fn image_thumb(cwd: String, path: String) -> Option<String> {
+    attach::thumbnail(&cwd, &path)
 }
 
 #[tauri::command]

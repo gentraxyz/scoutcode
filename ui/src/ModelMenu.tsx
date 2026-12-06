@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { accountLabel, act, tokens, type AgentRouteStep, type AgentRouter, type HomeModel, type Model, type ModelRef } from './api';
-import { AdditionalOptions, statusLabel, AGENT_ONLY_NOTE, BrowserEntry, GrokEntry, GUEST_NOTE, GuestEntry, HERMES_WARNING, HermesKeyEntry, KeyField, logo, NvidiaEntry, OPENCODE_WARNING, providerStatus, SetupSquares, SignInEntry } from './Accounts';
+import { AdditionalEntry, KeyNote, statusLabel, AGENT_ONLY_NOTE, BrowserEntry, GrokEntry, GUEST_NOTE, GuestEntry, HERMES_WARNING, HermesKeyEntry, KeyField, logo, NvidiaEntry, OPENCODE_WARNING, providerStatus, SetupSquares, SignInEntry } from './Accounts';
 import { ChatbotPage, CHATBOT_ONLY_PAGES, isBotPage } from './Chatbots';
 import { LocalSetup } from './Local';
-import { setRail, TABS, tabName, useRail, type Tab } from './rail';
+import { allTabs, isApiTab, isTab, setRail, TABS, tabName, useRail, type ApiTab, type Tab } from './rail';
 import { SortableRail } from './SortableRail';
 import { core, ui, useCore, useView } from './store';
 import { Icon, IconButton, Link, Popover, Select, Switch } from './widgets';
@@ -34,6 +34,8 @@ export function allRows(models: Model[]): ModelRow[] {
   add((m) => (m.kiroId ? 'kiro' : null), (m) => m.id);
   add((m) => (m.antigravityId ? 'antigravity' : null), (m) => m.id);
   add((m) => (m.vibeId ? 'vibe' : null), (m) => m.id);
+  add((m) => (m.codebuddyId ? 'codebuddy' : null), (m) => m.id);
+  add((m) => (m.minimaxId ? 'minimax' : null), (m) => m.id);
   add((m) => (m.grokId ? 'grok' : null), (m) => m.id);
   add((m) => (m.hermesId ? 'hermes' : null), (m) => m.id);
   add((m) => (m.id.startsWith('local/') ? 'local' : null), (m) => m.id);
@@ -181,7 +183,7 @@ export function MakerIcon({ id, name = '', provider, size = 15 }: { id: string; 
   if (provider === 'router') return <span className="maker-logo"><Icon name="route" size={size} /></span>;
   const n = `${id} ${name}`.toLowerCase().replace(/(^|\s)hermes\//g, '$1');
   const hit = MAKERS.find(([re]) => re.test(n));
-  const src = hit ? hit[2]() : provider === 'scoutcode' ? makerLogo('scout') : TABS.some(([t]) => t === provider) && !SQUARE_LOGOS.includes(provider) ? logo(provider) : '';
+  const src = hit ? hit[2]() : provider === 'scoutcode' ? makerLogo('scout') : TABS.some(([t]) => t === provider) && !isApiTab(provider) && !SQUARE_LOGOS.includes(provider) ? logo(provider) : '';
   return (
     <span className="maker-logo" title={hit?.[1]}>
       {src ? <span className="maker-mark" style={{ width: size, height: size, '--mark': `url("${src}")` } as CSSProperties} /> : <Icon name="layers" size={size} />}
@@ -191,7 +193,6 @@ export function MakerIcon({ id, name = '', provider, size = 15 }: { id: string; 
 
 export function RailIcon({ tab, size = 16 }: { tab: Tab; size?: number }) {
   if (tab === 'home') return <Icon name="home" size={size} />;
-  if (tab === 'additional') return <Icon name="plus" size={size} />;
   if (tab === 'chatbots') return <Icon name="chat" size={size} />;
   const src = logo(tab);
   return <img className="logo" src={src || scoutLogo} width={size} height={size} alt="" draggable={false} />;
@@ -208,10 +209,13 @@ export function useTabAccess(picking = false) {
   const { additionalProviders } = useCore((s) => s.statics);
   // A team's member sees what the team runs, and the providers on this PC it allows.
   const team = cfg.team;
-  const teamRuns = (t: Tab) => !!team && (team.providers.includes(t) || (t === 'additional' && additionalProviders.some((a) => team.providers.includes(a.id))));
+  const teamRuns = (t: Tab) => !!team && team.providers.includes(t);
+  // An API-key provider is linked with its key, or with nothing when it's free; one of the user's own always is.
+  const apiLinked = (t: ApiTab) => cfg.additional.some((l) => l.id === t) || additionalProviders.some((a) => a.id === t && a.custom);
   // Home's models and custom agents can't be handed to a picker: they're run here, through several providers.
-  const shownTab = (t: Tab) => (!picking || (t !== 'home' && !CHATBOT_ONLY_PAGES.includes(t))) && (!team || t === 'home' || CHATBOT_ONLY_PAGES.includes(t) || teamRuns(t) || team.acp.includes(t));
-  const signedIn = (t: Tab): boolean => teamRuns(t) || ({ scoutcode: cfg.hasKey || cfg.guest, openrouter: cfg.openrouterKeys.length > 0, nvidia: cfg.nvidiaKey !== null, opencode: cfg.opencode, copilot: cfg.copilot, devin: cfg.devin, kiro: cfg.kiro, antigravity: cfg.antigravity, vibe: cfg.vibe, codex: cfg.codex, claude: cfg.claude, grok: cfg.grokSignedIn || cfg.grokKey !== null, hermes: cfg.hermesSignedIn || cfg.hermesKey !== null, local: cfg.local.models.length > 0, additional: cfg.additional.length > 0, home: true, kilo: true, chatbots: link.on })[t];
+  // A provider of the user's own that they removed may still be on a saved rail.
+  const shownTab = (t: Tab) => (!picking || (t !== 'home' && !CHATBOT_ONLY_PAGES.includes(t))) && (!team || t === 'home' || CHATBOT_ONLY_PAGES.includes(t) || teamRuns(t) || team.acp.includes(t)) && (!isApiTab(t) || additionalProviders.some((a) => a.id === t));
+  const signedIn = (t: Tab): boolean => teamRuns(t) || (isApiTab(t) ? apiLinked(t) : { scoutcode: cfg.hasKey || cfg.guest, openrouter: cfg.openrouterKeys.length > 0, nvidia: cfg.nvidiaKey !== null, opencode: cfg.opencode, copilot: cfg.copilot, devin: cfg.devin, kiro: cfg.kiro, antigravity: cfg.antigravity, vibe: cfg.vibe, codebuddy: cfg.codebuddy, minimax: cfg.minimax, codex: cfg.codex, claude: cfg.claude, grok: cfg.grokSignedIn || cfg.grokKey !== null, hermes: cfg.hermesSignedIn || cfg.hermesKey !== null, local: cfg.local.models.length > 0, home: true, kilo: true, chatbots: link.on }[t]);
   return { shownTab, signedIn, teamRuns };
 }
 
@@ -391,9 +395,6 @@ function AccountSwitch({ label, options, at, onPick }: { label: string; options:
   );
 }
 
-/** Pages whose models (API-key-only ones) can only be used as steps in a custom agent, not picked on their own. */
-const AGENT_ONLY_TABS: Tab[] = ['openrouter', 'additional'];
-
 /** Whether a provider's models only run inside a custom agent: OpenRouter's and each additional provider's. */
 export function isAgentOnly(provider: string, additionalProviders: { id: string }[]): boolean {
   return provider === 'openrouter' || additionalProviders.some((a) => a.id === provider);
@@ -402,12 +403,12 @@ export function isAgentOnly(provider: string, additionalProviders: { id: string 
 /** What a linked OpenRouter or additional provider page shows instead of its models: they go in a custom agent. */
 function AgentOnlyNote({ tab, onOpen }: { tab: Tab; onOpen?: () => void }) {
   const { t } = useTranslation();
-  const name = tab === 'additional' ? t('ModelMenu.these_providers') : tabName(tab);
+  const name = tabName(tab);
   return (
     <div className="card-note stack">
       <div className="small"><b className="strong">{t('ModelMenu.use_in_agent', { name })}</b></div>
       <div className="small dim">
-        {tab === 'additional' ? t('ModelMenu.additional_models') : t('ModelMenu.models_of', { name: tabName(tab) })} {t('ModelMenu.agent_only_body')} {tab === 'additional' ? t('ModelMenu.the_provider') : tabName(tab)} {t('ModelMenu.under')} <b>{t('ModelMenu.add_to_route')}</b>.
+        {t('ModelMenu.models_of', { name })} {t('ModelMenu.agent_only_body')} {name} {t('ModelMenu.under')} <b>{t('ModelMenu.add_to_route')}</b>.
       </div>
       {onOpen && <div><button type="button" className="button compact primary" onClick={onOpen}>{t('ModelMenu.open_custom_agents')}</button></div>}
     </div>
@@ -417,15 +418,16 @@ function AgentOnlyNote({ tab, onOpen }: { tab: Tab; onOpen?: () => void }) {
 /** `bare`: without the heading, for onboarding's setup cards, which show the provider's name and price themselves. */
 function SignedOut({ tab, bare = false }: { tab: Tab; bare?: boolean }) {
   const { t } = useTranslation();
-  if (tab === 'additional') return <AdditionalOptions />;
   if (tab === 'local') return <LocalSetup mode="menu" />;
-  const name = TABS.find(([t]) => t === tab)![1];
+  const name = tabName(tab);
   const status = providerStatus(tab);
   const login = useView('login');
+  // A free API provider (OVH Cloud) has nothing to sign in to: one button turns it on.
+  const noKey = core.get().statics.additionalProviders.some((a) => a.id === tab && !a.needsKey);
   return (
     <div className="stack">
       {!bare && <div className="row">
-        <b className="strong grow">{tab === 'opencode' ? t('ModelMenu.set_up_opencode') : t('ModelMenu.must_sign_in', { name })}</b>
+        <b className="strong grow">{tab === 'opencode' ? t('ModelMenu.set_up_opencode') : noKey ? name : t('ModelMenu.must_sign_in', { name })}</b>
         <span className={`badge ${status === 'Paid' ? 'paid' : ''}`}>{statusLabel(status)}</span>
       </div>}
       {tab === 'scoutcode' && (
@@ -449,7 +451,8 @@ function SignedOut({ tab, bare = false }: { tab: Tab; bare?: boolean }) {
           <NvidiaEntry />
         </>
       )}
-      {(['opencode', 'codex', 'copilot', 'devin', 'kiro', 'antigravity', 'vibe', 'hermes'] as const).map((w) => tab === w && <SetupSquares key={w} which={w} />)}
+      {isApiTab(tab) && <AdditionalEntry id={tab} keyFirst={bare} />}
+      {(['opencode', 'codex', 'copilot', 'devin', 'kiro', 'antigravity', 'vibe', 'codebuddy', 'minimax', 'hermes'] as const).map((w) => tab === w && <SetupSquares key={w} which={w} />)}
       {tab === 'opencode' && !login.opencode && <button type="button" className="button wide" onClick={() => act('setOpencode', { on: true, uninstall: false })}>{t('Accounts.use_opencode_free')}</button>}
       {tab === 'hermes' && !login.hermes && <HermesKeyEntry />}
     </div>
@@ -478,6 +481,8 @@ function Menu({ close, startTab, onPick, preview = false, tab: shownAs, onTab }:
   const kiroError = useView('kiroModelsError');
   const antigravityError = useView('antigravityModelsError');
   const vibeError = useView('vibeModelsError');
+  const codebuddyError = useView('codebuddyModelsError');
+  const minimaxError = useView('minimaxModelsError');
   const codexError = useView('codexModelsError');
   const claudeError = useView('claudeModelsError');
   const opencodeError = useView('opencodeModelsError');
@@ -530,7 +535,7 @@ function Menu({ close, startTab, onPick, preview = false, tab: shownAs, onTab }:
   const onRail = rail.filter(shownTab);
   // Onboarding's copy with nothing on the rail: it shows how to fill it.
   const bare = preview && onRail.length === 0;
-  const offRail = TABS.map(([t]) => t).filter((t) => shownTab(t) && !rail.includes(t));
+  const offRail = allTabs().filter((t) => shownTab(t) && !rail.includes(t));
   const removeTab = (t: Tab) => {
     setRail(rail.filter((x) => x !== t));
     if (tab === t) {
@@ -544,11 +549,11 @@ function Menu({ close, startTab, onPick, preview = false, tab: shownAs, onTab }:
     const all = allRows(models);
     const pos = (r: ModelRow) => { const i = starred.indexOf(r.star); return i < 0 ? Infinity : i; };
     let list: ModelRow[];
-    const offRow = (r: ModelRow) => additionalProviders.some((a) => a.id === r.provider) ? !rail.includes('additional') : !rail.includes(r.provider as Tab);
+    const offRow = (r: ModelRow) => !rail.includes(r.provider as Tab);
     // OpenRouter's and the additional providers' models only run inside a custom agent, so they're never listed to pick.
     const agentOnly = (r: ModelRow) => isAgentOnly(r.provider, additionalProviders);
     if (q) list = all.filter((r) => !offRow(r) && !agentOnly(r) && [r.key, r.name, r.star].some((s) => s.toLowerCase().includes(q)));
-    else if (AGENT_ONLY_TABS.includes(tab)) list = [];
+    else if (isAgentOnly(tab, additionalProviders)) list = [];
     else list = all.filter((r) => r.provider === tab && (tab !== 'scoutcode' || signedIn('scoutcode') || r.model.free));
     if (freeOnly) list = list.filter((r) => r.key === 'auto' || rowFree(r));
     // Starred first, in the order they were starred; then the sort picked. Ties keep their order.
@@ -556,7 +561,7 @@ function Menu({ close, startTab, onPick, preview = false, tab: shownAs, onTab }:
   }, [models, q, tab, starred, additionalProviders, sort, freeOnly, rail]);
   // ScoutCode always lists its free models; signing in only adds the rest and a banner suggests it.
   // A chatbot's page shows its own sign-in (ChatbotPage), so it never gets the plain sign-in screen.
-  const signIn = !q && !bare && !isBotPage(tab) && tab !== 'scoutcode' && (!signedIn(tab) || ((tab === 'additional' || tab === 'local') && adding));
+  const signIn = !q && !bare && !isBotPage(tab) && tab !== 'scoutcode' && (!signedIn(tab) || (tab === 'local' && adding));
   // A chatbot's page holds its link; Claude and Grok also list their models under it. Chatbots bring their own model.
   const botPage = !q && !bare && isBotPage(tab);
   const chatbotOnly = !q && !bare && CHATBOT_ONLY_PAGES.includes(tab);
@@ -564,11 +569,11 @@ function Menu({ close, startTab, onPick, preview = false, tab: shownAs, onTab }:
   // The Home model whose provider order is being changed, from its card's button.
   const [ordering, setOrdering] = useState<string | null>(null);
   // Whether the model list shows: not for the sign-in, the router, or a chatbot-only page.
-  const agentOnlyTab = !q && !bare && !signIn && AGENT_ONLY_TABS.includes(tab);
+  const agentOnlyTab = !q && !bare && !signIn && isAgentOnly(tab, additionalProviders);
   const listed = !bare && !homeTab && !signIn && !chatbotOnly && !agentOnlyTab && !(botPage && !signedIn(tab));
   const empty = loading > 0 ? tx('ModelMenu.loading_models') : q ? tx('ModelMenu.no_models_match') : tx('ModelMenu.no_models_yet');
   const openTab = (t: Tab) => { setTab(t); setSearch(''); setAdding(false); setOrdering(null); };
-  const menuItem = (t: Tab) => (t === 'opencode' ? tx('ModelMenu.set_up_opencode') : t === 'local' ? tx('ModelMenu.set_up_local') : t === 'additional' ? tx('ModelMenu.add_a_provider') : t === 'chatbots' ? tx('ModelMenu.connect_chatbot') : tx('ModelMenu.sign_in_to', { name: tabName(t) }));
+  const menuItem = (t: Tab) => (t === 'opencode' ? tx('ModelMenu.set_up_opencode') : t === 'local' ? tx('ModelMenu.set_up_local') : t === 'chatbots' ? tx('ModelMenu.connect_chatbot') : tx('ModelMenu.sign_in_to', { name: tabName(t) }));
   return (
     <div className={`model-menu ${preview ? 'preview' : ''}`} ref={menuRef}>
       <SortableRail
@@ -681,6 +686,8 @@ function Menu({ close, startTab, onPick, preview = false, tab: shownAs, onTab }:
         {tab === 'kiro' && cfg.kiro && kiroError && <div className="tiny red">{kiroError}</div>}
         {tab === 'antigravity' && cfg.antigravity && antigravityError && <div className="tiny red">{antigravityError}</div>}
         {tab === 'vibe' && cfg.vibe && vibeError && <div className="tiny red">{vibeError}</div>}
+        {tab === 'codebuddy' && cfg.codebuddy && codebuddyError && <div className="tiny red">{codebuddyError}</div>}
+        {tab === 'minimax' && cfg.minimax && minimaxError && <div className="tiny red">{minimaxError}</div>}
         {tab === 'codex' && cfg.codex && codexError && <div className="tiny red">{codexError}</div>}
         {tab === 'claude' && cfg.claude && claudeError && <div className="tiny red">{claudeError}</div>}
         {tab === 'grok' && signedIn('grok') && grokError && <div className="tiny red">{grokError}</div>}
@@ -703,17 +710,7 @@ function Menu({ close, startTab, onPick, preview = false, tab: shownAs, onTab }:
             <button type="button" className="button" onClick={() => setAdding(!adding)}>{adding ? tx('ModelMenu.back') : tx('ModelMenu.get_more_models')}</button>
           </div>
         )}
-        {tab === 'additional' && !q && (
-          <>
-            <div className="row">
-              <b className="strong grow">{tx('ModelMenu.additional_providers')}</b>
-              {!team && cfg.additional.length > 0 && (adding
-                ? <button type="button" className="button" onClick={() => setAdding(false)}>{tx('ModelMenu.back')}</button>
-                : <button type="button" className="button" title={tx('ModelMenu.add_another_provider')} onClick={() => setAdding(true)}>+</button>)}
-            </div>
-            {additionalErrors.map((e) => <div key={e} className="tiny red">{e}</div>)}
-          </>
-        )}
+        {isApiTab(tab) && !q && signedIn(tab) && additionalErrors.filter((e) => e.startsWith(`${tabName(tab)}: `)).map((e) => <div key={e} className="tiny red">{e}</div>)}
         {!q && (tab === 'codex' || tab === 'claude' || tab === 'grok' || tab === 'opencode' || tab === 'copilot') && signedIn(tab) && cfg.agentAccounts[tab].list.length >= 2 && (
           <AccountSwitch
             label={tx('ModelMenu.account')}
@@ -728,6 +725,7 @@ function Menu({ close, startTab, onPick, preview = false, tab: shownAs, onTab }:
         <div key={q ? "search" : tab} className="model-list" onMouseLeave={() => hoverSoon(null, 240)}>
           {bare && <div className="rail-empty small dim"><Icon name="plus" size={18} />Add a provider from the list to see it here.</div>}
           {botPage && <ChatbotPage key={tab} tab={tab} close={close} />}
+          {agentOnlyTab && cfg.additional.some((l) => l.id === tab && !l.masked) && <KeyNote id={tab} />}
           {agentOnlyTab && <AgentOnlyNote tab={tab} onOpen={shownTab('home') ? () => openTab('home') : undefined} />}
           {homeTab ? (
             <HomePanel
@@ -1026,6 +1024,8 @@ function AgentRouterEditor({ compact, router, active, onSave, onDelete, onUse, o
       { id: 'kiro', name: 'Kiro' },
       { id: 'antigravity', name: 'Antigravity' },
       { id: 'vibe', name: 'Mistral Vibe' },
+      { id: 'codebuddy', name: 'CodeBuddy' },
+      { id: 'minimax', name: 'MiniMax Code' },
       { id: 'grok', name: 'Grok Build' },
       { id: 'hermes', name: 'Hermes' },
     ];
@@ -1285,6 +1285,8 @@ function AgentRouteStepRow({
       x.kiroId === step.key ||
       x.antigravityId === step.key ||
       x.vibeId === step.key ||
+      x.codebuddyId === step.key ||
+      x.minimaxId === step.key ||
       x.codexId === step.key ||
       x.claudeId === step.key ||
       x.grokId === step.key ||
@@ -1363,19 +1365,17 @@ export function ModelChip({ code = false }: { code?: boolean }) {
   const { t } = useTranslation();
   const current = useView('model');
   const models = useCore((s) => s.models);
-  const { additionalProviders } = useCore((s) => s.statics);
   const isRouter = current.provider === 'router';
   const isHome = current.provider === 'home';
   const label = isRouter ? current.short || t('ModelMenu.custom_agent') : isHome ? current.short : models.find((m) => m.id === current.key)?.label ?? current.short;
   const shown = label.length > 26 ? `${label.slice(0, 25)}…` : label;
-  const onAdditional = additionalProviders.some((a) => a.id === current.provider);
   const effort = useView('effort');
   const hint = isRouter
     ? t('ModelMenu.hint_agent', { short: current.short })
     : isHome
       ? current.via ? t('ModelMenu.hint_home_via', { provider: runsOn(current.via) }) : t('ModelMenu.hint_home')
       : current.provider === 'scoutcode' ? t('ModelMenu.model') : t('ModelMenu.hint_running', { provider: runsOn(current.provider) });
-  const start: Tab = isRouter || isHome ? 'home' : onAdditional ? 'additional' : TABS.some(([t]) => t === current.provider) ? (current.provider as Tab) : 'scoutcode';
+  const start: Tab = isRouter || isHome ? 'home' : isTab(current.provider) ? current.provider : 'scoutcode';
   const [key, setKey] = useState(0);
   return (
     <Popover align="end" side="top" className="model-popover" onOpen={() => setKey(key + 1)} trigger={(open, toggle) => (
@@ -1413,6 +1413,8 @@ export function useModelName(m?: Partial<ModelRef> | null): string {
       x.kiroId === key ||
       x.antigravityId === key ||
       x.vibeId === key ||
+      x.codebuddyId === key ||
+      x.minimaxId === key ||
       x.codexId === key ||
       x.claudeId === key ||
       x.grokId === key ||

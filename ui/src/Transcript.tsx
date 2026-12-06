@@ -17,7 +17,7 @@ export function toolTitle(name: string): string {
   const titles: Record<string, string> = {
     view: t('Transcript.tool_read'), write_file: t('Transcript.tool_write'), edit_file: t('Transcript.tool_edit'), multi_edit: t('Transcript.tool_edit'), apply_patch: t('Transcript.tool_patch'), list_dir: t('Transcript.tool_list'), glob: t('Transcript.tool_find'), grep: t('Transcript.tool_search'), bash: t('Transcript.tool_run'),
     shell_output: t('Transcript.tool_output'), kill_shell: t('Transcript.tool_stop'), web_fetch: t('Transcript.tool_fetch'), web_search: t('Transcript.tool_web_search'), todo_write: t('Transcript.tool_todos'), task: t('Transcript.tool_task'), present_plan: t('Transcript.tool_plan'), ask_questions: t('Transcript.tool_ask'), update_memory: t('Transcript.tool_memory'),
-    claude: 'Claude Code', codex: 'Codex', kiro: 'Kiro', antigravity: 'Antigravity', vibe: 'Mistral Vibe', opencode: 'OpenCode', grok: 'Grok Build',
+    claude: 'Claude Code', codex: 'Codex', kiro: 'Kiro', antigravity: 'Antigravity', vibe: 'Mistral Vibe', codebuddy: 'CodeBuddy', minimax: 'MiniMax Code', opencode: 'OpenCode', grok: 'Grok Build',
   };
   return titles[name] ?? name.replace(/^mcp__/, '');
 }
@@ -26,7 +26,7 @@ export function toolIcon(name: string): string {
   const icons: Record<string, string> = {
     view: 'file', write_file: 'pencil', edit_file: 'pencil', multi_edit: 'pencil', apply_patch: 'changes', list_dir: 'folderOpen', glob: 'files', grep: 'search', bash: 'terminal',
     shell_output: 'terminal', kill_shell: 'stop', web_fetch: 'browser', web_search: 'globe', todo_write: 'board', task: 'sparkle', present_plan: 'route', ask_questions: 'chat', update_memory: 'memory',
-    claude: 'code', codex: 'code', kiro: 'code', antigravity: 'code', vibe: 'code', opencode: 'code', grok: 'code',
+    claude: 'code', codex: 'code', kiro: 'code', antigravity: 'code', vibe: 'code', codebuddy: 'code', minimax: 'code', opencode: 'code', grok: 'code',
   };
   return icons[name] ?? (name.startsWith('mcp__') ? 'bolt' : 'hammer');
 }

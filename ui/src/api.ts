@@ -55,7 +55,7 @@ export type HomeModel = {
 export type Model = {
   id: string; label: string; description: string | null; context: number | null; tools: boolean | null; vision: boolean | null; cost: string | null;
   providers: string[]; routesTo: string[]; available: boolean | null; openrouterId: string | null; nvidiaId: string | null; opencodeId: string | null; kiloId: string | null; kiloFree: boolean;
-  kiloTier: number | null; copilotId: string | null; devinId: string | null; kiroId: string | null; antigravityId: string | null; vibeId: string | null; codexId: string | null; claudeId: string | null; grokId: string | null; hermesId: string | null; additional: [string, string] | null; hosted: boolean; free: boolean;
+  kiloTier: number | null; copilotId: string | null; devinId: string | null; kiroId: string | null; antigravityId: string | null; vibeId: string | null; codebuddyId: string | null; minimaxId: string | null; codexId: string | null; claudeId: string | null; grokId: string | null; hermesId: string | null; additional: [string, string] | null; hosted: boolean; free: boolean;
   tier: number | null; openrouterTier: number | null;
   /** Free on OpenRouter, for a model ScoutCode serves too; `free` is ScoutCode's own price then. */
   openrouterFree: boolean;
@@ -138,14 +138,14 @@ export type McpServer = {
   name: string; summary: string; disabled: boolean; state: 'off' | 'approval' | 'connecting' | 'ready' | 'signIn' | 'signingIn' | 'failed'; error: string | null; tools: string[]; signedIn: boolean;
   form: { remote: boolean; command: string; args: string; env: string; url: string; headers: string };
 };
-/** Roblox Studio or Blender, which Scout sets up itself in Settings > MCP servers (mcp_presets.rs). */
+/** An app Scout sets up itself in Settings > MCP servers (mcp_presets.rs). */
 export type McpIntegration = {
-  id: 'roblox' | 'blender'; name: string;
+  id: 'roblox' | 'blender' | 'obsidian' | 'meshy' | 'figma' | 'sfxmint'; name: string;
   /** It can run on this OS. */
   supported: boolean;
   /** The app is installed, new enough. */
   found: boolean;
-  /** Blender: its version, or why there's no usable one. */
+  /** Blender: its version, or why there's no usable one. Obsidian: the vault's name. */
   detail: string | null;
   /** Its server is in mcp.json as Scout set it up. */
   setUp: boolean;
@@ -218,7 +218,7 @@ export type CodeAgentMsg = { id: number; role: 'user' | 'agent' | 'started' | 'c
 export type View = {
   cfg: {
     loginNeeded: boolean; team: Team | null; hasKey: boolean; guest: boolean; username: string | null; baseUrl: string; openrouterKeys: { name: string; masked: string }[];
-    nvidiaKey: string | null; kiloKey: string | null; kilo: boolean; copilot: boolean; copilotUser: string | null; devin: boolean; kiro: boolean; antigravity: boolean; vibe: boolean; codex: boolean; claude: boolean; opencode: boolean; opencodeSignedIn: boolean; grokSignedIn: boolean; grokKey: string | null; hermesSignedIn: boolean; hermesKey: string | null;
+    nvidiaKey: string | null; kiloKey: string | null; kilo: boolean; copilot: boolean; copilotUser: string | null; devin: boolean; kiro: boolean; antigravity: boolean; vibe: boolean; codebuddy: boolean; minimax: boolean; codex: boolean; claude: boolean; opencode: boolean; opencodeSignedIn: boolean; grokSignedIn: boolean; grokKey: string | null; hermesSignedIn: boolean; hermesKey: string | null;
     additional: { id: string; masked: string | null }[]; customProviders: CustomProvider[]; agentAccounts: Record<AccountProvider, AgentAccounts>; notifyFlash: boolean | null; notifyToast: boolean | null; notifyAgents: boolean; discordPresence: boolean; discordProject: boolean; autoUpdate: boolean; usageAnalytics: boolean; autoCompactTokens: number; agentRouters: AgentRouter[]; explore: Explore; games: Games; music: Music; local: LocalSettings;
   };
   local: LocalView;
@@ -234,6 +234,8 @@ export type View = {
   kiroModelsError: string | null;
   antigravityModelsError: string | null;
   vibeModelsError: string | null;
+  codebuddyModelsError: string | null;
+  minimaxModelsError: string | null;
   codexModelsError: string | null;
   claudeModelsError: string | null;
   opencodeModelsError: string | null;
@@ -258,7 +260,7 @@ export type View = {
   focusEpoch: number;
   login: {
     busy: boolean; url: string | null; error: string | null; kiloCheck: { ok: boolean; message: string } | null;
-    copilot: SignIn | null; copilotError: string | null; devin: SignIn | null; devinError: string | null; kiro: SignIn | null; kiroError: string | null; antigravity: SignIn | null; antigravityError: string | null; vibe: SignIn | null; vibeError: string | null; codex: SignIn | null; codexError: string | null; claude: SignIn | null; claudeError: string | null; opencode: SignIn | null; opencodeError: string | null; grok: SignIn | null; grokError: string | null; hermes: SignIn | null; hermesError: string | null;
+    copilot: SignIn | null; copilotError: string | null; devin: SignIn | null; devinError: string | null; kiro: SignIn | null; kiroError: string | null; antigravity: SignIn | null; antigravityError: string | null; vibe: SignIn | null; vibeError: string | null; codebuddy: SignIn | null; codebuddyError: string | null; minimax: SignIn | null; minimaxError: string | null; codex: SignIn | null; codexError: string | null; claude: SignIn | null; claudeError: string | null; opencode: SignIn | null; opencodeError: string | null; grok: SignIn | null; grokError: string | null; hermes: SignIn | null; hermesError: string | null;
     /** Providers whose CLI is downloaded, and the ones downloading on their own (not signing in). */
     installed: string[]; downloads: Record<string, { done: number; total: number }>; downloadErrors: Record<string, string>;
   };
@@ -293,6 +295,10 @@ export type CustomProvider = { id: string; name: string; kind: 'openai' | 'anthr
 
 export type AdditionalProvider = {
   id: string; name: string; needsKey: boolean; note: string; keyUrl: string; keyLink: string; keyHint: string;
+  /** What it needs besides the key, as that field's hint: Cloudflare's account ID. Empty for the rest. */
+  accountHint: string;
+  /** What a key adds to a provider that works without one, shown once until it's closed. Empty for the rest. */
+  keyNote: string;
   /** Only on the user's own providers. */
   custom?: CustomProvider;
 };
@@ -303,7 +309,7 @@ export type Statics = {
   /** The built-in additional providers, then the user's own (from `cfg.customProviders`, merged in by the store). */
   additionalProviders: AdditionalProvider[];
   kiloWarning: string;
-  plans: { copilot: string; devin: string; kiro: string; antigravity: string; vibe: string; codex: string; claude: string; opencode: string; grok: string; hermes: string };
+  plans: { copilot: string; devin: string; kiro: string; antigravity: string; vibe: string; codebuddy: string; minimax: string; codex: string; claude: string; opencode: string; grok: string; hermes: string };
   languages: [string, string][];
   exe: string;
 };

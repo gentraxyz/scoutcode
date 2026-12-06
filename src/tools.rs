@@ -526,7 +526,7 @@ pub fn label(name: &str, a: &Value) -> String {
                 n => format!("{first} (+{} more)", n - 1),
             }
         }
-        "claude" | "codex" | "kiro" | "antigravity" | "vibe" | "opencode" | "grok" => {
+        "claude" | "codex" | "kiro" | "antigravity" | "vibe" | "codebuddy" | "minimax" | "opencode" | "grok" => {
             if let Some(cmd) = a.get("command").and_then(Value::as_str).filter(|s| !s.is_empty()) {
                 cmd.into()
             } else if let Some(path) = a.get("file_path").or_else(|| a.get("path")).and_then(Value::as_str).filter(|s| !s.is_empty()) {

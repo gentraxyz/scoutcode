@@ -242,7 +242,8 @@ enum Action {
     CheckKilo,
     /// Loads every provider's model list again, as when a sign-in changes.
     ReloadModels,
-    LinkAdditional { id: String, key: Option<String> },
+    /// `account` is for a provider whose address names the account (Cloudflare).
+    LinkAdditional { id: String, key: Option<String>, #[serde(default)] account: Option<String> },
     UnlinkAdditional { id: String },
     /// Adds a provider of the user's own, or changes one (`id` given). A missing `key` on a change keeps the saved one.
     SaveCustomProvider { id: Option<String>, name: String, kind: crate::config::ApiKind, url: String, key: Option<String>, icon: Option<String> },
@@ -395,14 +396,14 @@ fn act_inner(core: Shared, action: Action) -> Result<(), String> {
         Action::RemoveKiloKey => c.remove_kilo_key(),
         Action::CheckKilo => c.check_kilo(),
         Action::ReloadModels => c.fetch_models(),
-        Action::LinkAdditional { id, key } => c.link_additional(&id, key),
+        Action::LinkAdditional { id, key, account } => c.link_additional(&id, key, account)?,
         Action::UnlinkAdditional { id } => c.unlink_additional(&id),
         Action::SaveCustomProvider { id, name, kind, url, key, icon } => c.save_custom_provider(id, name, kind, url, key, icon)?,
         Action::SignIn { which } => match which.as_str() {
             "copilot" => c.copilot_sign_in(),
             "devin" => c.devin_sign_in(),
             "kiro" => c.kiro_sign_in(),
-            "antigravity" | "vibe" => c.acp_sign_in(&which),
+            "antigravity" | "vibe" | "codebuddy" | "minimax" => c.acp_sign_in(&which),
             "codex" | "claude" => c.agent_sign_in(&which),
             "opencode" => c.opencode_sign_in(),
             "grok" => c.grok_sign_in(),
@@ -419,7 +420,7 @@ fn act_inner(core: Shared, action: Action) -> Result<(), String> {
             "copilot" => c.copilot_sign_out(uninstall),
             "devin" => c.devin_sign_out(uninstall),
             "kiro" => c.kiro_sign_out(uninstall),
-            "antigravity" | "vibe" => c.acp_sign_out(&which, uninstall),
+            "antigravity" | "vibe" | "codebuddy" | "minimax" => c.acp_sign_out(&which, uninstall),
             "codex" | "claude" => c.agent_sign_out(&which, uninstall),
             "opencode" => c.opencode_sign_out(),
             "grok" => c.grok_sign_out(uninstall),
@@ -1164,14 +1165,14 @@ fn mcp_show_file() {
     reveal_path(&mcp_client::ensure_file());
 }
 
-/// Roblox Studio and Blender (mcp_presets.rs): whether each can work here and what's set up. Off the main thread, as it
+/// The apps in Settings > MCP servers (mcp_presets.rs): whether each can work here and what's set up. Off the main thread, as it
 /// asks Blender its version.
 #[tauri::command]
 async fn mcp_integrations() -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(crate::mcp_presets::status).await.map_err(|e| e.to_string())
 }
 
-/// Sets up Roblox Studio or Blender, everything Scout can (`full`) or only Scout's own part for the guided steps, then
+/// Sets up one of those apps, everything Scout can (`full`) or only Scout's own part for the guided steps, then
 /// connects it. Says what's left for the user to do. Off the main thread: it can download and install for a while.
 #[tauri::command]
 async fn mcp_integration_install(core: Shared<'_>, id: String, full: bool) -> Result<String, String> {

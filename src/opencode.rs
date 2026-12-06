@@ -173,19 +173,45 @@ fn lists_an_account(output: &str) -> bool {
     !clean.trim().is_empty() && !clean.contains("No accounts found")
 }
 
-pub fn signed_in() -> bool {
+/// What `console orgs` prints, or None when it couldn't run. The list goes to stderr, not stdout.
+fn orgs_output() -> Option<String> {
     let mut c = cli(&["console", "orgs"]);
-    // The list goes to stderr, not stdout.
     c.stdout(Stdio::piped()).stderr(Stdio::piped());
-    c.output().is_ok_and(|o| {
-        let both = [o.stdout, o.stderr].concat();
-        o.status.success() && lists_an_account(&String::from_utf8_lossy(&both))
-    })
+    let o = c.output().ok().filter(|o| o.status.success())?;
+    Some(String::from_utf8_lossy(&[o.stdout, o.stderr].concat()).into_owned())
 }
 
+pub fn signed_in() -> bool {
+    orgs_output().is_some_and(|out| lists_an_account(&out))
+}
+
+/// The accounts' emails in `console orgs`' list, once each ("● Personal  someone@example.com").
+fn emails_in(output: &str) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    for word in plain(output).split(|c: char| c.is_whitespace() || "()<>[]\"',;".contains(c)) {
+        let ok = word.split_once('@').is_some_and(|(user, host)| !user.is_empty() && host.contains('.') && !host.starts_with('.') && !host.ends_with('.'));
+        if ok && !out.iter().any(|e| e == word) {
+            out.push(word.to_string());
+        }
+    }
+    out
+}
+
+/// Signs every console account out. `console logout` on its own asks which account in a menu, and with nobody to
+/// answer it here it signed no one out, so each account is named.
 pub fn sign_out() {
-    if installed() {
-        let _ = cli(&["console", "logout"]).status();
+    if !installed() {
+        return;
+    }
+    // More than one pass in case logging one out makes another the active one; a few at most.
+    for _ in 0..4 {
+        let emails = orgs_output().map(|out| emails_in(&out)).unwrap_or_default();
+        if emails.is_empty() {
+            return;
+        }
+        for e in &emails {
+            let _ = cli(&["console", "logout", e]).status();
+        }
     }
 }
 
@@ -489,6 +515,14 @@ mod tests {
         assert!(!lists_an_account("\u{1b}[0m\r\n\u{1b}[0m\r\nNo accounts found\r\n"));
         assert!(!lists_an_account("\u{1b}[0m\r\n"));
         assert!(lists_an_account("\u{1b}[0m\r\n  \u{1b}[92m\u{25cf}\u{1b}[0m \u{1b}[96m\u{1b}[1mPersonal\u{1b}[0m  \u{1b}[90msomeone@example.com\u{1b}[0m\n"));
+    }
+
+    #[test]
+    fn sign_out_names_each_account_from_the_list() {
+        let listed = "\u{1b}[0m\r\n  \u{1b}[92m\u{25cf}\u{1b}[0m \u{1b}[96m\u{1b}[1mPersonal\u{1b}[0m  \u{1b}[90msomeone@example.com\u{1b}[0m\n    Work  someone@example.com\n    Other  two@mail.co.uk (active)\n";
+        assert_eq!(emails_in(listed), ["someone@example.com", "two@mail.co.uk"]);
+        assert!(emails_in("\u{1b}[0m\r\n\u{1b}[0m\r\nNo accounts found\r\n").is_empty());
+        assert!(emails_in("a @ b and x@y and @z.com").is_empty());
     }
 
     #[test]

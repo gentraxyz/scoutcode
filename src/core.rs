@@ -96,6 +96,10 @@ struct Login {
     antigravity_error: Option<String>,
     vibe: Option<SignIn>,
     vibe_error: Option<String>,
+    codebuddy: Option<SignIn>,
+    codebuddy_error: Option<String>,
+    minimax: Option<SignIn>,
+    minimax_error: Option<String>,
     codex: Option<SignIn>,
     codex_error: Option<String>,
     claude: Option<SignIn>,
@@ -271,6 +275,8 @@ pub struct Core {
     kiro_models_error: Option<String>,
     antigravity_models_error: Option<String>,
     vibe_models_error: Option<String>,
+    codebuddy_models_error: Option<String>,
+    minimax_models_error: Option<String>,
     codex_models_error: Option<String>,
     claude_models_error: Option<String>,
     opencode_models_error: Option<String>,
@@ -380,7 +386,7 @@ fn mask_key(key: &str) -> String {
 // ---------- model lists ----------
 
 /// The providers whose CLI Scout downloads, for `runtime`.
-const RUNTIMES: [&str; 9] = ["copilot", "devin", "kiro", "antigravity", "vibe", "codex", "claude", "opencode", "grok"];
+const RUNTIMES: [&str; 11] = ["copilot", "devin", "kiro", "antigravity", "vibe", "codebuddy", "minimax", "codex", "claude", "opencode", "grok"];
 
 type Ensure = fn(&mut dyn FnMut(u64, u64)) -> Result<(), String>;
 
@@ -392,6 +398,8 @@ fn runtime(which: &str) -> Option<(&'static str, fn() -> bool, Ensure)> {
         "kiro" => ("kiro", crate::kiro::installed, crate::kiro::ensure_runtime),
         "antigravity" => ("antigravity", crate::antigravity::installed, crate::antigravity::ensure_runtime),
         "vibe" => ("vibe", crate::vibe::installed, crate::vibe::ensure_runtime),
+        "codebuddy" => ("codebuddy", crate::codebuddy::installed, crate::codebuddy::ensure_runtime),
+        "minimax" => ("minimax", crate::minimax::installed, crate::minimax::ensure_runtime),
         "codex" => ("codex", crate::codex::installed, crate::codex::ensure_runtime),
         "claude" => ("claude", crate::claude::installed, crate::claude::ensure_runtime),
         "opencode" => ("opencode", crate::opencode::installed, crate::opencode::ensure_runtime),
@@ -429,7 +437,7 @@ fn model_sources(cfg: &Config) -> Vec<&'static str> {
     if let Some(t) = &cfg.team {
         let relayed = ["scoutcode", "openrouter", "nvidia", "kilo"].into_iter().chain(config::all_additional().into_iter().map(|a| a.id)).chain(["hermes"]);
         out.extend(relayed.filter(|s| t.runs(s)));
-        let on = [("copilot", cfg.copilot_token.is_some()), ("devin", cfg.devin_enabled), ("kiro", cfg.kiro_enabled), ("antigravity", cfg.antigravity_enabled), ("vibe", cfg.vibe_enabled), ("codex", cfg.codex_enabled), ("claude", cfg.claude_enabled), ("opencode", cfg.opencode_enabled), ("grok", cfg.grok_on())];
+        let on = [("copilot", cfg.copilot_token.is_some()), ("devin", cfg.devin_enabled), ("kiro", cfg.kiro_enabled), ("antigravity", cfg.antigravity_enabled), ("vibe", cfg.vibe_enabled), ("codebuddy", cfg.codebuddy_enabled), ("minimax", cfg.minimax_enabled), ("codex", cfg.codex_enabled), ("claude", cfg.claude_enabled), ("opencode", cfg.opencode_enabled), ("grok", cfg.grok_on())];
         out.extend(on.into_iter().filter(|(s, on)| *on && cfg.acp_allowed(s)).map(|(s, _)| s));
         return out;
     }
@@ -448,7 +456,7 @@ fn model_sources(cfg: &Config) -> Vec<&'static str> {
     if cfg.local_on() {
         out.push(crate::local::PROVIDER);
     }
-    let on = [("copilot", cfg.copilot_token.is_some()), ("devin", cfg.devin_enabled), ("kiro", cfg.kiro_enabled), ("antigravity", cfg.antigravity_enabled), ("vibe", cfg.vibe_enabled), ("codex", cfg.codex_enabled), ("claude", cfg.claude_enabled), ("opencode", cfg.opencode_enabled), ("grok", cfg.grok_on()), ("hermes", cfg.hermes_on())];
+    let on = [("copilot", cfg.copilot_token.is_some()), ("devin", cfg.devin_enabled), ("kiro", cfg.kiro_enabled), ("antigravity", cfg.antigravity_enabled), ("vibe", cfg.vibe_enabled), ("codebuddy", cfg.codebuddy_enabled), ("minimax", cfg.minimax_enabled), ("codex", cfg.codex_enabled), ("claude", cfg.claude_enabled), ("opencode", cfg.opencode_enabled), ("grok", cfg.grok_on()), ("hermes", cfg.hermes_on())];
     out.extend(on.into_iter().filter(|(_, on)| *on).map(|(s, _)| s));
     out
 }
@@ -462,6 +470,8 @@ fn cli_model(source: &str, id: String, name: String) -> ModelInfo {
         "kiro" => m.kiro_id = Some(id),
         "antigravity" => m.antigravity_id = Some(id),
         "vibe" => m.vibe_id = Some(id),
+        "codebuddy" => m.codebuddy_id = Some(id),
+        "minimax" => m.minimax_id = Some(id),
         "codex" => m.codex_id = Some(id),
         "claude" => m.claude_id = Some(id),
         "opencode" => {
@@ -482,6 +492,8 @@ fn default_models(source: &str) -> Vec<ModelInfo> {
         "kiro" => "Kiro Auto",
         "antigravity" => "Antigravity Default",
         "vibe" => "Mistral Vibe Default",
+        "codebuddy" => "CodeBuddy Default",
+        "minimax" => "MiniMax Code Default",
         "codex" => "Codex Default",
         "claude" => "Claude Code Default",
         "opencode" => "OpenCode Default",
@@ -522,11 +534,13 @@ fn fetch_source(cfg: &Config, source: &str, h: &Hooks) -> Result<Vec<ModelInfo>,
         "kilo" => crate::api::list_kilo(cfg).map_err(|e| format!("Kilo Code: {}", e.message)),
         "copilot" => Ok(with_default(crate::copilot::list_models(cfg.copilot_token.as_deref().unwrap_or_default()))),
         "devin" => Ok(with_default(crate::devin::list_models())),
-        "codex" | "claude" | "antigravity" | "vibe" => {
+        "codex" | "claude" | "antigravity" | "vibe" | "codebuddy" | "minimax" => {
             let (which, listed, explain): (_, _, fn(&String) -> String) = match source {
                 "codex" => ("codex", crate::codex::list_models(), |e| crate::codex::explain(e)),
                 "antigravity" => ("antigravity", crate::antigravity::list_models(), |e| crate::antigravity::explain(e)),
                 "vibe" => ("vibe", crate::vibe::list_models(), |e| crate::vibe::explain(e)),
+                "codebuddy" => ("codebuddy", crate::codebuddy::list_models(), |e| crate::codebuddy::explain(e)),
+                "minimax" => ("minimax", crate::minimax::list_models(), |e| crate::minimax::explain(e)),
                 _ => ("claude", crate::claude::list_models(), |e| crate::claude::explain(e)),
             };
             let error = listed.as_ref().err().map(explain);
@@ -673,7 +687,7 @@ fn model_json(m: &ModelInfo) -> Value {
     json!({
         "id": m.id, "label": m.label(), "description": m.description, "context": m.context, "tools": m.tools, "vision": m.vision, "cost": m.cost,
         "providers": m.providers, "routesTo": m.routes_to, "available": m.available, "openrouterId": m.openrouter_id, "nvidiaId": m.nvidia_id, "opencodeId": m.opencode_id,
-        "kiloId": m.kilo_id, "kiloFree": m.kilo_free, "kiloTier": m.kilo_tier, "copilotId": m.copilot_id, "devinId": m.devin_id, "kiroId": m.kiro_id, "antigravityId": m.antigravity_id, "vibeId": m.vibe_id, "codexId": m.codex_id, "claudeId": m.claude_id, "grokId": m.grok_id, "hermesId": m.hermes_id,
+        "kiloId": m.kilo_id, "kiloFree": m.kilo_free, "kiloTier": m.kilo_tier, "copilotId": m.copilot_id, "devinId": m.devin_id, "kiroId": m.kiro_id, "antigravityId": m.antigravity_id, "vibeId": m.vibe_id, "codebuddyId": m.codebuddy_id, "minimaxId": m.minimax_id, "codexId": m.codex_id, "claudeId": m.claude_id, "grokId": m.grok_id, "hermesId": m.hermes_id,
         "additional": m.additional, "hosted": m.hosted, "free": m.free, "tier": m.tier, "openrouterTier": m.openrouter_tier, "openrouterFree": m.openrouter_free,
         "intelligence": m.intelligence, "uncensored": m.uncensored,
     })
@@ -816,6 +830,8 @@ impl Core {
             kiro_models_error: None,
             antigravity_models_error: None,
             vibe_models_error: None,
+            codebuddy_models_error: None,
+            minimax_models_error: None,
             codex_models_error: None,
             claude_models_error: None,
             projects: cfg.projects.clone(),
@@ -972,9 +988,9 @@ impl Core {
     /// Shows a model list, and tells the agent what it needs to know about each model.
     fn set_models(&mut self, m: Vec<ModelInfo>) {
         // The agent picks each model's edit tools from these, under the id it sends on any provider.
-        *self.chat.shared.edit_tools.lock().unwrap() = m.iter().flat_map(|m| std::iter::once(m.id.clone()).chain(m.openrouter_id.clone()).chain(m.nvidia_id.clone()).chain(m.opencode_id.clone()).chain(m.copilot_id.clone()).chain(m.devin_id.clone()).chain(m.kiro_id.clone()).chain(m.antigravity_id.clone()).chain(m.vibe_id.clone()).chain(m.codex_id.clone()).chain(m.claude_id.clone()).chain(m.grok_id.clone()).chain(m.hermes_id.clone()).chain(m.additional.as_ref().map(|(_, id)| id.clone())).map(move |id| (id, m.edit_tool))).collect();
-        *self.chat.shared.model_names.lock().unwrap() = m.iter().flat_map(|m| std::iter::once(m.id.clone()).chain(m.openrouter_id.clone()).chain(m.nvidia_id.clone()).chain(m.opencode_id.clone()).chain(m.copilot_id.clone()).chain(m.devin_id.clone()).chain(m.kiro_id.clone()).chain(m.antigravity_id.clone()).chain(m.vibe_id.clone()).chain(m.codex_id.clone()).chain(m.claude_id.clone()).chain(m.grok_id.clone()).chain(m.hermes_id.clone()).chain(m.additional.as_ref().map(|(_, id)| id.clone())).map(move |id| (id, m.label()))).collect();
-        *self.chat.shared.no_vision.lock().unwrap() = m.iter().filter(|m| m.vision == Some(false)).flat_map(|m| std::iter::once(m.id.clone()).chain(m.openrouter_id.clone()).chain(m.nvidia_id.clone()).chain(m.opencode_id.clone()).chain(m.copilot_id.clone()).chain(m.devin_id.clone()).chain(m.kiro_id.clone()).chain(m.antigravity_id.clone()).chain(m.vibe_id.clone()).chain(m.codex_id.clone()).chain(m.claude_id.clone()).chain(m.grok_id.clone()).chain(m.hermes_id.clone()).chain(m.additional.as_ref().map(|(_, id)| id.clone()))).collect();
+        *self.chat.shared.edit_tools.lock().unwrap() = m.iter().flat_map(|m| std::iter::once(m.id.clone()).chain(m.openrouter_id.clone()).chain(m.nvidia_id.clone()).chain(m.opencode_id.clone()).chain(m.copilot_id.clone()).chain(m.devin_id.clone()).chain(m.kiro_id.clone()).chain(m.antigravity_id.clone()).chain(m.vibe_id.clone()).chain(m.codebuddy_id.clone()).chain(m.minimax_id.clone()).chain(m.codex_id.clone()).chain(m.claude_id.clone()).chain(m.grok_id.clone()).chain(m.hermes_id.clone()).chain(m.additional.as_ref().map(|(_, id)| id.clone())).map(move |id| (id, m.edit_tool))).collect();
+        *self.chat.shared.model_names.lock().unwrap() = m.iter().flat_map(|m| std::iter::once(m.id.clone()).chain(m.openrouter_id.clone()).chain(m.nvidia_id.clone()).chain(m.opencode_id.clone()).chain(m.copilot_id.clone()).chain(m.devin_id.clone()).chain(m.kiro_id.clone()).chain(m.antigravity_id.clone()).chain(m.vibe_id.clone()).chain(m.codebuddy_id.clone()).chain(m.minimax_id.clone()).chain(m.codex_id.clone()).chain(m.claude_id.clone()).chain(m.grok_id.clone()).chain(m.hermes_id.clone()).chain(m.additional.as_ref().map(|(_, id)| id.clone())).map(move |id| (id, m.label()))).collect();
+        *self.chat.shared.no_vision.lock().unwrap() = m.iter().filter(|m| m.vision == Some(false)).flat_map(|m| std::iter::once(m.id.clone()).chain(m.openrouter_id.clone()).chain(m.nvidia_id.clone()).chain(m.opencode_id.clone()).chain(m.copilot_id.clone()).chain(m.devin_id.clone()).chain(m.kiro_id.clone()).chain(m.antigravity_id.clone()).chain(m.vibe_id.clone()).chain(m.codebuddy_id.clone()).chain(m.minimax_id.clone()).chain(m.codex_id.clone()).chain(m.claude_id.clone()).chain(m.grok_id.clone()).chain(m.hermes_id.clone()).chain(m.additional.as_ref().map(|(_, id)| id.clone()))).collect();
         self.models = m;
         self.models_changed = true;
     }
@@ -1137,6 +1153,8 @@ impl Core {
                     "kiro" => "use a Kiro tool",
                     "antigravity" => "use an Antigravity tool",
                     "vibe" => "use a Mistral Vibe tool",
+                    "codebuddy" => "use a CodeBuddy tool",
+                    "minimax" => "use a MiniMax Code tool",
                     "codex" => "use a Codex tool",
                     "claude" => "use a Claude Code tool",
                     "opencode" => "use an OpenCode tool",
@@ -1295,6 +1313,8 @@ impl Core {
             Ev::AgentModelsError("codex", e) => self.codex_models_error = e,
             Ev::AgentModelsError("antigravity", e) => self.antigravity_models_error = e,
             Ev::AgentModelsError("vibe", e) => self.vibe_models_error = e,
+            Ev::AgentModelsError("codebuddy", e) => self.codebuddy_models_error = e,
+            Ev::AgentModelsError("minimax", e) => self.minimax_models_error = e,
             Ev::AgentModelsError(_, e) => self.claude_models_error = e,
             Ev::AcpSignIn(which, u) => self.acp_update(which, u),
             Ev::Opencode(u) => self.opencode_update(u),
@@ -1773,7 +1793,7 @@ impl Core {
         };
         self.save_custom(list);
         if new || key.is_some() {
-            self.link_additional(&id, key);
+            self.link_additional(&id, key, None)?;
         } else {
             // Its address or API may have changed, so its models are read again.
             self.keys_changed();
@@ -1781,19 +1801,21 @@ impl Core {
         Ok(())
     }
 
-    /// Links an additional provider, or changes its key. With nothing else to run on, models move there once it has
-    /// listed them.
-    pub fn link_additional(&mut self, id: &str, key: Option<String>) {
-        let Some(a) = config::additional_provider(id) else { return };
+    /// Links an additional provider, or changes its key (and its account, where it has one). With nothing else to run
+    /// on, models move there once it has listed them.
+    pub fn link_additional(&mut self, id: &str, key: Option<String>, account: Option<String>) -> Result<(), String> {
+        let Some(a) = config::additional_provider(id) else { return Ok(()) };
+        let account = config::account_for(a, account.as_deref())?;
         let mut linked = self.cfg.additional.clone();
         match linked.iter_mut().find(|l| l.id == a.id) {
-            Some(l) => l.key = key,
-            None => linked.push(config::LinkedProvider { id: a.id.into(), key }),
+            Some(l) => (l.key, l.account) = (key, account),
+            None => linked.push(config::LinkedProvider { id: a.id.into(), key, account }),
         }
         if self.chat.provider == "scoutcode" && self.cfg.api_key.is_none() {
             self.start_additional = Some(a.id);
         }
         self.save_additional(linked);
+        Ok(())
     }
 
     /// Chooses a model on the additional provider just linked, once it's in the list.
@@ -1950,14 +1972,24 @@ impl Core {
         }
     }
 
-    /// Where signing in to Antigravity ("antigravity") or Mistral Vibe ("vibe") stands.
+    /// Where signing in to Antigravity ("antigravity"), Mistral Vibe ("vibe"), CodeBuddy ("codebuddy") or MiniMax Code ("minimax") stands.
     fn acp_login(&mut self, which: &str) -> (&mut Option<SignIn>, &mut Option<String>) {
-        if which == "antigravity" { (&mut self.login.antigravity, &mut self.login.antigravity_error) } else { (&mut self.login.vibe, &mut self.login.vibe_error) }
+        match which {
+            "antigravity" => (&mut self.login.antigravity, &mut self.login.antigravity_error),
+            "codebuddy" => (&mut self.login.codebuddy, &mut self.login.codebuddy_error),
+            "minimax" => (&mut self.login.minimax, &mut self.login.minimax_error),
+            _ => (&mut self.login.vibe, &mut self.login.vibe_error),
+        }
     }
 
-    /// Starts signing in to Antigravity or Mistral Vibe: its CLI downloads, then opens the browser to sign in itself.
+    /// Starts signing in to Antigravity, Mistral Vibe, CodeBuddy or MiniMax Code: its CLI downloads, then opens the browser to sign in.
     pub fn acp_sign_in(&mut self, which: &str) {
-        let which = if which == "antigravity" { "antigravity" } else { "vibe" };
+        let which = match which {
+            "antigravity" => "antigravity",
+            "codebuddy" => "codebuddy",
+            "minimax" => "minimax",
+            _ => "vibe",
+        };
         let sign_in = SignIn::default();
         let cancel = sign_in.cancel.clone();
         let (slot, error) = self.acp_login(which);
@@ -1965,7 +1997,12 @@ impl Core {
         *error = None;
         let h = self.hooks.clone();
         let send = move |u| h.send(Ev::AcpSignIn(which, u));
-        if which == "antigravity" { crate::antigravity::sign_in(cancel, send) } else { crate::vibe::sign_in(cancel, send) }
+        match which {
+            "antigravity" => crate::antigravity::sign_in(cancel, send),
+            "codebuddy" => crate::codebuddy::sign_in(cancel, send),
+            "minimax" => crate::minimax::sign_in(cancel, send),
+            _ => crate::vibe::sign_in(cancel, send),
+        }
     }
 
     fn acp_update(&mut self, which: &'static str, update: crate::kiro::Update) {
@@ -1995,35 +2032,34 @@ impl Core {
         }
     }
 
-    /// Turns Antigravity or Mistral Vibe on or off. Without it, a model that ran there moves back to ScoutCode.
+    /// Turns Antigravity, Mistral Vibe, CodeBuddy or MiniMax Code on or off. Without it, a model that ran there moves back to ScoutCode.
     fn save_acp(&mut self, which: &str, on: bool) {
-        if which == "antigravity" {
-            config::save_one("antigravityEnabled", json!(on));
-            self.cfg.antigravity_enabled = on;
-        } else {
-            config::save_one("vibeEnabled", json!(on));
-            self.cfg.vibe_enabled = on;
-        }
+        let (key, flag) = match which {
+            "antigravity" => ("antigravityEnabled", &mut self.cfg.antigravity_enabled),
+            "codebuddy" => ("codebuddyEnabled", &mut self.cfg.codebuddy_enabled),
+            "minimax" => ("minimaxEnabled", &mut self.cfg.minimax_enabled),
+            _ => ("vibeEnabled", &mut self.cfg.vibe_enabled),
+        };
+        config::save_one(key, json!(on));
+        *flag = on;
         if !on && self.chat.provider == which {
             self.choose_model("auto", "scoutcode");
         }
         self.keys_changed();
     }
 
-    /// Signs out of Antigravity or Mistral Vibe, in its CLI too. Uninstalling deletes the CLI as well.
+    /// Signs out of Antigravity, Mistral Vibe, CodeBuddy or MiniMax Code, in its CLI too. Uninstalling deletes the CLI as well.
     pub fn acp_sign_out(&mut self, which: &str, uninstall: bool) {
-        if which == "antigravity" {
-            crate::antigravity::sign_out();
-            self.save_acp("antigravity", false);
-            if uninstall {
-                crate::antigravity::remove_runtime();
-            }
-        } else {
-            crate::vibe::sign_out();
-            self.save_acp("vibe", false);
-            if uninstall {
-                crate::vibe::remove_runtime();
-            }
+        let (which, sign_out, remove): (&str, fn(), fn()) = match which {
+            "antigravity" => ("antigravity", crate::antigravity::sign_out, crate::antigravity::remove_runtime),
+            "codebuddy" => ("codebuddy", crate::codebuddy::sign_out, crate::codebuddy::remove_runtime),
+            "minimax" => ("minimax", crate::minimax::sign_out, crate::minimax::remove_runtime),
+            _ => ("vibe", crate::vibe::sign_out, crate::vibe::remove_runtime),
+        };
+        sign_out();
+        self.save_acp(which, false);
+        if uninstall {
+            remove();
         }
     }
 
@@ -2510,6 +2546,8 @@ impl Core {
             "hermes" => &mut self.login.hermes,
             "antigravity" => &mut self.login.antigravity,
             "vibe" => &mut self.login.vibe,
+            "codebuddy" => &mut self.login.codebuddy,
+            "minimax" => &mut self.login.minimax,
             _ => &mut self.login.kiro,
         };
         if let Some(s) = slot.take() {
@@ -4054,6 +4092,8 @@ impl Core {
             "kiro" => c.kiro_enabled,
             "antigravity" => c.antigravity_enabled,
             "vibe" => c.vibe_enabled,
+            "codebuddy" => c.codebuddy_enabled,
+            "minimax" => c.minimax_enabled,
             "codex" => c.codex_enabled,
             "claude" => c.claude_enabled,
             "grok" => c.grok_signed_in || c.grok_key.is_some(),
@@ -4094,7 +4134,7 @@ impl Core {
             if let Some(id) = &m.kilo_id {
                 add("kilo", id, m.kilo_free, m.kilo_tier);
             }
-            for (p, on) in [("copilot", m.copilot_id.is_some()), ("devin", m.devin_id.is_some()), ("kiro", m.kiro_id.is_some()), ("antigravity", m.antigravity_id.is_some()), ("vibe", m.vibe_id.is_some()), ("grok", m.grok_id.is_some()), ("hermes", m.hermes_id.is_some())] {
+            for (p, on) in [("copilot", m.copilot_id.is_some()), ("devin", m.devin_id.is_some()), ("kiro", m.kiro_id.is_some()), ("antigravity", m.antigravity_id.is_some()), ("vibe", m.vibe_id.is_some()), ("codebuddy", m.codebuddy_id.is_some()), ("minimax", m.minimax_id.is_some()), ("grok", m.grok_id.is_some()), ("hermes", m.hermes_id.is_some())] {
                 if on {
                     add(p, &m.id, m.free, m.tier);
                 }
@@ -4241,6 +4281,8 @@ impl Core {
                 "kiro": cfg.kiro_enabled,
                 "antigravity": cfg.antigravity_enabled,
                 "vibe": cfg.vibe_enabled,
+                "codebuddy": cfg.codebuddy_enabled,
+                "minimax": cfg.minimax_enabled,
                 "codex": cfg.codex_enabled,
                 "claude": cfg.claude_enabled,
                 "opencode": cfg.opencode_enabled,
@@ -4290,6 +4332,8 @@ impl Core {
             ("kiroModelsError", json!(self.kiro_models_error)),
             ("antigravityModelsError", json!(self.antigravity_models_error)),
             ("vibeModelsError", json!(self.vibe_models_error)),
+            ("codebuddyModelsError", json!(self.codebuddy_models_error)),
+            ("minimaxModelsError", json!(self.minimax_models_error)),
             ("codexModelsError", json!(self.codex_models_error)),
             ("claudeModelsError", json!(self.claude_models_error)),
             ("opencodeModelsError", json!(self.opencode_models_error)),
@@ -4335,6 +4379,8 @@ impl Core {
                 "kiro": self.login.kiro.as_ref().map(SignIn::json), "kiroError": self.login.kiro_error,
                 "antigravity": self.login.antigravity.as_ref().map(SignIn::json), "antigravityError": self.login.antigravity_error,
                 "vibe": self.login.vibe.as_ref().map(SignIn::json), "vibeError": self.login.vibe_error,
+                "codebuddy": self.login.codebuddy.as_ref().map(SignIn::json), "codebuddyError": self.login.codebuddy_error,
+                "minimax": self.login.minimax.as_ref().map(SignIn::json), "minimaxError": self.login.minimax_error,
                 "codex": self.login.codex.as_ref().map(SignIn::json), "codexError": self.login.codex_error,
                 "claude": self.login.claude.as_ref().map(SignIn::json), "claudeError": self.login.claude_error,
                 "opencode": self.login.opencode.as_ref().map(SignIn::json), "opencodeError": self.login.opencode_error,
@@ -4419,9 +4465,9 @@ impl Core {
             "items": self.chat.items.iter().map(item_json).collect::<Vec<_>>(),
             "modes": MODES.iter().map(|m| json!({ "id": m, "label": config::mode_label(m), "about": config::mode_about(m) })).collect::<Vec<_>>(),
             "efforts": EFFORTS,
-            "additionalProviders": config::ADDITIONAL.iter().map(|a| json!({ "id": a.id, "name": a.name, "needsKey": a.needs_key, "note": a.note, "keyUrl": a.key_url, "keyLink": a.key_link, "keyHint": a.key_hint })).collect::<Vec<_>>(),
+            "additionalProviders": config::ADDITIONAL.iter().map(|a| json!({ "id": a.id, "name": a.name, "needsKey": a.needs_key, "note": a.note, "keyUrl": a.key_url, "keyLink": a.key_link, "keyHint": a.key_hint, "accountHint": a.account_hint, "keyNote": a.key_note })).collect::<Vec<_>>(),
             "kiloWarning": config::KILO_WARNING,
-            "plans": { "copilot": crate::copilot::PLAN_URL, "devin": crate::devin::PLAN_URL, "kiro": crate::kiro::PLAN_URL, "antigravity": crate::antigravity::PLAN_URL, "vibe": crate::vibe::PLAN_URL, "codex": crate::codex::PLAN_URL, "claude": crate::claude::PLAN_URL, "opencode": crate::opencode::PLAN_URL, "grok": crate::grok::PLAN_URL, "hermes": crate::hermes::PLAN_URL },
+            "plans": { "copilot": crate::copilot::PLAN_URL, "devin": crate::devin::PLAN_URL, "kiro": crate::kiro::PLAN_URL, "antigravity": crate::antigravity::PLAN_URL, "vibe": crate::vibe::PLAN_URL, "codebuddy": crate::codebuddy::PLAN_URL, "minimax": crate::minimax::PLAN_URL, "codex": crate::codex::PLAN_URL, "claude": crate::claude::PLAN_URL, "opencode": crate::opencode::PLAN_URL, "grok": crate::grok::PLAN_URL, "hermes": crate::hermes::PLAN_URL },
             "languages": crate::language::LANGUAGES,
             "exe": std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|_| "Scout.exe".into()),
         })
@@ -4886,6 +4932,8 @@ mod tests {
             kiro_enabled: false,
             antigravity_enabled: false,
             vibe_enabled: false,
+            codebuddy_enabled: false,
+            minimax_enabled: false,
             codex_enabled: false,
             claude_enabled: false,
             opencode_enabled: false,

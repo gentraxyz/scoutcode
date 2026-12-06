@@ -3,6 +3,7 @@ import { useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { listen } from '@tauri-apps/api/event';
 import { invoke, type AdditionalProvider, type Item, type Model, type Snapshot, type Statics, type View } from './api';
+import { adoptLinked, setCustomTabs } from './rail';
 
 const reducedMotion = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
 
@@ -120,9 +121,10 @@ let builtIn: AdditionalProvider[] = [];
 
 function withCustom(statics: Statics, view: View): Statics {
   const custom = view.cfg?.customProviders ?? [];
+  setCustomTabs(custom);
   const additionalProviders = [
     ...builtIn,
-    ...custom.map((c): AdditionalProvider => ({ id: c.id, name: c.name, needsKey: false, note: `${c.kind === 'anthropic' ? 'Anthropic API' : 'OpenAI-compatible API'} at ${c.url}`, keyUrl: '', keyLink: '', keyHint: 'API key', custom: c })),
+    ...custom.map((c): AdditionalProvider => ({ id: c.id, name: c.name, needsKey: false, note: `${c.kind === 'anthropic' ? 'Anthropic API' : 'OpenAI-compatible API'} at ${c.url}`, keyUrl: '', keyLink: '', keyHint: 'API key', accountHint: '', keyNote: '', custom: c })),
   ];
   return { ...statics, additionalProviders };
 }
@@ -149,6 +151,7 @@ export async function connect() {
   const { seq, view, models, items, ...statics } = await invoke<Snapshot & { seq: number }>('snapshot');
   builtIn = statics.additionalProviders;
   core.set({ view, models, items, statics: withCustom(statics as Statics, view) });
+  adoptLinked([...(view.cfg?.additional ?? []).map((l) => l.id), ...(view.cfg?.team?.providers ?? [])]);
   ready = true;
   for (const h of held) if (h.seq > seq) h.apply();
 }

@@ -305,7 +305,7 @@ fn error_from(mut res: ureq::http::Response<ureq::Body>) -> ApiError {
     let text = res.body_mut().read_to_string().unwrap_or_default();
     let mut message = serde_json::from_str::<Value>(&text)
         .ok()
-        .and_then(|b| b.pointer("/error/message").or_else(|| b.get("message")).or_else(|| b.get("error")).or_else(|| b.get("detail")).and_then(Value::as_str).map(String::from))
+        .and_then(|b| b.pointer("/error/message").or_else(|| b.get("message")).or_else(|| b.get("error")).or_else(|| b.get("detail")).or_else(|| b.pointer("/errors/0/message")).and_then(Value::as_str).map(String::from))
         .unwrap_or_else(|| {
             // An HTML error page (a 404 from the site, a proxy's 502) says no more than its title.
             if text.trim_start().starts_with('<') {
@@ -367,6 +367,10 @@ pub struct ModelInfo {
     pub antigravity_id: Option<String>,
     /// The id Mistral Vibe knows it by. Its entries are their own too, under "vibe/…", for the same reason.
     pub vibe_id: Option<String>,
+    /// The id Tencent CodeBuddy knows it by. Its entries are their own too, under "codebuddy/…", for the same reason.
+    pub codebuddy_id: Option<String>,
+    /// The id MiniMax Code knows it by. Its entries are their own too, under "minimax/…", for the same reason.
+    pub minimax_id: Option<String>,
     /// The id Codex knows it by. Its entries are their own too, under "codex/…": its models depend on the ChatGPT plan.
     pub codex_id: Option<String>,
     /// The id Claude Code knows it by. Its entries are their own too, under "claude/…": its models depend on the Claude plan.
@@ -441,6 +445,8 @@ impl ModelInfo {
             kiro_id: None,
             antigravity_id: None,
             vibe_id: None,
+            codebuddy_id: None,
+            minimax_id: None,
             codex_id: None,
             claude_id: None,
             grok_id: None,
@@ -482,6 +488,12 @@ impl ModelInfo {
             return id;
         }
         if let ("vibe", Some(id)) = (provider, &self.vibe_id) {
+            return id;
+        }
+        if let ("codebuddy", Some(id)) = (provider, &self.codebuddy_id) {
+            return id;
+        }
+        if let ("minimax", Some(id)) = (provider, &self.minimax_id) {
             return id;
         }
         if let ("codex", Some(id)) = (provider, &self.codex_id) {
@@ -595,7 +607,7 @@ pub fn apply_intelligence(models: &mut [ModelInfo]) {
     }
     for m in models.iter_mut() {
         let mut ids: Vec<&str> = vec![&m.id];
-        ids.extend([&m.openrouter_id, &m.nvidia_id, &m.opencode_id, &m.kilo_id, &m.copilot_id, &m.devin_id, &m.kiro_id, &m.antigravity_id, &m.vibe_id, &m.codex_id, &m.claude_id, &m.grok_id, &m.hermes_id].into_iter().flatten().map(String::as_str));
+        ids.extend([&m.openrouter_id, &m.nvidia_id, &m.opencode_id, &m.kilo_id, &m.copilot_id, &m.devin_id, &m.kiro_id, &m.antigravity_id, &m.vibe_id, &m.codebuddy_id, &m.minimax_id, &m.codex_id, &m.claude_id, &m.grok_id, &m.hermes_id].into_iter().flatten().map(String::as_str));
         if let Some((_, id)) = &m.additional {
             ids.push(id);
         }
@@ -668,6 +680,8 @@ impl ModelInfo {
             "kiro" => self.kiro_id.is_some(),
             "antigravity" => self.antigravity_id.is_some(),
             "vibe" => self.vibe_id.is_some(),
+            "codebuddy" => self.codebuddy_id.is_some(),
+            "minimax" => self.minimax_id.is_some(),
             "codex" => self.codex_id.is_some(),
             "claude" => self.claude_id.is_some(),
             "grok" => self.grok_id.is_some(),
@@ -699,7 +713,7 @@ impl ModelInfo {
             "cost": self.cost, "providers": self.providers, "routesTo": self.routes_to, "available": self.available,
             "editTool": if self.edit_tool == crate::tools::EditTool::ApplyPatch { "apply_patch" } else { "str_replace" },
             "openrouterId": self.openrouter_id, "nvidiaId": self.nvidia_id, "opencodeId": self.opencode_id, "kiloId": self.kilo_id,
-            "kiloFree": self.kilo_free, "kiloTier": self.kilo_tier, "copilotId": self.copilot_id, "devinId": self.devin_id, "kiroId": self.kiro_id, "antigravityId": self.antigravity_id, "vibeId": self.vibe_id,
+            "kiloFree": self.kilo_free, "kiloTier": self.kilo_tier, "copilotId": self.copilot_id, "devinId": self.devin_id, "kiroId": self.kiro_id, "antigravityId": self.antigravity_id, "vibeId": self.vibe_id, "codebuddyId": self.codebuddy_id, "minimaxId": self.minimax_id,
             "codexId": self.codex_id, "claudeId": self.claude_id, "grokId": self.grok_id, "hermesId": self.hermes_id, "additional": self.additional, "hosted": self.hosted, "free": self.free,
             "tier": self.tier, "openrouterTier": self.openrouter_tier, "openrouterFree": self.openrouter_free, "intelligence": self.intelligence,
             "uncensored": self.uncensored,
@@ -742,6 +756,8 @@ impl ModelInfo {
             kiro_id: s("kiroId"),
             antigravity_id: s("antigravityId"),
             vibe_id: s("vibeId"),
+            codebuddy_id: s("codebuddyId"),
+            minimax_id: s("minimaxId"),
             codex_id: s("codexId"),
             claude_id: s("claudeId"),
             grok_id: s("grokId"),
@@ -888,21 +904,35 @@ fn additional_models(a: &crate::config::AdditionalProvider, keyed: bool, body: &
 pub fn list_additional(cfg: &Config, a: &crate::config::AdditionalProvider) -> Result<Vec<ModelInfo>, ApiError> {
     let c = cfg.for_provider(a.id);
     let cohere = a.id == "cohere";
+    let cloudflare = a.id == "cloudflare";
+    let zai = a.id == "zai";
     let anthropic = a.kind == crate::config::ApiKind::Anthropic;
     let url = if cohere {
         crate::config::COHERE_MODELS_URL.to_string()
+    } else if cloudflare {
+        // The account's catalog, beside its OpenAI-compatible API, which only documents chat and embeddings.
+        format!("{}/models/search?task=Text%20Generation&per_page=200", c.base_url.trim_end_matches("/v1"))
     } else if anthropic {
         format!("{}/models?limit=1000", c.base_url)
     } else {
         format!("{}/models", c.base_url)
     };
     let res = auth(http().get(&url), &c)?.call().map_err(transport)?;
+    // Gentra found Z.ai deployments with no model list, so there the models are the ones Z.ai publishes. A key Z.ai
+    // refuses is still an error.
+    if zai && matches!(res.status().as_u16(), 404 | 405) {
+        return Ok(additional_models(a, true, &zai_listing(None)));
+    }
     if !res.status().is_success() {
         return Err(error_from(res));
     }
     let body: Value = res.into_body().read_json().map_err(transport)?;
     let body = if cohere {
         cohere_listing(&body)
+    } else if cloudflare {
+        cloudflare_listing(&body)
+    } else if zai {
+        zai_listing(Some(&body))
     } else if anthropic {
         anthropic_listing(&body)
     } else if a.id == "experiential" {
@@ -1017,6 +1047,91 @@ fn cohere_listing(body: &Value) -> Value {
                 .collect()
         })
         .unwrap_or_default();
+    json!({ "data": data })
+}
+
+/// Cloudflare's catalog, `{"result": [{"name", "description", "properties": [{"property_id", "value"}]}]}`, as an
+/// OpenAI-style list. A property's value is a string ("true", "24000"), except the price's: `[{"unit", "price"}]`, in USD
+/// per million tokens. Models without function calling can't run Scout, so they're left out.
+fn cloudflare_listing(body: &Value) -> Value {
+    let data: Vec<Value> = body
+        .get("result")
+        .and_then(Value::as_array)
+        .map(|list| {
+            list.iter()
+                .filter_map(|m| {
+                    let prop = |id: &str| m.get("properties")?.as_array()?.iter().find(|p| p.get("property_id").and_then(Value::as_str) == Some(id))?.get("value");
+                    let on = |v: &Value| v.as_bool().unwrap_or_else(|| v.as_str().is_some_and(|s| s.eq_ignore_ascii_case("true")));
+                    if !prop("function_calling").is_some_and(on) {
+                        return None;
+                    }
+                    let context = prop("context_window").and_then(|v| v.as_u64().or_else(|| v.as_str()?.parse().ok()));
+                    let price = |unit: &str| prop("price")?.as_array()?.iter().find(|p| p.get("unit").and_then(Value::as_str) == Some(unit))?.get("price")?.as_f64();
+                    let mut out = json!({ "id": m.get("name")?.as_str()?, "description": m.get("description"), "context_length": context, "tools": true });
+                    if let (Some(i), Some(o)) = (price("per M input tokens"), price("per M output tokens")) {
+                        out["pricing"] = json!({ "prompt": i / 1e6, "completion": o / 1e6 });
+                    }
+                    Some(out)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    json!({ "data": data })
+}
+
+/// Z.ai's list prices in USD per million tokens, in and out (docs.z.ai/guides/overview/pricing): its model list has
+/// only ids. The ones at 0 are free. A model that isn't here shows no price, and is never taken for free.
+const ZAI_PRICES: [(&str, f64, f64); 22] = [
+    ("glm-5.4", 1.4, 4.4),
+    ("glm-5.3", 1.4, 4.4),
+    ("glm-5.3-flash", 0.15, 0.5),
+    ("glm-5.3-flashx", 0.37, 1.25),
+    ("glm-5.3-flashx-legal", 0.37, 1.25),
+    ("glm-5.2", 1.4, 4.4),
+    ("glm-5.1", 1.4, 4.4),
+    ("glm-5", 1.0, 3.2),
+    ("glm-4.7", 0.6, 2.2),
+    ("glm-4.7-flash", 0.0, 0.0),
+    ("glm-4.7-flashx", 0.07, 0.4),
+    ("glm-4.6", 0.6, 2.2),
+    ("glm-4.5", 0.6, 2.2),
+    ("glm-4.5-x", 2.2, 8.9),
+    ("glm-4.5-air", 0.2, 1.1),
+    ("glm-4.5-airx", 1.1, 4.5),
+    ("glm-4.5-flash", 0.0, 0.0),
+    ("glm-4-32b-0414-128k", 0.1, 0.1),
+    ("glm-4.6v", 0.3, 0.9),
+    ("glm-4.6v-flash", 0.0, 0.0),
+    ("glm-4.6v-flashx", 0.04, 0.4),
+    ("glm-4.5v", 0.6, 1.8),
+];
+
+/// Z.ai's model list with what it leaves out: prices, tools and vision. With no list, it's the models Z.ai publishes.
+fn zai_listing(body: Option<&Value>) -> Value {
+    const NOT_CHAT: [&str; 12] = ["embedding", "rerank", "cogview", "cogvideo", "vidu", "asr", "ocr", "tts", "image", "video", "realtime", "voice"];
+    let listed: Vec<Value> = match body {
+        Some(b) => b.get("data").and_then(Value::as_array).cloned().unwrap_or_default(),
+        None => ZAI_PRICES.iter().map(|p| json!({ "id": p.0 })).collect(),
+    };
+    let data: Vec<Value> = listed
+        .into_iter()
+        .filter_map(|mut m| {
+            let id = m.get("id")?.as_str()?.to_lowercase();
+            if NOT_CHAT.iter().any(|w| id.contains(w)) {
+                return None;
+            }
+            // The vision models end their version with a v: "glm-4.6v", "glm-4.6v-flash".
+            let vision = id.split('-').any(|part| part.ends_with('v') && part.starts_with(|c: char| c.is_ascii_digit()));
+            m["vision"] = json!(vision);
+            if !vision {
+                m["tools"] = json!(true);
+            }
+            if let Some((_, i, o)) = ZAI_PRICES.iter().find(|p| p.0 == id) {
+                m["pricing"] = json!({ "prompt": i / 1e6, "completion": o / 1e6 });
+            }
+            Some(m)
+        })
+        .collect();
     json!({ "data": data })
 }
 
@@ -1225,6 +1340,64 @@ mod tests {
     }
 
     #[test]
+    fn cloudflare_lists_models_with_function_calling_and_their_prices() {
+        let cloudflare = crate::config::additional_provider("cloudflare").unwrap();
+        let body = json!({ "success": true, "result": [
+            { "name": "@cf/meta/llama-3.3-70b-instruct-fp8-fast", "description": "Llama 3.3 70B", "task": { "name": "Text Generation" }, "properties": [
+                { "property_id": "context_window", "value": "24000" },
+                { "property_id": "function_calling", "value": "true" },
+                { "property_id": "price", "value": [{ "unit": "per M input tokens", "price": 0.293, "currency": "USD" }, { "unit": "per M output tokens", "price": 2.253, "currency": "USD" }] },
+            ] },
+            { "name": "@cf/meta/llama-3.2-1b-instruct", "properties": [{ "property_id": "context_window", "value": "60000" }] },
+            { "name": "@cf/meta/llama-guard-3-8b", "properties": [{ "property_id": "function_calling", "value": "true" }] },
+            { "name": "@cf/openai/gpt-oss-120b", "properties": [{ "property_id": "function_calling", "value": true }, { "property_id": "context_window", "value": 128000 }] },
+        ] });
+        let listed = additional_models(cloudflare, true, &cloudflare_listing(&body));
+        assert_eq!(listed.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["cloudflare/@cf/meta/llama-3.3-70b-instruct-fp8-fast", "cloudflare/@cf/openai/gpt-oss-120b"]);
+        let llama = &listed[0];
+        assert_eq!(llama.request_id("cloudflare"), "@cf/meta/llama-3.3-70b-instruct-fp8-fast");
+        assert_eq!(llama.request_id("cloudflare"), cloudflare.default_model);
+        assert_eq!(llama.label(), "llama-3.3-70b-instruct-fp8-fast");
+        assert_eq!((llama.context, llama.tools, llama.free), (Some(24000), Some(true), false));
+        assert_eq!(llama.cost.as_deref(), Some("$0.293 in · $2.253 out / M tokens"));
+        assert_eq!((listed[1].context, listed[1].cost.clone()), (Some(128000), None), "a number is read as one, and no price is no price");
+        assert!(additional_models(cloudflare, true, &cloudflare_listing(&json!({ "success": false, "result": null }))).is_empty());
+    }
+
+    #[test]
+    fn zai_lists_chat_models_with_their_prices_and_free_ones() {
+        let zai = crate::config::additional_provider("zai").unwrap();
+        let body = json!({ "object": "list", "data": [
+            { "id": "glm-5.3", "object": "model" },
+            { "id": "glm-4.7-flash", "object": "model" },
+            { "id": "glm-4.6v-flash", "object": "model" },
+            { "id": "glm-9-preview", "object": "model" },
+            { "id": "cogview-4", "object": "model" },
+            { "id": "glm-asr-2512", "object": "model" },
+            { "id": "embedding-3", "object": "model" },
+        ] });
+        let listed = additional_models(zai, true, &zai_listing(Some(&body)));
+        assert_eq!(listed.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["zai/glm-5.3", "zai/glm-4.7-flash", "zai/glm-4.6v-flash", "zai/glm-9-preview"]);
+        assert_eq!((listed[0].cost.as_deref(), listed[0].free, listed[0].tools, listed[0].vision), (Some("$1.4 in · $4.4 out / M tokens"), false, Some(true), Some(false)));
+        assert_eq!((listed[1].cost.as_deref(), listed[1].free), (Some("Free"), true));
+        assert_eq!(listed[1].request_id("zai"), zai.default_model);
+        assert_eq!((listed[2].free, listed[2].tools, listed[2].vision), (true, None, Some(true)));
+        assert_eq!((listed[3].cost.clone(), listed[3].free), (None, false), "a model with no known price is never taken for free");
+        // With no list to read, it's the published models.
+        let published = additional_models(zai, true, &zai_listing(None));
+        assert_eq!(published.len(), ZAI_PRICES.len());
+        assert!(published.iter().any(|m| m.request_id("zai") == zai.default_model && m.free));
+    }
+
+    /// Cloudflare's own API says what went wrong in `errors`, not `error`.
+    #[test]
+    fn cloudflare_errors_are_read() {
+        let body = r#"{"success":false,"errors":[{"code":10000,"message":"Authentication error"}],"messages":[],"result":null}"#;
+        let res = ureq::http::Response::builder().status(403).body(ureq::Body::builder().data(body)).unwrap();
+        assert_eq!(error_from(res).message, "Authentication error");
+    }
+
+    #[test]
     fn experiential_lists_callable_chat_models_and_free_promos() {
         let exp = crate::config::additional_provider("experiential").unwrap();
         let data: Vec<Value> = ["gpt-6-luna", "claude-fable-5.2", "clef", "claude-opus-5-batch", "old-model", "chatgpt-image-latest", "glm-5.3-uncensored"].map(|id| json!({ "id": id })).into();
@@ -1272,7 +1445,7 @@ mod tests {
     fn live_experiential_lists_models() {
         let exp = crate::config::additional_provider("experiential").unwrap();
         let mut cfg = crate::config::load_config();
-        cfg.additional = vec![crate::config::LinkedProvider { id: "experiential".into(), key: std::env::var("EXPLABS_API_KEY").ok() }];
+        cfg.additional = vec![crate::config::LinkedProvider { id: "experiential".into(), key: std::env::var("EXPLABS_API_KEY").ok(), account: None }];
         let models = list_additional(&cfg, exp).unwrap();
         println!("{:?}", models.iter().map(|m| (m.request_id("experiential"), m.cost.clone())).collect::<Vec<_>>());
         assert!(models.iter().any(|m| m.request_id("experiential") == exp.default_model), "the default model is gone");
@@ -1283,7 +1456,7 @@ mod tests {
     fn additional_providers_only_get_their_own_keys() {
         let mut cfg = crate::config::load_config();
         cfg.api_key = Some("scout-key".into());
-        cfg.additional = vec![crate::config::LinkedProvider { id: "ovh".into(), key: None }, crate::config::LinkedProvider { id: "google".into(), key: Some("g-key".into()) }];
+        cfg.additional = vec![crate::config::LinkedProvider { id: "ovh".into(), key: None, account: None }, crate::config::LinkedProvider { id: "google".into(), key: Some("g-key".into()), account: None }];
         let ovh = cfg.for_provider("ovh");
         assert_eq!(ovh.api_key, None);
         assert!(ovh.base_url.contains("ovh.net"));
@@ -1317,7 +1490,7 @@ mod tests {
     fn ovh_free_tier_lists_models_and_calls_tools_with_no_key() {
         let ovh = crate::config::additional_provider("ovh").unwrap();
         let mut cfg = crate::config::load_config();
-        cfg.additional = vec![crate::config::LinkedProvider { id: "ovh".into(), key: None }];
+        cfg.additional = vec![crate::config::LinkedProvider { id: "ovh".into(), key: None, account: None }];
         let models = list_additional(&cfg, ovh).unwrap();
         println!("{:?}", models.iter().map(|m| m.request_id("ovh")).collect::<Vec<_>>());
         assert!(models.iter().any(|m| m.request_id("ovh") == ovh.default_model), "the default model is gone");
@@ -1890,6 +2063,12 @@ pub fn stream_chat(cfg: &Config, req: ChatRequest, on: &mut dyn FnMut(Delta), ca
     }
     if crate::config::is_anthropic(&cfg.base_url) {
         body["max_tokens"] = json!(anthropic_max_tokens(&req.model));
+    }
+    // Gentra leaves `stream_options` out for Cloudflare Workers AI, so Scout does too.
+    if cfg.base_url.starts_with("https://api.cloudflare.com/") {
+        if let Some(b) = body.as_object_mut() {
+            b.remove("stream_options");
+        }
     }
     // Cohere takes only "none" and "high", and refuses it on models that don't reason, so it's left to the model there.
     if let Some(e) = req.effort.filter(|_| cfg.base_url != crate::config::COHERE_URL) {

@@ -1,9 +1,9 @@
 // The sign-in pieces, which the first-run screen, the model menu and Settings all share.
 import { useEffect, useRef, useState } from 'react';
-import { act, invoke, type CustomProvider } from './api';
+import { act, invoke, type AdditionalProvider, type CustomProvider } from './api';
 import { t, useTranslation, type TranslationKey } from './i18n';
 import { core, useView } from './store';
-import { Icon, Link, Select, Spinner } from './widgets';
+import { Icon, IconButton, Link, Select, Spinner } from './widgets';
 import scoutClassic from '../../assets/icon.png';
 
 // The notes are keys: render them with t(), at render time (they're translated in the current language).
@@ -11,6 +11,8 @@ export const COPILOT_NOTE: TranslationKey = 'Accounts.copilot_note';
 export const KIRO_NOTE: TranslationKey = 'Accounts.kiro_note';
 export const ANTIGRAVITY_NOTE: TranslationKey = 'Accounts.antigravity_note';
 export const VIBE_NOTE: TranslationKey = 'Accounts.vibe_note';
+export const CODEBUDDY_NOTE: TranslationKey = 'Accounts.codebuddy_note';
+export const MINIMAX_NOTE: TranslationKey = 'Accounts.minimax_note';
 export const CLAUDE_NOTE: TranslationKey = 'Accounts.claude_note';
 export const CODEX_NOTE: TranslationKey = 'Accounts.codex_note';
 export const OPENCODE_WARNING: TranslationKey = 'Accounts.opencode_warning';
@@ -139,6 +141,8 @@ const SIGN_INS: Record<SignInWhich, { name: string; button: TranslationKey }> = 
   kiro: { name: 'Kiro', button: 'Accounts.sign_in_kiro' },
   antigravity: { name: 'Antigravity', button: 'Accounts.sign_in_google' },
   vibe: { name: 'Mistral Vibe', button: 'Accounts.sign_in_mistral' },
+  codebuddy: { name: 'CodeBuddy', button: 'Accounts.sign_in_codebuddy' },
+  minimax: { name: 'MiniMax Code', button: 'Accounts.sign_in_minimax' },
   codex: { name: 'Codex', button: 'Accounts.sign_in_chatgpt' },
   claude: { name: 'Claude Code', button: 'Accounts.sign_in_claude' },
   opencode: { name: 'OpenCode', button: 'Accounts.sign_in_opencode' },
@@ -146,7 +150,7 @@ const SIGN_INS: Record<SignInWhich, { name: string; button: TranslationKey }> = 
   hermes: { name: 'Hermes', button: 'Accounts.sign_in_nous' },
 };
 
-export type SignInWhich = 'copilot' | 'devin' | 'kiro' | 'antigravity' | 'vibe' | 'codex' | 'claude' | 'opencode' | 'grok' | 'hermes';
+export type SignInWhich = 'copilot' | 'devin' | 'kiro' | 'antigravity' | 'vibe' | 'codebuddy' | 'minimax' | 'codex' | 'claude' | 'opencode' | 'grok' | 'hermes';
 
 /** The sign-in button, or the code and the download's progress while it's going on. */
 export function SignInEntry({ which, compact = false }: { which: SignInWhich; compact?: boolean }) {
@@ -211,10 +215,76 @@ export function SetupSquares({ which }: { which: SignInWhich }) {
 function AdditionalKey({ id }: { id: string }) {
   const { t } = useTranslation();
   const a = core.get().statics.additionalProviders.find((p) => p.id === id)!;
+  if (a.accountHint) return <AccountKey a={a} />;
   return (
     <div className="stack">
       <Link href={a.keyUrl} className="small">{a.keyLink}</Link>
       <KeyField hint={a.keyHint} button={t('Accounts.save_key')} onSave={(key) => act('linkAdditional', { id, key })} />
+    </div>
+  );
+}
+
+/** The key of a provider that also needs the account it belongs to (Cloudflare Workers AI). Both are saved together. */
+function AccountKey({ a }: { a: AdditionalProvider }) {
+  const { t } = useTranslation();
+  const [account, setAccount] = useState('');
+  const [key, setKey] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const ready = !!account.trim() && !!key.trim();
+  const save = () => {
+    if (!ready) return;
+    setError(null);
+    invoke('act', { action: { type: 'linkAdditional', id: a.id, key: key.trim(), account: account.trim() } })
+      .then(() => { setAccount(''); setKey(''); }, (e) => setError(String(e)));
+  };
+  const onEnter = (e: React.KeyboardEvent) => e.key === 'Enter' && save();
+  return (
+    <div className="stack">
+      <Link href={a.keyUrl} className="small">{a.keyLink}</Link>
+      <input className="input" placeholder={a.accountHint} value={account} spellCheck={false} onChange={(e) => setAccount(e.target.value)} onKeyDown={onEnter} />
+      <input className="input" type="password" placeholder={a.keyHint} value={key} onChange={(e) => setKey(e.target.value)} onKeyDown={onEnter} />
+      <button type="button" className="button wide" disabled={!ready} onClick={save}>{t('Accounts.save_key')}</button>
+      {error && <div className="red small">{error}</div>}
+    </div>
+  );
+}
+
+/** The providers whose key note was closed, which is remembered on this PC. */
+const KEY_NOTES_CLOSED = 'scout.keyNotesClosed';
+function closedKeyNotes(): string[] {
+  try {
+    const list: unknown = JSON.parse(localStorage.getItem(KEY_NOTES_CLOSED) ?? '[]');
+    return Array.isArray(list) ? list.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * What a key adds to a provider that works without one (OVH Cloud: logging in for a key raises its limits). It's shown
+ * until the user closes it, once, wherever it shows: the provider's page in the model menu and in Settings.
+ */
+export function KeyNote({ id }: { id: string }) {
+  const { t } = useTranslation();
+  const a = core.get().statics.additionalProviders.find((p) => p.id === id);
+  const [closed, setClosed] = useState(() => closedKeyNotes().includes(id));
+  if (!a?.keyNote || closed) return null;
+  const close = () => {
+    setClosed(true);
+    try {
+      localStorage.setItem(KEY_NOTES_CLOSED, JSON.stringify([...new Set([...closedKeyNotes(), id])]));
+    } catch {
+      // Closed for this run only.
+    }
+  };
+  return (
+    <div className="card-note menu-tip">
+      <div className="row">
+        <b className="strong grow small">{t('Accounts.key_note_title', { name: a.name })}</b>
+        <IconButton icon="close" tip={t('ModelMenu.got_it')} size={22} onClick={close} />
+      </div>
+      <div className="small dim">{a.keyNote}</div>
+      <Link href={a.keyUrl} className="small">{a.keyLink}</Link>
     </div>
   );
 }
@@ -417,42 +487,27 @@ export function CustomProviderDetails({ p, masked }: { p: CustomProvider; masked
   );
 }
 
-/** Every additional provider not linked yet, and how to link it. */
 /** Shown where OpenRouter or an additional provider is linked: their API-key models only run inside a custom agent. */
 export const AGENT_ONLY_NOTE: TranslationKey = 'Accounts.agent_only_note';
 
-export function AdditionalOptions() {
+/**
+ * Linking one additional provider: what it is, then its key, or one button when it needs none. `keyFirst` puts the
+ * key above the rest, for onboarding's setup cards, where a long note would push it out of sight.
+ */
+export function AdditionalEntry({ id, keyFirst = false }: { id: string; keyFirst?: boolean }) {
   const { t } = useTranslation();
-  const { additional } = useView('cfg');
-  const providers = core.get().statics.additionalProviders;
+  const a = core.get().statics.additionalProviders.find((p) => p.id === id);
+  if (!a) return null;
+  const note = <div className="small dim">{a.note}</div>;
   return (
-    <div className="stack">
+    <>
+      {!(keyFirst && a.needsKey) && note}
+      {a.needsKey
+        ? <AdditionalKey id={a.id} />
+        : <button type="button" className="button wide" onClick={() => act('linkAdditional', { id: a.id, key: null })}>{t('Accounts.use_for_free', { name: a.name })}</button>}
+      {keyFirst && a.needsKey && note}
+      {!keyFirst && <KeyNote id={a.id} />}
       <div className="small dim">{t(AGENT_ONLY_NOTE)}</div>
-      {providers.filter((a) => !additional.some((l) => l.id === a.id)).map((a) => {
-        const status = providerStatus(a.id);
-        return (
-          <div key={a.id} className="provider-card">
-            <div className="row">
-              <img className="logo" src={logo(a.id)} width={18} height={18} alt="" />
-              <b className="strong grow">{a.name}</b>
-              <span className={`badge ${status === 'Paid' ? 'paid' : ''}`}>{statusLabel(status)}</span>
-            </div>
-            <div className="small dim">{a.note}</div>
-            {a.needsKey
-              ? <AdditionalKey id={a.id} />
-              : <button type="button" className="button wide" onClick={() => act('linkAdditional', { id: a.id, key: null })}>{t('Accounts.use_for_free', { name: a.name })}</button>}
-          </div>
-        );
-      })}
-      <div className="provider-card">
-        <div className="row">
-          <img className="logo" src={letterIcon('+')} width={18} height={18} alt="" />
-          <b className="strong grow">{t('Accounts.your_own_provider')}</b>
-          <span className="badge">{t('Accounts.badge_openai_anthropic')}</span>
-        </div>
-        <div className="small dim">{t(CUSTOM_NOTE)}</div>
-        <CustomProviderForm />
-      </div>
-    </div>
+    </>
   );
 }

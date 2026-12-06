@@ -4,7 +4,7 @@ import { closeGame } from './Games';
 import { closeMusic } from './Music';
 import { AgentRouterPanel, ModelList } from './ModelMenu';
 import { ProviderQuotas } from './Quota';
-import { AdditionalKey, statusLabel, CUSTOM_NEW, CUSTOM_NOTE, CustomProviderDetails, CustomProviderForm, BrowserEntry, CLAUDE_NOTE, CODEX_NOTE, COPILOT_NOTE, DEVIN_NOTE, GROK_NOTE, GUEST_NOTE, GrokEntry, GuestEntry, GrokKeyEntry, HERMES_NOTE, HermesEntry, HermesKeyEntry, KIRO_NOTE, ANTIGRAVITY_NOTE, VIBE_NOTE, KeyField, NvidiaEntry, logo, OPENCODE_NOTE, OpencodeEntry, providerStatus, SignInEntry } from './Accounts';
+import { AdditionalKey, KeyNote, statusLabel, CUSTOM_NEW, CUSTOM_NOTE, CustomProviderDetails, CustomProviderForm, BrowserEntry, CLAUDE_NOTE, CODEX_NOTE, COPILOT_NOTE, DEVIN_NOTE, GROK_NOTE, GUEST_NOTE, GrokEntry, GuestEntry, GrokKeyEntry, HERMES_NOTE, HermesEntry, HermesKeyEntry, KIRO_NOTE, ANTIGRAVITY_NOTE, VIBE_NOTE, CODEBUDDY_NOTE, MINIMAX_NOTE, KeyField, NvidiaEntry, logo, OPENCODE_NOTE, OpencodeEntry, providerStatus, SignInEntry } from './Accounts';
 import { ui, useCore, useUi, useView, type SettingsTab } from './store';
 import { themeName, themeNote, BACKGROUNDS, ELEMENTS, MATERIALS, getMaterialError, setTheme, useTheme } from './theme';
 import { LOGOS, logoName, ScoutLogo, logoSvg } from './logo';
@@ -21,10 +21,10 @@ const TABS: { id: SettingsTab; title: TranslationKey; icon: string; group: strin
   { id: 'appearance', title: 'Settings.tab_appearance' as TranslationKey, icon: 'palette', group: 'General', keywords: 'appearance theme themes colors colours background dark black midnight forest mocha plum buttons look style language interface translation logo material glass mica hidden games game 2048 chess flappy bird scout dash runner play fun waiting music mp3 soundcloud audio song player' },
   { id: 'preferences', title: 'Settings.tab_preferences' as TranslationKey, icon: 'sliders', group: 'General', keywords: 'preferences notifications alerts taskbar flash toast windows attention discord rich presence profile status share activity explore explorer sub-agent subagent search research free qwen save plan tokens limits cheaper scoutmote remote control browser web phone away online computer pc privacy analytics telemetry usage data tracking posthog statistics opt out close closing quit exit confirm ask language reply replies responses russian english' },
   { id: 'agents', title: 'Settings.tab_agents' as TranslationKey, icon: 'chat', group: 'General', keywords: 'agents agent local access commands pc computer auto accept approve ask browser openrouter key memory epsilon' },
-  { id: 'providers', title: 'Settings.tab_providers' as TranslationKey, icon: 'layers', group: 'Models', keywords: 'providers link unlink connect sign in sign out key claude code codex chatgpt anthropic openai copilot github openrouter nvidia opencode grok xai hermes nous devin kiro antigravity google gemini mistral vibe devstral kilo models local llama llama.cpp gguf gpu offload offline ollama tools small model chatbots chatbot web connector link mcp claude.ai cursor claude desktop' },
+  { id: 'providers', title: 'Settings.tab_providers' as TranslationKey, icon: 'layers', group: 'Models', keywords: 'providers link unlink connect sign in sign out key claude code codex chatgpt anthropic openai copilot github openrouter nvidia opencode grok xai hermes nous devin kiro antigravity google gemini mistral vibe devstral codebuddy tencent minimax mcode kilo models local llama llama.cpp gguf gpu offload offline ollama tools small model chatbots chatbot web connector link mcp claude.ai cursor claude desktop' },
   { id: 'router', title: 'Settings.tab_router' as TranslationKey, icon: 'route', group: 'Models', keywords: 'custom agents agent router routing route fallback fallbacks backup fails failed error retry jev rate limit 429 provider models intelligence tier' },
   { id: 'skills', title: 'Settings.tab_skills' as TranslationKey, icon: 'file', group: 'Tools', keywords: 'skills upload directory skills.sh install instructions @ mention' },
-  { id: 'mcp', title: 'Settings.tab_mcp' as TranslationKey, icon: 'terminal', group: 'Tools', keywords: 'mcp servers custom tools connect add command url http stdio integrations roblox studio blender luau 3d' },
+  { id: 'mcp', title: 'Settings.tab_mcp' as TranslationKey, icon: 'terminal', group: 'Tools', keywords: 'mcp servers custom tools connect add command url http stdio integrations roblox studio blender luau 3d obsidian vault notes markdown meshy 3d models figma design sfxmint sound effects sfx audio' },
   { id: 'account', title: 'Settings.tab_account' as TranslationKey, icon: 'user', group: 'Scout', keywords: 'account scoutcode sign in sign out login key username billing rewards daily streak claim referral referrals invite code bonus credit season scout points battle pass tiers scoutpass' },
   { id: 'updates', title: 'Settings.tab_updates' as TranslationKey, icon: 'download', group: 'Scout', keywords: 'updates version upgrade download restart release notes about' },
   { id: 'logs', title: 'Settings.tab_logs' as TranslationKey, icon: 'files', group: 'Scout', keywords: 'logs log crash crashed crashes error errors bug report debug diagnostics support copy save session' },
@@ -863,7 +863,7 @@ function OpenRouterKeys() {
   );
 }
 
-type OwnWhich = 'copilot' | 'devin' | 'kiro' | 'antigravity' | 'vibe' | 'codex' | 'claude';
+type OwnWhich = 'copilot' | 'devin' | 'kiro' | 'antigravity' | 'vibe' | 'codebuddy' | 'minimax' | 'codex' | 'claude';
 
 function OwnAccount({ which, title, note, who, planText, planUrl }: { which: OwnWhich; title: string; note: string; who: string | null; planText: string; planUrl: string }) {
   const { t } = useTranslation();
@@ -1058,6 +1058,8 @@ function Providers() {
     own('kiro', 'Kiro', t(KIRO_NOTE), cfg.kiro, t('Settings.see_kiro_plans')),
     own('antigravity', 'Antigravity', t(ANTIGRAVITY_NOTE), cfg.antigravity, t('Settings.open_antigravity')),
     own('vibe', 'Mistral Vibe', t(VIBE_NOTE), cfg.vibe, t('Settings.open_mistral_console')),
+    own('codebuddy', 'CodeBuddy', t(CODEBUDDY_NOTE), cfg.codebuddy, t('Settings.see_codebuddy_plans')),
+    own('minimax', 'MiniMax Code', t(MINIMAX_NOTE), cfg.minimax, t('Settings.see_minimax_plans')),
     ...additionalProviders.map((a): ProviderEntry => {
       const l = cfg.additional.find((x) => x.id === a.id);
       if (a.custom) {
@@ -1072,6 +1074,7 @@ function Providers() {
               <>
                 {keyRow(l.masked ? t('Settings.provider_key', { name: a.name }) : t('Settings.free_no_key'), l.masked ?? t('Settings.add_key_higher_limits'), () => act('unlinkAdditional', { id: a.id }))}
                 {/* Linked without a key, so one is only for higher limits. */}
+                {!l.masked && <div className="field-420"><KeyNote id={a.id} /></div>}
                 {!l.masked && <div className="field-420"><AdditionalKey id={a.id} /></div>}
               </>
             ) : a.needsKey
@@ -1224,7 +1227,18 @@ function Step({ n, children }: { n: number; children: ReactNode }) {
   return <li className="mcp-app-step" value={n}>{children}</li>;
 }
 
-/** Roblox Studio and Blender: set up in a click, or step by step, then shown with their server's state. */
+type AppId = McpIntegration['id'];
+/** What Settings says about each app. `full`: its first button does everything Scout can, unlike only adding the server. */
+const MCP_APPS: Record<AppId, { about: TranslationKey; missing?: TranslationKey; unsupported?: TranslationKey; autoNote?: TranslationKey; full: boolean }> = {
+  roblox: { about: 'Settings.mcpi_roblox_about', missing: 'Settings.mcpi_roblox_missing', unsupported: 'Settings.mcpi_unsupported', full: false },
+  blender: { about: 'Settings.mcpi_blender_about', autoNote: 'Settings.mcpi_blender_auto_note', full: true },
+  obsidian: { about: 'Settings.mcpi_obsidian_about', missing: 'Settings.mcpi_obsidian_missing', autoNote: 'Settings.mcpi_obsidian_auto_note', full: true },
+  meshy: { about: 'Settings.mcpi_meshy_about', full: false },
+  figma: { about: 'Settings.mcpi_figma_about', missing: 'Settings.mcpi_figma_missing', unsupported: 'Settings.mcpi_figma_unsupported', full: false },
+  sfxmint: { about: 'Settings.mcpi_sfxmint_about', full: false },
+};
+
+/** Roblox Studio, Blender, Obsidian, Meshy, Figma and SFXMint: set up in a click, or step by step, then shown with their server's state. */
 export function McpApps({ servers }: { servers: McpServer[] }) {
   const { t } = useTranslation();
   const [apps, setApps] = useState<McpIntegration[] | null>(null);
@@ -1240,61 +1254,90 @@ export function McpApps({ servers }: { servers: McpServer[] }) {
       .then((text) => setNotes((n) => ({ ...n, [id]: { ok: true, text } })), (e) => setNotes((n) => ({ ...n, [id]: { ok: false, text: String(e) } })))
       .finally(() => { setBusy(null); load(); });
   };
-  const about: Record<McpIntegration['id'], { icon: string; text: string }> = {
-    roblox: { icon: 'game', text: t('Settings.mcpi_roblox_about') },
-    blender: { icon: 'palette', text: t('Settings.mcpi_blender_about') },
-  };
   const state = (a: McpIntegration): string => {
     const s = servers.find((x) => x.name === a.name);
+    const app = MCP_APPS[a.id];
     if (a.setUp && s) return McpStateLine(s, t);
-    if (!a.supported) return t('Settings.mcpi_unsupported');
-    if (a.id === 'roblox') return a.found ? t('Settings.mcpi_ready') : t('Settings.mcpi_roblox_missing');
-    return a.found ? `${a.detail} · ${t('Settings.mcpi_ready')}` : a.detail ?? '';
+    if (!a.supported) return t(app.unsupported ?? 'Settings.mcpi_unsupported');
+    if (a.found) return a.detail ? `${a.detail} · ${t('Settings.mcpi_ready')}` : t('Settings.mcpi_ready');
+    return app.missing ? t(app.missing) : a.detail ?? '';
   };
   const scoutButton = (a: McpIntegration) => (
     <button type="button" className="button" disabled={busy !== null} onClick={() => install(a.id, false)}>
-      {a.id === 'roblox' ? t('Settings.mcpi_add') : t('Settings.mcpi_setup_scout')}
+      {MCP_APPS[a.id].full ? t('Settings.mcpi_setup_scout') : t('Settings.mcpi_add')}
     </button>
   );
+  const addStep = (a: McpIntegration, n: number) => <Step n={n}><span>{t('Settings.mcpi_add_step', { name: a.name })}</span> {scoutButton(a)}</Step>;
+  const guide = (a: McpIntegration): ReactNode => {
+    switch (a.id) {
+      case 'roblox': return (
+        <>
+          <Step n={1}>{t('Settings.mcpi_roblox_step1')}</Step>
+          <Step n={2}>{t('Settings.mcpi_roblox_step2')}</Step>
+          <Step n={3}><span>{t('Settings.mcpi_roblox_step3')}</span> {scoutButton(a)}</Step>
+          <Step n={4}>{t('Settings.mcpi_roblox_step4')}</Step>
+        </>
+      );
+      case 'blender': return (
+        <>
+          <Step n={1}>{t('Settings.mcpi_blender_step1')}</Step>
+          <Step n={2}>{t('Settings.mcpi_blender_step2')}</Step>
+          <Step n={3}>{t('Settings.mcpi_blender_step3')} <code>https://lab.blender.org/</code></Step>
+          <Step n={4}><span>{t('Settings.mcpi_blender_step4')}</span> {scoutButton(a)}</Step>
+          <Step n={5}>{t('Settings.mcpi_blender_step5')}</Step>
+        </>
+      );
+      case 'obsidian': return (
+        <>
+          <Step n={1}>{t('Settings.mcpi_obsidian_step1')}</Step>
+          {addStep(a, 2)}
+          <Step n={3}>{t('Settings.mcpi_obsidian_step3')}</Step>
+        </>
+      );
+      case 'meshy': return (
+        <>
+          <Step n={1}>{t('Settings.mcpi_meshy_step1')}</Step>
+          {addStep(a, 2)}
+          <Step n={3}>{t('Settings.mcpi_meshy_step3')}</Step>
+        </>
+      );
+      case 'figma': return (
+        <>
+          <Step n={1}>{t('Settings.mcpi_figma_step1')}</Step>
+          <Step n={2}>{t('Settings.mcpi_figma_step2')}</Step>
+          {addStep(a, 3)}
+          <Step n={4}>{t('Settings.mcpi_figma_step4')}</Step>
+        </>
+      );
+      case 'sfxmint': return (
+        <>
+          {addStep(a, 1)}
+          <Step n={2}>{t('Settings.mcpi_sfxmint_step2')}</Step>
+        </>
+      );
+    }
+  };
   return (
     <div className="stack">
       <Part title={t('Settings.mcpi_title')} sub={t('Settings.mcpi_sub')} icon="sparkle" />
       {!apps && <p className="small dim">{t('Settings.mcpi_checking')}</p>}
       {apps?.map((a) => {
         const note = notes[a.id];
+        const app = MCP_APPS[a.id];
         return (
           <div key={a.id} className="card-note">
-            <SettingRow title={a.name.replace('_', ' ')} sub={`${about[a.id].text}
+            <SettingRow title={a.name.replace('_', ' ')} sub={`${t(app.about)}
 ${busy === a.id ? t('Settings.mcpi_working') : state(a)}`}>
               <button type="button" className="button primary" disabled={!a.supported || busy !== null} onClick={() => install(a.id, true)}>
-                {a.setUp ? t('Settings.mcpi_redo') : t('Settings.mcpi_auto')}
+                {a.setUp ? t('Settings.mcpi_redo') : app.full || a.id === 'roblox' ? t('Settings.mcpi_auto') : t('Settings.mcpi_add')}
               </button>
               <button type="button" className="button" disabled={!a.supported} onClick={() => setSteps(steps === a.id ? null : a.id)}>
                 {steps === a.id ? t('Settings.mcpi_hide_steps') : t('Settings.mcpi_guided')}
               </button>
             </SettingRow>
-            {a.id === 'blender' && !a.setUp && <div className="tiny dim">{t('Settings.mcpi_blender_auto_note')}</div>}
+            {app.autoNote && !a.setUp && <div className="tiny dim">{t(app.autoNote)}</div>}
             {note?.text && <div className={`small ${note.ok ? '' : 'red'}`}>{note.text}</div>}
-            {steps === a.id && (
-              <ol className="mcp-app-steps small">
-                {a.id === 'roblox' ? (
-                  <>
-                    <Step n={1}>{t('Settings.mcpi_roblox_step1')}</Step>
-                    <Step n={2}>{t('Settings.mcpi_roblox_step2')}</Step>
-                    <Step n={3}><span>{t('Settings.mcpi_roblox_step3')}</span> {scoutButton(a)}</Step>
-                    <Step n={4}>{t('Settings.mcpi_roblox_step4')}</Step>
-                  </>
-                ) : (
-                  <>
-                    <Step n={1}>{t('Settings.mcpi_blender_step1')}</Step>
-                    <Step n={2}>{t('Settings.mcpi_blender_step2')}</Step>
-                    <Step n={3}>{t('Settings.mcpi_blender_step3')} <code>https://lab.blender.org/</code></Step>
-                    <Step n={4}><span>{t('Settings.mcpi_blender_step4')}</span> {scoutButton(a)}</Step>
-                    <Step n={5}>{t('Settings.mcpi_blender_step5')}</Step>
-                  </>
-                )}
-              </ol>
-            )}
+            {steps === a.id && <ol className="mcp-app-steps small">{guide(a)}</ol>}
           </div>
         );
       })}

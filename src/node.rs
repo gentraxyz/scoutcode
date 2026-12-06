@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// Node's version. It only changes with a Scout release: see "Codex and Claude Code" in docs/providers.md.
-const VERSION: &str = "24.22.2";
+pub const VERSION: &str = "24.22.2";
 /// The SHA-256 of each platform's archive at that version, from nodejs.org's SHASUMS256.txt.
 const PACKAGES: [(&str, &str); 6] = [
     ("win-x64.zip", "ca1bff5d8ead13c9f2ea404a176db46bd430704d5b5113734049fa365e7799e2"),

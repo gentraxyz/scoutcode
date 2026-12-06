@@ -29,6 +29,11 @@ pub struct AdditionalProvider {
     pub key_url: &'static str,
     pub key_link: &'static str,
     pub key_hint: &'static str,
+    /// What it needs besides the key, as that field's hint: the account the key belongs to, which stands for
+    /// "{account}" in `url`. Empty for a provider that needs only a key.
+    pub account_hint: &'static str,
+    /// What a key adds, for a provider that works without one. Shown once, until the user closes it. Empty for the rest.
+    pub key_note: &'static str,
     /// What to start on when there's nothing else to run on, if it's still listed.
     pub default_model: &'static str,
     /// The API it speaks.
@@ -87,6 +92,8 @@ pub fn set_custom(list: &[CustomProvider]) {
                     key_url: "",
                     key_link: "",
                     key_hint: "",
+                    account_hint: "",
+                    key_note: "",
                     default_model: "",
                     kind: c.kind,
                     custom: true,
@@ -114,7 +121,7 @@ pub fn new_custom_id() -> String {
     format!("custom-{}", b.iter().map(|x| format!("{x:02x}")).collect::<String>())
 }
 
-pub static ADDITIONAL: [AdditionalProvider; 5] = [
+pub static ADDITIONAL: [AdditionalProvider; 7] = [
     AdditionalProvider {
         id: "ovh",
         name: "OVH Cloud",
@@ -124,6 +131,8 @@ pub static ADDITIONAL: [AdditionalProvider; 5] = [
         key_url: "https://www.ovhcloud.com/en/public-cloud/ai-endpoints/",
         key_link: "Get a key from OVH Cloud",
         key_hint: "OVH AI Endpoints key",
+        account_hint: "",
+        key_note: "OVH Cloud works with no login. If you log in to OVH Cloud and add an AI Endpoints key in Settings > Providers, it allows 400 requests a minute per model instead of 2. The key needs a Public Cloud project with a payment method, and OVH bills what it uses.",
         default_model: "Qwen3.8-27B",
         kind: ApiKind::Openai,
         custom: false,
@@ -137,6 +146,8 @@ pub static ADDITIONAL: [AdditionalProvider; 5] = [
         key_url: "https://aistudio.google.com/apikey",
         key_link: "Make a key in Google AI Studio",
         key_hint: "AIza…",
+        account_hint: "",
+        key_note: "",
         default_model: "gemini-flash-latest",
         kind: ApiKind::Openai,
         custom: false,
@@ -150,6 +161,8 @@ pub static ADDITIONAL: [AdditionalProvider; 5] = [
         key_url: "https://platform.deepseek.com/api_keys",
         key_link: "Make a key on DeepSeek's platform",
         key_hint: "sk-…",
+        account_hint: "",
+        key_note: "",
         default_model: "deepseek-chat",
         kind: ApiKind::Openai,
         custom: false,
@@ -163,6 +176,8 @@ pub static ADDITIONAL: [AdditionalProvider; 5] = [
         key_url: "https://dashboard.cohere.com/api-keys",
         key_link: "Make a key in Cohere's dashboard",
         key_hint: "Cohere API key",
+        account_hint: "",
+        key_note: "",
         default_model: "command-a-03-2025",
         kind: ApiKind::Openai,
         custom: false,
@@ -176,11 +191,64 @@ pub static ADDITIONAL: [AdditionalProvider; 5] = [
         key_url: "https://platform.experientiallabs.ai/settings/api-keys",
         key_link: "Make a key on Experiential Labs",
         key_hint: "xpl_…",
+        account_hint: "",
+        key_note: "",
         default_model: "gpt-6-luna",
         kind: ApiKind::Openai,
         custom: false,
     },
+    AdditionalProvider {
+        id: "cloudflare",
+        name: "Cloudflare Workers AI",
+        url: CLOUDFLARE_URL,
+        needs_key: true,
+        note: "Open models on Cloudflare's network, with your own API token and account ID. Every account gets 10,000 Neurons a day for free. Past that, requests fail unless the account is on the Workers Paid plan, which bills them, and a few models only run on a paid plan. Saved on this PC.",
+        key_url: "https://dash.cloudflare.com/?to=/:account/ai/workers-ai",
+        key_link: "Get a token and your account ID in Cloudflare's dashboard (Workers AI > Use REST API)",
+        key_hint: "Workers AI API token",
+        account_hint: "Account ID (32 letters and digits)",
+        key_note: "",
+        default_model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+        kind: ApiKind::Openai,
+        custom: false,
+    },
+    AdditionalProvider {
+        id: "zai",
+        name: "Z.ai API",
+        url: ZAI_URL,
+        needs_key: true,
+        note: "Z.ai's GLM models, with your own key. A few Flash models are free, such as GLM-4.7-Flash, and the rest are billed from your Z.ai balance. The GLM Coding Plan isn't used here: it has its own endpoint. Saved on this PC.",
+        key_url: "https://z.ai/manage-apikey/apikey-list",
+        key_link: "Make a key on Z.ai",
+        key_hint: "Z.ai API key",
+        account_hint: "",
+        key_note: "",
+        default_model: "glm-4.7-flash",
+        kind: ApiKind::Openai,
+        custom: false,
+    },
 ];
+
+/// Cloudflare Workers AI's OpenAI-compatible API, which names the account in its address. Its model list is the
+/// account's catalog, beside it at `.../ai/models/search`.
+pub const CLOUDFLARE_URL: &str = "https://api.cloudflare.com/client/v4/accounts/{account}/ai/v1";
+
+/// Z.ai's general API. The GLM Coding Plan has another (`/api/coding/paas/v4`), which Scout doesn't use.
+pub const ZAI_URL: &str = "https://api.z.ai/api/paas/v4";
+
+/// The account to save with a provider's key: None for a provider that needs only a key. Cloudflare's goes into the
+/// address of every request, so it's only ever its 32 hex digits.
+pub fn account_for(a: &AdditionalProvider, account: Option<&str>) -> Result<Option<String>, String> {
+    if a.account_hint.is_empty() {
+        return Ok(None);
+    }
+    let id = account.unwrap_or_default().trim().to_lowercase();
+    if id.len() == 32 && id.chars().all(|c| c.is_ascii_hexdigit()) {
+        Ok(Some(id))
+    } else {
+        Err(format!("That isn't an account ID for {}. It's 32 letters and digits, such as 023e105f4ecef8ad9ca31a8372d0c353.", a.name))
+    }
+}
 
 /// Experiential Labs' OpenAI-compatible API. Its `/v1/models` has only ids, so names, prices and capabilities come from
 /// its public catalog at `EXPERIENTIAL_CATALOG_URL`.
@@ -200,6 +268,9 @@ pub fn additional_provider(id: &str) -> Option<&'static AdditionalProvider> {
 pub struct LinkedProvider {
     pub id: String,
     pub key: Option<String>,
+    /// The account the key belongs to, for a provider whose address names it (`AdditionalProvider::account_hint`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
 }
 
 /// The Scout Enterprise team the signed-in account is in, as the server says (GET /api/account/team). It holds no keys:
@@ -288,6 +359,10 @@ pub struct Config {
     pub antigravity_enabled: bool,
     /// The user has signed in to Mistral Vibe here. Its CLI keeps the key; Scout never sees it.
     pub vibe_enabled: bool,
+    /// The user has signed in to Tencent CodeBuddy here. Its CLI keeps the login; Scout never sees it.
+    pub codebuddy_enabled: bool,
+    /// The user has signed in to MiniMax Code here. Its CLI keeps the login; Scout never sees it.
+    pub minimax_enabled: bool,
     /// The user has signed in to Codex here. Its CLI keeps the token; Scout never sees it.
     pub codex_enabled: bool,
     /// The user has signed in to Claude Code here. Its CLI keeps the token; Scout never sees it.
@@ -310,7 +385,7 @@ pub struct Config {
     pub additional: Vec<LinkedProvider>,
     /// The providers the user added themselves. Each is also in `additional`, with its key.
     pub custom_providers: Vec<CustomProvider>,
-    /// Where the chosen model runs: "scoutcode", "openrouter", "nvidia", "kilo", "copilot", "devin", "kiro", "antigravity", "vibe", "codex", "claude", "opencode", "grok", "hermes" or an additional provider's id. The model is that provider's id for it.
+    /// Where the chosen model runs: "scoutcode", "openrouter", "nvidia", "kilo", "copilot", "devin", "kiro", "antigravity", "vibe", "codebuddy", "minimax", "codex", "claude", "opencode", "grok", "hermes" or an additional provider's id. The model is that provider's id for it.
     pub provider: String,
     /// Who the key belongs to, for the sidebar. Saved at sign-in and refreshed from the model list.
     pub username: Option<String>,
@@ -694,6 +769,8 @@ pub fn load_config() -> Config {
         kiro_enabled: s.get("kiroEnabled").and_then(Value::as_bool).unwrap_or(false),
         antigravity_enabled: s.get("antigravityEnabled").and_then(Value::as_bool).unwrap_or(false),
         vibe_enabled: s.get("vibeEnabled").and_then(Value::as_bool).unwrap_or(false),
+        codebuddy_enabled: s.get("codebuddyEnabled").and_then(Value::as_bool).unwrap_or(false),
+        minimax_enabled: s.get("minimaxEnabled").and_then(Value::as_bool).unwrap_or(false),
         codex_enabled: s.get("codexEnabled").and_then(Value::as_bool).unwrap_or(false),
         claude_enabled: s.get("claudeEnabled").and_then(Value::as_bool).unwrap_or(false),
         opencode_enabled: s.get("opencodeEnabled").and_then(Value::as_bool).unwrap_or(false),
@@ -801,7 +878,7 @@ impl Config {
 
     /// Whether Kilo is the only provider there's a way to use.
     pub fn only_kilo(&self) -> bool {
-        self.team.is_none() && self.kilo_on() && self.api_key.is_none() && !self.guest && self.openrouter_keys.is_empty() && self.nvidia_key.is_none() && self.copilot_token.is_none() && !self.devin_enabled && !self.kiro_enabled && !self.antigravity_enabled && !self.vibe_enabled && !self.codex_enabled && !self.claude_enabled && !self.opencode_enabled && !self.grok_on() && !self.hermes_on() && self.additional.is_empty() && self.local.models.is_empty()
+        self.team.is_none() && self.kilo_on() && self.api_key.is_none() && !self.guest && self.openrouter_keys.is_empty() && self.nvidia_key.is_none() && self.copilot_token.is_none() && !self.devin_enabled && !self.kiro_enabled && !self.antigravity_enabled && !self.vibe_enabled && !self.codebuddy_enabled && !self.minimax_enabled && !self.codex_enabled && !self.claude_enabled && !self.opencode_enabled && !self.grok_on() && !self.hermes_on() && self.additional.is_empty() && self.local.models.is_empty()
     }
 
     /// Whether requests to ScoutCode go without an account.
@@ -839,8 +916,9 @@ impl Config {
             c.base_url = HERMES_URL.to_string();
             c.api_key = self.hermes_key.clone();
         } else if let Some(a) = additional_provider(provider) {
-            c.base_url = a.url.to_string();
-            c.api_key = self.linked(a.id).and_then(|l| l.key.clone());
+            let linked = self.linked(a.id);
+            c.base_url = a.url.replace("{account}", linked.and_then(|l| l.account.as_deref()).unwrap_or_default());
+            c.api_key = linked.and_then(|l| l.key.clone());
         } else if provider == crate::local::PROVIDER {
             // llama-server's port is only known once it runs: see `Agent::request`. It takes no key.
             c.base_url = String::new();
@@ -873,6 +951,8 @@ impl Config {
         self.kiro_enabled = other.kiro_enabled;
         self.antigravity_enabled = other.antigravity_enabled;
         self.vibe_enabled = other.vibe_enabled;
+        self.codebuddy_enabled = other.codebuddy_enabled;
+        self.minimax_enabled = other.minimax_enabled;
         self.codex_enabled = other.codex_enabled;
         self.claude_enabled = other.claude_enabled;
         self.opencode_enabled = other.opencode_enabled;
@@ -893,7 +973,7 @@ impl Config {
 
     /// Whether there's no provider at all to run models on, so the window asks the user to set one up.
     pub fn nothing_to_run_on(&self) -> bool {
-        self.team.is_none() && self.api_key.is_none() && !self.guest && self.openrouter_keys.is_empty() && self.nvidia_key.is_none() && !self.kilo_on() && self.copilot_token.is_none() && !self.devin_enabled && !self.kiro_enabled && !self.antigravity_enabled && !self.vibe_enabled && !self.codex_enabled && !self.claude_enabled && !self.opencode_enabled && !self.grok_on() && !self.hermes_on() && self.additional.is_empty() && !self.local_on()
+        self.team.is_none() && self.api_key.is_none() && !self.guest && self.openrouter_keys.is_empty() && self.nvidia_key.is_none() && !self.kilo_on() && self.copilot_token.is_none() && !self.devin_enabled && !self.kiro_enabled && !self.antigravity_enabled && !self.vibe_enabled && !self.codebuddy_enabled && !self.minimax_enabled && !self.codex_enabled && !self.claude_enabled && !self.opencode_enabled && !self.grok_on() && !self.hermes_on() && self.additional.is_empty() && !self.local_on()
     }
 
     /// Whether the user has local models to run.
@@ -1023,12 +1103,33 @@ mod tests {
         assert!(a.custom && a.kind == ApiKind::Anthropic && a.url == "https://api.example.test/v1");
         assert!(is_anthropic("https://api.example.test/v1") && !is_anthropic(NVIDIA_URL));
         cfg.team = None;
-        cfg.additional = vec![LinkedProvider { id: "custom-t1".into(), key: Some("sk-ant".into()) }];
+        cfg.additional = vec![LinkedProvider { id: "custom-t1".into(), key: Some("sk-ant".into()), account: None }];
         let c = cfg.for_provider("custom-t1");
         assert_eq!((c.base_url.as_str(), c.api_key.as_deref()), ("https://api.example.test/v1", Some("sk-ant")));
         assert!(!new_custom_id().contains('/'));
         set_custom(&[]);
         assert!(additional_provider("custom-t1").is_none());
+    }
+
+    /// Cloudflare's address names the account, so the account is saved with the token and checked before it's used.
+    #[test]
+    fn cloudflare_requests_go_to_the_linked_account() {
+        let cloudflare = additional_provider("cloudflare").unwrap();
+        const ACCOUNT: &str = "023e105f4ecef8ad9ca31a8372d0c353";
+        assert_eq!(account_for(cloudflare, Some(" 023E105F4ECEF8AD9CA31A8372D0C353 ")).unwrap().as_deref(), Some(ACCOUNT));
+        for bad in [None, Some(""), Some("my-account"), Some("023e105f4ecef8ad9ca31a8372d0c353/../x"), Some("023e105f4ecef8ad9ca31a8372d0c35")] {
+            assert!(account_for(cloudflare, bad).is_err(), "{bad:?}");
+        }
+        assert_eq!(account_for(additional_provider("zai").unwrap(), Some("anything")).unwrap(), None, "the rest have no account");
+        let mut cfg = load_config();
+        cfg.team = None;
+        cfg.additional = vec![LinkedProvider { id: "cloudflare".into(), key: Some("cf-token".into()), account: Some(ACCOUNT.into()) }, LinkedProvider { id: "zai".into(), key: Some("z-key".into()), account: None }];
+        let c = cfg.for_provider("cloudflare");
+        assert_eq!((c.base_url.as_str(), c.api_key.as_deref()), ("https://api.cloudflare.com/client/v4/accounts/023e105f4ecef8ad9ca31a8372d0c353/ai/v1", Some("cf-token")));
+        let z = cfg.for_provider("zai");
+        assert_eq!((z.base_url.as_str(), z.api_key.as_deref()), (ZAI_URL, Some("z-key")));
+        // What's saved has the account only where there is one, so older versions read the rest as before.
+        assert_eq!(json!(cfg.additional), json!([{ "id": "cloudflare", "key": "cf-token", "account": ACCOUNT }, { "id": "zai", "key": "z-key" }]));
     }
 
     #[test]

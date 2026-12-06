@@ -4,7 +4,7 @@ How Scout connects to each outside provider, what it installs, and how to move e
 download is checked against SHA-256 hashes pinned in the source before anything runs, and everything goes in
 `~/.scoutcode/runtime`.
 
-Providers that run their own agent (Claude Code, Codex, Devin, Kiro, Antigravity, Mistral Vibe, OpenCode and Grok Build) are started one process per turn and spoken
+Providers that run their own agent (Claude Code, Codex, Devin, Kiro, Antigravity, Mistral Vibe, CodeBuddy, MiniMax Code, OpenCode and Grok Build) are started one process per turn and spoken
 to over the [Agent Client Protocol](https://agentclientprotocol.com) (`src/acp.rs`). They bring their own system
 prompt; Scout sends the conversation as text, with the user's saved instructions.
 
@@ -123,6 +123,58 @@ GitHub releases to `~/.scoutcode/runtime/vibe`, and signs in through Mistral AI 
 and `PACKAGES`, read `vibe/acp/agent.py` for changed auth methods or config option ids, and run
 `SCOUT_HOME=<temp> cargo test -- --ignored live_vibe --nocapture`.
 
+## CodeBuddy
+
+Tencent's CodeBuddy Code CLI (`@tencent-ai/codebuddy-code`) comes from npm like Codex and Claude Code: pinned by
+`src/npm/codebuddy/package-lock.json`, installed with scripts off to `~/.scoutcode/runtime/codebuddy` (about 300 MB) and run
+on Scout's own Node with `--acp`. It works in the user's own CodeBuddy account.
+
+- It signs in with ACP's `authenticate`, using its `external` method (CodeBuddy's own browser login, through Google or
+  GitHub). Its `internal`, `iOA` and `selfhosted` methods are for Tencent staff and enterprise installs and are never picked.
+  It's signed in when it can start a session.
+- It keeps the login itself, shared with any other CodeBuddy on the PC. Sign-out runs its `logout`.
+- Models, modes and effort are only set where the session offers them (`acp::start_with`).
+
+**Updating:** take the version from the registry's
+[`codebuddy-code/agent.json`](https://github.com/agentclientprotocol/registry/blob/main/codebuddy-code/agent.json), change
+`src/npm/codebuddy/package.json` and the version in `src/codebuddy.rs`, and run `npm install --package-lock-only
+--ignore-scripts` in `src/npm/codebuddy`.
+
+## MiniMax Code
+
+MiniMax's CLI (`@minimax-ai/code`, `mcode`) comes from npm like Codex and Claude Code: pinned by
+`src/npm/minimax/package-lock.json`, installed with scripts off to `~/.scoutcode/runtime/minimax` (about 310 MB) and run on
+Scout's own Node as `mcode acp`. It works in the user's own MiniMax account, on its credits or plan.
+
+- **Not the registry's package.** The ACP registry lists `@minimax-ai/code-acp`, a launcher that installs the CLI with npm
+  when it first runs, into `~/.minimax-code`, with nothing pinned. Scout installs the CLI itself, so every package is in
+  the lockfile.
+- **The SQLite binding is downloaded apart.** The CLI can't start a session without better-sqlite3's compiled binding,
+  which npm only gets by running better-sqlite3's install script. Scout downloads it from better-sqlite3's GitHub release
+  instead, checked against the hashes in `src/minimax.rs`, and puts it where better-sqlite3 looks. It's built for one
+  Node ABI, so `ABI` and `BINDINGS` change with Node's major version in `src/node.rs` (a test says so).
+- It signs in with its own `mcode login --region global`, which opens the browser and prints the page, as Codex's and
+  Claude Code's logins do. Its ACP sign-in methods are for a terminal or an API key, so they aren't used. Mainland China
+  accounts (`--region cn`) are a separate service and aren't offered.
+- Scout's copy is separate from any other MiniMax Code on the PC: its sign-in, settings and sessions are in
+  `~/.scoutcode/runtime/minimax-home`, through `MINIMAX_DATA_DIR`. Every `MCODE_*`, `MINIMAX_*` and `MAVIS_*` variable
+  from outside is dropped, so an API key or another folder can't take over from the sign-in. A new folder gets a
+  `config.yaml` that asks first (`permissionMode: default`) and turns its data contribution off.
+- **How much it asks is a setting, not a mode.** Its `permissionMode` option is set for each session: `default` (it asks
+  about every tool) unless Scout's mode is Auto (`auto`: it asks about what it finds risky) or Yolo (`bypassPermissions`).
+  When a session doesn't offer the option, only Yolo runs. Plan and one-off answers also use its `plan` mode. The model
+  and `thinkingEffort` are config options too.
+- Sign-out runs its `logout`, which also opens MiniMax's sign-out page in the browser, so the browser is signed out too.
+- It has no call or command to delete a session, so finished sessions stay in its own history in `minimax-home`.
+
+**Updating:** pick the version of `@minimax-ai/code` (the registry's
+[`minimax-code/agent.json`](https://github.com/agentclientprotocol/registry/blob/main/minimax-code/agent.json) names the
+launcher's, which matches), change `src/npm/minimax/package.json` and the version in `src/minimax.rs`, and run
+`npm install --package-lock-only --ignore-scripts` in `src/npm/minimax`. If better-sqlite3 moved, change `SQLITE` and copy
+each binding's `digest` from `https://api.github.com/repos/WiseLibs/better-sqlite3/releases/tags/v<version>`. Then run
+`SCOUT_HOME=<temp> cargo test -- --ignored live_minimax --nocapture`, which installs it and checks that a session gets as
+far as asking for the sign-in. It can't cover signing in or a real turn, which need an account.
+
 ## OpenCode
 
 Settings > Providers or the model menu downloads OpenCode's CLI (about 80 MB, unpacking to about 200 MB, checked against the
@@ -233,6 +285,49 @@ straight to `https://api.deepseek.com/v1`, OpenAI-style, so Scout's tools, permi
 
 There is no DeepSeek Web provider any more. It drove the user's chat.deepseek.com account through the website, and
 DeepSeek bans accounts that do that.
+
+## Cloudflare Workers AI
+
+**Cloudflare Workers AI** is an additional provider like Google AI Studio, with one difference: its address names the
+account, `https://api.cloudflare.com/client/v4/accounts/<account ID>/ai/v1`. So it asks for two things, the account ID
+and an API token with the Workers AI permission (the dashboard's Workers AI > Use REST API shows both), and saves them
+together (`LinkedProvider::account`, `AdditionalProvider::account_hint`). The account ID goes into every request's
+address, so `config::account_for` only takes its 32 hex digits.
+
+- **The model list is the account's catalog** (`GET .../ai/models/search?task=Text%20Generation`), since the
+  OpenAI-compatible API only documents chat and embeddings. `cloudflare_listing` keeps the models whose
+  `function_calling` property is true and reads the context size and the price per million tokens from the others.
+- **Free up to 10,000 Neurons a day** on every account. Past that, requests fail unless the account is on Workers Paid.
+  The prices shown are Cloudflare's, as if nothing were free.
+- **No `stream_options`.** Gentra leaves it out for Cloudflare, so Scout does too.
+- Its errors come as `{"errors": [{"message"}]}`, which `error_from` reads.
+
+**Testing:** `cargo test cloudflare` covers reading the list, the account ID and the address. A real chat needs a
+token: none has been run from Scout yet.
+
+## Z.ai API
+
+**Z.ai API** is an additional provider like Google AI Studio: the user's own key from z.ai, sent to its general API at
+`https://api.z.ai/api/paas/v4`. The GLM Coding Plan has its own endpoint and isn't used.
+
+- **The model list has only ids**, so `zai_listing` adds the prices Z.ai publishes (`ZAI_PRICES`, from
+  docs.z.ai/guides/overview/pricing), which is also how the free models (GLM-4.7-Flash, GLM-4.5-Flash, GLM-4.6V-Flash)
+  are told apart. A model that isn't in the table shows no price and is never called free. Image, video, speech and
+  embedding models are left out.
+- **With no list** (a 404 or 405, which Gentra met on some deployments), the models are the ones in `ZAI_PRICES`.
+
+**Updating:** when Z.ai changes its prices or adds models, change `ZAI_PRICES` here and `ZAI_MODELS` in Gentra
+(`gentrawebsite/src/lib/providers.ts`).
+
+**Testing:** `cargo test zai` covers reading the list. A real chat needs a key: none has been run from Scout yet.
+
+## OVH Cloud
+
+**OVH Cloud** (AI Endpoints) works with no account: 2 requests a minute per model, with no key sent. Logging in to
+OVH Cloud for a key raises that to 400, and needs a Public Cloud project with a payment method that OVH bills. The
+provider's page says so once, in a note the user can close (`AdditionalProvider::key_note`, `KeyNote` in
+`ui/src/Accounts.tsx`; closing it is kept in localStorage, `scout.keyNotesClosed`). The key itself is added in
+Settings > Providers.
 
 ## Browser extension (Claude and Gemini connector setup)
 

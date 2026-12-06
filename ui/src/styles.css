@@ -545,7 +545,6 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline: non
 .uncensored-agree { align-items: flex-start; gap: 8px; }
 .uncensored-agree input { margin-top: 2px; }
 .badge.paid { color: var(--accent); background: color-mix(in srgb, var(--accent) 15%, transparent); }
-.provider-card { border: 1px solid var(--border-hi); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
 .provider-list { display: flex; flex-direction: column; border: 1px solid var(--border-hi); border-radius: 12px; overflow: hidden; }
 .provider-row + .provider-row { border-top: 1px solid var(--border); }
 .provider-head { display: flex; align-items: center; gap: 12px; width: 100%; padding: 11px 14px; text-align: left; color: var(--muted); }

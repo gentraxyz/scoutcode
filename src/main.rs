@@ -28,6 +28,8 @@ mod site;
 mod kiro;
 mod antigravity;
 mod vibe;
+mod codebuddy;
+mod minimax;
 mod local;
 mod logs;
 mod diff;

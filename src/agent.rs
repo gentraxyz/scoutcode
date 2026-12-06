@@ -91,7 +91,7 @@ pub enum Ev {
     Kiro(crate::kiro::Update),
     /// Why Kiro's models couldn't be listed, from the last time the lists were loaded.
     KiroModelsError(Option<String>),
-    /// How setting up Antigravity ("antigravity") or Mistral Vibe ("vibe") and signing in to it is going.
+    /// How setting up Antigravity ("antigravity"), Mistral Vibe ("vibe"), CodeBuddy ("codebuddy") or MiniMax Code ("minimax") and signing in to it is going.
     AcpSignIn(&'static str, crate::kiro::Update),
     /// How setting up Codex ("codex") or Claude Code ("claude") and signing in to it is going.
     AgentSignIn(&'static str, crate::node::Update),
@@ -173,7 +173,7 @@ pub struct Shared {
     pub mode: Mutex<String>,
     /// The id to send to `provider`.
     pub model: Mutex<String>,
-    /// "scoutcode", "openrouter", "nvidia", "kilo", "copilot", "devin", "kiro", "antigravity", "vibe", "codex", "claude", "opencode", "grok", "hermes" or an additional provider's id.
+    /// "scoutcode", "openrouter", "nvidia", "kilo", "copilot", "devin", "kiro", "antigravity", "vibe", "codebuddy", "minimax", "codex", "claude", "opencode", "grok", "hermes" or an additional provider's id.
     pub provider: Mutex<String>,
     pub effort: Mutex<String>,
     pub cancel: Arc<AtomicBool>,
@@ -537,6 +537,28 @@ static VIBE: AcpCli = AcpCli {
     forget: |_| {},
 };
 
+static CODEBUDDY: AcpCli = AcpCli {
+    tool: "codebuddy",
+    name: "CodeBuddy",
+    installed: crate::codebuddy::installed,
+    ensure_runtime: crate::codebuddy::ensure_runtime,
+    start: crate::codebuddy::start,
+    explain: crate::codebuddy::explain,
+    no_reply: "CodeBuddy finished without replying. Try rephrasing, or say \"continue\".",
+    forget: |_| {},
+};
+
+static MINIMAX: AcpCli = AcpCli {
+    tool: "minimax",
+    name: "MiniMax Code",
+    installed: crate::minimax::installed,
+    ensure_runtime: crate::minimax::ensure_runtime,
+    start: crate::minimax::start,
+    explain: crate::minimax::explain,
+    no_reply: "MiniMax Code finished without replying. Try rephrasing, or say \"continue\".",
+    forget: |_| {},
+};
+
 static CODEX: AcpCli = AcpCli {
     tool: "codex",
     name: "Codex",
@@ -731,7 +753,7 @@ impl Agent {
             let content = self.acp_run(&KIRO, messages, false, h)?;
             return Ok(StreamResult { content, ..Default::default() });
         }
-        for cli in [&ANTIGRAVITY, &VIBE, &CODEX, &CLAUDE] {
+        for cli in [&ANTIGRAVITY, &VIBE, &CODEBUDDY, &MINIMAX, &CODEX, &CLAUDE] {
             if provider == cli.tool {
                 let content = self.acp_run(cli, messages, false, h)?;
                 return Ok(StreamResult { content, ..Default::default() });
@@ -2277,7 +2299,7 @@ impl Agent {
             let req = self.session.messages.clone();
             return self.cli_turn(h, |a, h| a.devin_run(&req, true, h));
         }
-        for cli in [&KIRO, &ANTIGRAVITY, &VIBE, &CODEX, &CLAUDE, &OPENCODE, &GROK] {
+        for cli in [&KIRO, &ANTIGRAVITY, &VIBE, &CODEBUDDY, &MINIMAX, &CODEX, &CLAUDE, &OPENCODE, &GROK] {
             if *self.shared.provider.lock().unwrap() == cli.tool {
                 self.session.model = self.shared.model.lock().unwrap().clone();
                 self.session.provider = Some(self.shared.provider.lock().unwrap().clone());

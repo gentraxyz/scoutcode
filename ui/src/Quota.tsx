@@ -8,7 +8,7 @@ import { t, useTranslation, type TranslationKey } from './i18n';
 const HOW: Record<string, 'asks' | 'answers' | 'never'> = {
   scoutcode: 'asks', openrouter: 'asks', claude: 'asks', codex: 'asks', grok: 'asks',
   devin: 'asks', copilot: 'answers', nvidia: 'answers', kilo: 'answers', hermes: 'answers',
-  kiro: 'never', antigravity: 'never', vibe: 'never', opencode: 'never',
+  kiro: 'never', antigravity: 'never', vibe: 'never', codebuddy: 'never', minimax: 'never', opencode: 'never',
 };
 
 const TIERS: Record<string, TranslationKey> = {
@@ -125,13 +125,29 @@ export function FreeLimits({ snapshots, close }: { snapshots: QuotaSnapshot[]; c
   );
 }
 
+const isoMs = (iso: string | null | undefined) => (iso ? Date.parse(iso) : null);
+
+/** The desktop credit a paid ScoutCode model is paid from (its 5-hour window and week), or null for unlimited accounts. */
+function useDesktopCredit(tier: string | null): QuotaSnapshot | null {
+  const { t } = useTranslation();
+  const info = useView('usage').info;
+  if (!info?.cli) return null;
+  const meters: QuotaMeter[] = [{ label: t('Settings.desktop_credit_week_label'), left: info.cli.left, limit: info.cli.limit, unit: 'USD', resetsAt: isoMs(info.cliResetsAt), note: null }];
+  if (info.cliWindow) meters.unshift({ label: t('Settings.five_hour_window'), left: info.cliWindow.left, limit: info.cliWindow.limit, unit: 'USD', resetsAt: isoMs(info.cliWindow.resetsAt), note: null });
+  return { provider: 'scoutcode', account: null, tier, meters, at: Date.now() };
+}
+
 /** The picked provider's plan limit closest to running out, with every meter it has, or null when it hasn't said any.
  *  Scout asks a provider that can say as soon as it's picked, before any chat. */
 export function usePlanLimit(): { top: QuotaMeter; snapshots: QuotaSnapshot[] } | null {
   const { provider } = useView('model');
   const quotas = useView('quotas');
-  const mine = quotas.filter((s) => s.provider === provider);
-  const known = mine.length > 0;
+  const free = useCurrentFree();
+  const said = quotas.filter((s) => s.provider === provider);
+  const credit = useDesktopCredit(said[0]?.tier ?? null);
+  // Free requests don't pay for a paid ScoutCode model, so showing them would say "5,000 of 5,000 left" while it's refused.
+  const mine = provider === 'scoutcode' && !free && credit ? [credit] : said;
+  const known = said.length > 0;
   useEffect(() => {
     if (HOW[provider] === 'asks' && !known) act('quotaRefresh');
   }, [provider, known]);
@@ -249,6 +265,8 @@ function linkedProviders(cfg: View['cfg'], additional: { id: string; name: strin
     ['kiro', 'Kiro', cfg.kiro],
     ['antigravity', 'Antigravity', cfg.antigravity],
     ['vibe', 'Mistral Vibe', cfg.vibe],
+    ['codebuddy', 'CodeBuddy', cfg.codebuddy],
+    ['minimax', 'MiniMax Code', cfg.minimax],
     ['grok', 'Grok Build', cfg.grokSignedIn || !!cfg.grokKey],
     ['hermes', 'Hermes', cfg.hermesSignedIn || !!cfg.hermesKey],
   ];

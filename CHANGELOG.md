@@ -4,6 +4,15 @@ Each release has a `## <version>` section, newest first, matching `version` in `
 heading is the one-line summary shown beside "Restart to update"; everything after it is the changelog shown in
 Settings > Updates and in "What's new". A release can't be published without its section.
 
+## 0.3.6
+More apps and providers: Obsidian, Figma, Meshy and SFXMint in Scout, plus CodeBuddy, MiniMax Code, Cloudflare Workers AI and Z.ai.
+
+- Settings > MCP servers > Apps adds Obsidian (read, search and edit your vault's notes), Figma (build designs in code through the desktop app's Dev Mode server), Meshy (make 3D models, textures and animations) and SFXMint (find CC0 sound effects).
+- New providers: sign in with your own Tencent CodeBuddy or MiniMax Code account, or add a Cloudflare Workers AI or Z.ai API key. Z.ai's free GLM models are marked free.
+- OVH Cloud works without an account, and its page explains how logging in raises the limits.
+- The model menu and Settings > Providers are tidier when you use extra providers.
+- Updated translations and many small fixes.
+
 ## 0.3.5
 Work in Roblox Studio and Blender from Scout, free models that keep going, and a quicker setup.
 

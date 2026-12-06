@@ -19,7 +19,7 @@ import { BCP47, isFull, replyLanguageFor, setUiLanguage, useTranslation, SUPPORT
 import { playLaunch } from './launch';
 import { ScoutLogo, LOGOS, logoName, logoSvg } from './logo';
 import { isProviderTab, ProviderSetup, RailIcon, useTabAccess } from './ModelMenu';
-import { DEFAULT_RAIL, hasSavedRail, seedRail, setRail, TABS, tabName, useRail, type Tab } from './rail';
+import { allTabs, DEFAULT_RAIL, hasSavedRail, seedRail, setRail, tabName, useRail, type Tab } from './rail';
 import { ui, useCore, useUi, useView } from './store';
 import { themeName, themeNote, BACKGROUNDS, ELEMENTS, MATERIALS, getMaterialError, setTheme, useTheme } from './theme';
 import { WelcomeIntro } from './WelcomeIntro';
@@ -440,7 +440,7 @@ function ProvidersStep({ onBack, onNext }: { onBack: () => void; onNext: () => v
   const rail = useRail();
   const { shownTab, signedIn } = useTabAccess();
   const docked = rail.filter(shownTab);
-  const loose = TABS.map(([id]) => id).filter((x) => shownTab(x) && !rail.includes(x));
+  const loose = allTabs().filter((x) => shownTab(x) && !rail.includes(x));
   const needs = (x: Tab) => isProviderTab(x) && !signedIn(x);
   const count = docked.filter((x) => isProviderTab(x) && signedIn(x)).length;
 
@@ -549,7 +549,9 @@ function ProvidersStep({ onBack, onNext }: { onBack: () => void; onNext: () => v
   const deckH = cards ? CARD_H + PEEK * (Math.min(DECK_SHOWN, Math.max(1, deck.length)) - 1) : 0;
   const wrap = width >= 640;
   const rx = Math.max(140, Math.min(width / 2 - TILE / 2 - 8, 470));
-  const ry = wrap ? Math.max(150, deckH + 90) : 140;
+  // Tall enough for every provider on it to have room: a half ellipse is about π·√((rx² + ry²) / 2) long.
+  const span = ((loose.length - 1) * (TILE + 6)) / (Math.PI - 2 * ARC_END);
+  const ry = Math.max(wrap ? Math.max(150, deckH + 90) : 140, Math.sqrt(Math.max(0, 2 * span * span - rx * rx)));
   const arcH = ry + TILE / 2 + 44;
   const cx = width / 2;
   const cy = arcH - 10;

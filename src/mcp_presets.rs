@@ -1,11 +1,17 @@
-//! The MCP servers Scout sets up itself in Settings > MCP servers: Roblox Studio and Blender. Both run on this computer
-//! and end up as ordinary entries in mcp.json, which mcp_client.rs connects like any other. What's special is the
-//! setup, and that the read-only tools of a server set up here are trusted to be read-only (see `trusts_hints`).
+//! The MCP servers Scout sets up itself in Settings > MCP servers: Roblox Studio, Blender, Obsidian, Meshy, Figma and
+//! SFXMint. They end up as ordinary entries in mcp.json, which mcp_client.rs connects like any other. What's special is
+//! the setup, and that the read-only tools of a server set up here are trusted to be read-only (see `trusts_hints`).
 //!
 //! - Roblox Studio has its own MCP server, which Studio installs next to itself. Scout only adds it to mcp.json; the
 //!   user turns it on inside Studio (Assistant > … > Manage MCP Servers), which Scout can't do for them.
 //! - Blender's is Blender Lab's (projects.blender.org/lab/blender_mcp): a Python server Scout installs into its own
 //!   venv with uv, and an add-on Scout installs and turns on in Blender through Blender's own command line.
+//! - Obsidian has no MCP server of its own, so Scout runs MCPVault (github.com/bitbonsai/mcpvault), which works on the
+//!   vault's files, from a lockfile with Scout's own Node, on the vault Obsidian opened last.
+//! - Meshy and SFXMint are their makers' remote servers. Meshy signs in through the browser; SFXMint searches without
+//!   an account, and downloads with an API key the user adds under Headers.
+//! - Figma's remote server only lets in the clients on Figma's list, so Scout adds the Figma desktop app's server,
+//!   which the user turns on in Dev Mode.
 
 use crate::mcp_client::{self, ServerConfig};
 use serde_json::{Value, json};
@@ -15,6 +21,39 @@ use std::process::Command;
 
 pub const ROBLOX: &str = "Roblox_Studio";
 pub const BLENDER: &str = "Blender";
+pub const OBSIDIAN: &str = "Obsidian";
+pub const MESHY: &str = "Meshy";
+pub const FIGMA: &str = "Figma";
+pub const SFXMINT: &str = "SFXMint";
+
+const MESHY_URL: &str = "https://mcp.meshy.ai/mcp";
+const SFXMINT_URL: &str = "https://sfxmint.com/mcp";
+/// Where the Figma desktop app serves MCP once it's turned on in Dev Mode.
+const FIGMA_URL: &str = "http://127.0.0.1:3845/mcp";
+
+/// MCPVault, Obsidian's server. It only changes with a Scout release.
+static MCPVAULT: crate::node::Agent = crate::node::Agent {
+    name: "MCPVault",
+    folder: "mcpvault",
+    version: "0.18.5",
+    package_json: include_str!("npm/obsidian/package.json"),
+    lock: include_str!("npm/obsidian/package-lock.json"),
+    entry: "node_modules/@bitbonsai/mcpvault/dist/server.js",
+};
+
+/// MCPVault's tools that only look. It marks none of them itself.
+const OBSIDIAN_READ_ONLY: [&str; 10] = [
+    "read_note",
+    "read_multiple_notes",
+    "read_note_lines",
+    "list_directory",
+    "search_notes",
+    "get_notes_info",
+    "get_frontmatter",
+    "get_note_outline",
+    "get_vault_stats",
+    "list_all_tags",
+];
 
 /// Blender Lab's release Scout installs, so a new one can't change under the user without a Scout update.
 const BLENDER_MCP_REPO: &str = "https://projects.blender.org/lab/blender_mcp.git";
@@ -261,6 +300,91 @@ fn install_blender(addon: bool) -> Result<String, String> {
     })
 }
 
+// ---------- Obsidian ----------
+
+/// Obsidian's list of the vaults it knows.
+fn obsidian_list() -> Option<PathBuf> {
+    let dir = if cfg!(windows) {
+        PathBuf::from(std::env::var_os("APPDATA")?)
+    } else if cfg!(target_os = "macos") {
+        PathBuf::from(std::env::var_os("HOME")?).join("Library").join("Application Support")
+    } else {
+        std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?
+    };
+    Some(dir.join("obsidian").join("obsidian.json"))
+}
+
+/// The vault Obsidian has open, or opened last.
+fn obsidian_vault() -> Option<PathBuf> {
+    let list: Value = serde_json::from_slice(&std::fs::read(obsidian_list()?).ok()?).ok()?;
+    let mut vaults: Vec<(bool, u64, PathBuf)> = list["vaults"]
+        .as_object()?
+        .values()
+        .filter_map(|v| Some((v["open"].as_bool().unwrap_or(false), v["ts"].as_u64().unwrap_or(0), PathBuf::from(v["path"].as_str()?))))
+        .filter(|(_, _, p)| p.is_dir())
+        .collect();
+    vaults.sort_by(|a, b| (b.0, b.1).cmp(&(a.0, a.1)));
+    vaults.into_iter().next().map(|v| v.2)
+}
+
+fn obsidian_config(vault: &Path) -> ServerConfig {
+    let args = vec![MCPVAULT.entry().to_string_lossy().to_string(), vault.to_string_lossy().to_string()];
+    ServerConfig { command: crate::node::node_exe().to_string_lossy().to_string(), args, ..Default::default() }
+}
+
+fn install_obsidian() -> Result<String, String> {
+    let vault = obsidian_vault().ok_or("Scout couldn't find an Obsidian vault. Open or create one in Obsidian, then try again.")?;
+    MCPVAULT.ensure(&mut |_, _| {})?;
+    save(OBSIDIAN, obsidian_config(&vault))?;
+    Ok(format!("Set up on your vault {}. Obsidian doesn't need to be open.", vault.file_name().unwrap_or_default().to_string_lossy()))
+}
+
+// ---------- Meshy, SFXMint and Figma ----------
+
+fn remote(url: &str) -> ServerConfig {
+    ServerConfig { url: url.into(), ..Default::default() }
+}
+
+fn install_meshy() -> Result<String, String> {
+    save(MESHY, remote(MESHY_URL))?;
+    mcp_client::hub().sign_in_when_needed(MESHY);
+    Ok("Added. Sign in to Meshy in your browser and allow access.".into())
+}
+
+/// Keeps the API key the user put under Headers, if they set it up before.
+fn install_sfxmint() -> Result<String, String> {
+    let headers = mcp_client::hub().views().into_iter().find(|s| s.name == SFXMINT).map(|s| s.cfg.headers).unwrap_or_default();
+    save(SFXMINT, ServerConfig { headers, ..remote(SFXMINT_URL) })?;
+    Ok("Added. Searching works now; downloads need your free API key under Headers.".into())
+}
+
+/// The Figma desktop app, which runs on Windows and macOS.
+fn figma_app() -> Option<PathBuf> {
+    if cfg!(windows) {
+        std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Figma"))
+    } else if cfg!(target_os = "macos") {
+        Some(PathBuf::from("/Applications/Figma.app"))
+    } else {
+        None
+    }
+}
+
+fn figma_running() -> bool {
+    std::net::TcpStream::connect_timeout(&([127, 0, 0, 1], 3845).into(), std::time::Duration::from_millis(300)).is_ok()
+}
+
+fn install_figma() -> Result<String, String> {
+    if figma_app().is_none() {
+        return Err("The Figma desktop app runs on Windows and macOS only.".into());
+    }
+    save(FIGMA, remote(FIGMA_URL))?;
+    Ok(if figma_running() {
+        "Added. Keep Figma open while you work.".into()
+    } else {
+        "Added. Now turn it on in Figma: open a Design file, switch to Dev Mode (Shift D) and click Enable desktop MCP server.".into()
+    })
+}
+
 // ---------- shared ----------
 
 /// Adds the server to mcp.json as the user's OK to run it, replacing one of the same name.
@@ -274,6 +398,10 @@ pub fn install(id: &str, full: bool) -> Result<String, String> {
     match id {
         "roblox" => install_roblox(),
         "blender" => install_blender(full),
+        "obsidian" => install_obsidian(),
+        "meshy" => install_meshy(),
+        "figma" => install_figma(),
+        "sfxmint" => install_sfxmint(),
         _ => Err(format!("There's no integration called {id}.")),
     }
 }
@@ -287,6 +415,13 @@ pub fn trusts_hints(name: &str, cfg: &ServerConfig) -> bool {
             let mine = blender_config(None);
             cfg.command == mine.command && cfg.args == mine.args && cfg.url.is_empty() && cfg.env.get("PYTHONPATH") == mine.env.get("PYTHONPATH")
         }
+        OBSIDIAN => {
+            let mine = obsidian_config(Path::new(""));
+            cfg.command == mine.command && cfg.args.len() == 2 && cfg.args[0] == mine.args[0] && cfg.url.is_empty()
+        }
+        MESHY => cfg.url == MESHY_URL && cfg.command.is_empty(),
+        FIGMA => cfg.url == FIGMA_URL && cfg.command.is_empty(),
+        SFXMINT => cfg.url == SFXMINT_URL && cfg.command.is_empty(),
         _ => false,
     }
 }
@@ -296,7 +431,9 @@ pub fn read_only(server: &str, tool: &str, spec: &Value) -> bool {
     if server == BLENDER && BLENDER_WRITES.contains(&tool) {
         return false;
     }
-    spec["annotations"]["readOnlyHint"].as_bool() == Some(true) || (server == ROBLOX && ROBLOX_READ_ONLY.contains(&tool))
+    spec["annotations"]["readOnlyHint"].as_bool() == Some(true)
+        || (server == ROBLOX && ROBLOX_READ_ONLY.contains(&tool))
+        || (server == OBSIDIAN && OBSIDIAN_READ_ONLY.contains(&tool))
 }
 
 /// What Settings shows about each: whether it can work on this computer, and what's in place.
@@ -305,6 +442,9 @@ pub fn status() -> Value {
     let set_up = |name: &str| servers.iter().any(|s| s.name == name && trusts_hints(name, &s.cfg));
     let roblox = roblox_server();
     let blender = usable_blender();
+    let vault = obsidian_vault();
+    let figma = figma_app();
+    let plain = |id: &str, name: &str| json!({"id": id, "name": name, "supported": true, "found": true, "detail": Value::Null, "setUp": set_up(name)});
     json!([
         {
             "id": "roblox",
@@ -325,6 +465,24 @@ pub fn status() -> Value {
             },
             "setUp": set_up(BLENDER),
         },
+        {
+            "id": "obsidian",
+            "name": OBSIDIAN,
+            "supported": true,
+            "found": vault.is_some(),
+            "detail": vault.as_ref().map(|v| v.file_name().unwrap_or_default().to_string_lossy().to_string()),
+            "setUp": set_up(OBSIDIAN),
+        },
+        plain("meshy", MESHY),
+        {
+            "id": "figma",
+            "name": FIGMA,
+            "supported": figma.is_some(),
+            "found": figma.as_ref().is_some_and(|p| p.exists()),
+            "detail": Value::Null,
+            "setUp": set_up(FIGMA),
+        },
+        plain("sfxmint", SFXMINT),
     ])
 }
 
@@ -379,6 +537,12 @@ mod tests {
             assert!(trusts_hints(ROBLOX, &roblox_config(&s)));
             assert!(!trusts_hints(ROBLOX, &ServerConfig { command: "node".into(), ..Default::default() }));
         }
+        assert!(trusts_hints(OBSIDIAN, &obsidian_config(Path::new("notes"))));
+        assert!(!trusts_hints(OBSIDIAN, &ServerConfig { args: vec!["--inspect".into()], ..obsidian_config(Path::new("notes")) }));
+        assert!(trusts_hints(MESHY, &remote(MESHY_URL)));
+        assert!(!trusts_hints(MESHY, &remote("https://meshy.example/mcp")));
+        assert!(trusts_hints(SFXMINT, &ServerConfig { headers: BTreeMap::from([("Authorization".into(), "Bearer k".into())]), ..remote(SFXMINT_URL) }));
+        assert!(!trusts_hints(FIGMA, &remote(MESHY_URL)));
     }
 
     /// Downloads and installs Blender Lab's server for real, then asks it for its tools. Needs Git, uv and the network:
@@ -416,5 +580,8 @@ mod tests {
         assert!(!read_only(BLENDER, "render_viewport_to_path", &json!({"annotations": {"readOnlyHint": true}})));
         assert!(read_only(ROBLOX, "script_read", &json!({})));
         assert!(!read_only(ROBLOX, "execute_luau", &json!({})));
+        assert!(read_only(OBSIDIAN, "read_note", &json!({})));
+        assert!(!read_only(OBSIDIAN, "write_note", &json!({})));
+        assert!(!read_only(OBSIDIAN, "delete_note", &json!({})));
     }
 }

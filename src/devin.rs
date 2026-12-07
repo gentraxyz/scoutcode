@@ -283,6 +283,8 @@ pub enum Msg {
     Write { id: Value, path: String, content: String, tool: Option<String> },
     Exec { id: Value, command: String, cwd: String },
     Permission { id: Value, tool: String, is_command: bool, options: Vec<(String, String)> },
+    /// The title Devin gave the session (`session_info_update`).
+    Title(String),
     /// The prompt is finished, and why.
     Idle(String),
     Failed(String),
@@ -317,6 +319,7 @@ fn update_of(u: &Value) -> Option<Msg> {
             let list = u.get("entries")?.as_array()?;
             Some(Msg::Todos(list.iter().map(|e| Todo { content: e.get("content").and_then(Value::as_str).unwrap_or("").to_string(), status: e.get("status").and_then(Value::as_str).unwrap_or("pending").to_string() }).collect()))
         }
+        "session_info_update" => u.get("title")?.as_str().filter(|t| !t.trim().is_empty()).map(|t| Msg::Title(t.to_string())),
         _ => None,
     }
 }
@@ -496,18 +499,22 @@ fn mode_for(mode: &str) -> &'static str {
     if mode == "plan" { "plan" } else { "accept-edits" }
 }
 
-/// One Devin session, on its own process: started for a turn and gone after it, so the conversation always comes from
-/// Scout's messages and undo, compaction and switching provider have nothing to keep in step.
+/// One Devin session, on its own process for one turn. A chat's session is kept in Devin between turns, so the next turn
+/// loads it and sends only the new message; when Scout's messages no longer match it (undo, compaction, another
+/// provider), the turn starts a new one with the conversation as text.
 pub struct Run {
     rx: Receiver<Msg>,
     tx: Sender<Msg>,
     server: Server,
     session: Value,
+    /// It's `resume`'s session, which already holds the conversation.
+    pub resumed: bool,
 }
 
 impl Run {
-    /// Starts a session and sends `prompt`. `quiet` is a one-off answer from Devin's summarizer, which has no tools.
-    pub fn start(model: &str, cwd: &str, mode: &str, prompt: String, images: Vec<(String, String)>, quiet: bool) -> Result<Run, String> {
+    /// Opens `resume`'s session when Devin still has it, else a new one. `quiet` is a one-off answer from Devin's
+    /// summarizer, which has no tools.
+    pub fn open(model: &str, cwd: &str, mode: &str, resume: Option<&str>, quiet: bool) -> Result<Run, String> {
         let mut args = vec!["acp"];
         if model != "auto" {
             args.extend(["--model", model]);
@@ -517,7 +524,21 @@ impl Run {
         }
         let (tx, rx) = channel();
         let mut server = Server::open(Path::new(cwd), &args, tx.clone())?;
-        let session = server.conn.call("session/new", json!({"cwd": cwd, "mcpServers": []}), Duration::from_secs(60)).and_then(|s| s.get("sessionId").cloned().ok_or_else(|| "Devin didn't start a session.".to_string()));
+        let loaded = resume.and_then(|id| server.conn.call("session/load", json!({"sessionId": id, "cwd": cwd, "mcpServers": []}), Duration::from_secs(60)).ok().map(|s| (json!(id), s)));
+        let resumed = loaded.is_some();
+        let session = match loaded {
+            Some((id, s)) => {
+                // Loading replays the conversation as updates, all in before its answer: none of them are new.
+                while rx.try_recv().is_ok() {}
+                // A loaded session keeps the model it had, whatever `--model` says.
+                let current = s.get("configOptions").and_then(Value::as_array).and_then(|o| o.iter().find(|o| o.get("id").and_then(Value::as_str) == Some("model"))).and_then(|m| m.get("currentValue")).and_then(Value::as_str);
+                if model != "auto" && current != Some(model) {
+                    let _ = server.conn.call("session/set_config_option", json!({"sessionId": id, "configId": "model", "value": model}), Duration::from_secs(10));
+                }
+                Ok(id)
+            }
+            None => server.conn.call("session/new", json!({"cwd": cwd, "mcpServers": []}), Duration::from_secs(60)).and_then(|s| s.get("sessionId").cloned().ok_or_else(|| "Devin didn't start a session.".to_string())),
+        };
         let session = match session {
             Ok(s) => s,
             Err(e) => {
@@ -525,12 +546,24 @@ impl Run {
                 return Err(e);
             }
         };
-        if !quiet && mode_for(mode) != "accept-edits" {
+        if !quiet && (resumed || mode_for(mode) != "accept-edits") {
             let _ = server.conn.call("session/set_mode", json!({"sessionId": session, "modeId": mode_for(mode)}), Duration::from_secs(10));
         }
-        let run = Run { rx, tx, server, session };
-        run.send_prompt(crate::acp::prompt_blocks(prompt, if run.server.images { &images } else { &[] }));
-        Ok(run)
+        Ok(Run { rx, tx, server, session, resumed })
+    }
+
+    pub fn id(&self) -> String {
+        self.session.as_str().unwrap_or_default().to_string()
+    }
+
+    /// Sends the turn's first prompt, with the images when Devin takes them.
+    pub fn prompt(&self, text: String, images: Vec<(String, String)>) {
+        self.send_prompt(crate::acp::prompt_blocks(text, if self.server.images { &images } else { &[] }));
+    }
+
+    /// Removes another of the chat's sessions from Devin's history.
+    pub fn forget(&self, id: &str) {
+        let _ = self.server.conn.call("session/delete", json!({"sessionId": id}), Duration::from_secs(3));
     }
 
     pub fn next(&self, wait: Duration) -> Option<Msg> {
@@ -586,10 +619,22 @@ impl Run {
         self.reply(id, json!({"outcome": outcome}));
     }
 
-    /// Removes the session from Devin's own history and stops the process.
-    pub fn finish(mut self) {
-        let _ = self.server.conn.call("session/delete", json!({"sessionId": self.session}), Duration::from_secs(3));
+    /// Stops the process. Unless `keep`, the session goes from Devin's own history too.
+    pub fn finish(mut self, keep: bool) {
+        if !keep {
+            let _ = self.server.conn.call("session/delete", json!({"sessionId": self.session}), Duration::from_secs(3));
+        }
         self.server.stop();
+    }
+}
+
+/// Removes a kept session from Devin's history, for a chat that was deleted.
+pub fn forget_session(id: &str) {
+    let Ok(cwd) = data_dir() else { return };
+    let (tx, _rx) = channel();
+    if let Ok(mut server) = Server::open(&cwd, &["acp"], tx) {
+        let _ = server.conn.call("session/delete", json!({"sessionId": id}), Duration::from_secs(5));
+        server.stop();
     }
 }
 

@@ -1,6 +1,6 @@
-//! The MCP servers Scout sets up itself in Settings > MCP servers: Roblox Studio, Blender, Obsidian, Meshy, Figma and
-//! SFXMint. They end up as ordinary entries in mcp.json, which mcp_client.rs connects like any other. What's special is
-//! the setup, and that the read-only tools of a server set up here are trusted to be read-only (see `trusts_hints`).
+//! The MCP servers Scout sets up itself in Settings > MCP servers: Roblox Studio, Blender, Obsidian, Meshy, Figma,
+//! SFXMint and Supabase. They end up as ordinary entries in mcp.json, which mcp_client.rs connects like any other. What's
+//! special is the setup, and that the read-only tools of a server set up here are trusted to be read-only (see `trusts_hints`).
 //!
 //! - Roblox Studio has its own MCP server, which Studio installs next to itself. Scout only adds it to mcp.json; the
 //!   user turns it on inside Studio (Assistant > … > Manage MCP Servers), which Scout can't do for them.
@@ -12,6 +12,8 @@
 //!   an account, and downloads with an API key the user adds under Headers.
 //! - Figma's remote server only lets in the clients on Figma's list, so Scout adds the Figma desktop app's server,
 //!   which the user turns on in Dev Mode.
+//! - Supabase is its maker's remote server, which signs in through the browser. The user can add `?project_ref=` and
+//!   `read_only=true` to its URL; setting it up again keeps them.
 
 use crate::mcp_client::{self, ServerConfig};
 use serde_json::{Value, json};
@@ -25,9 +27,11 @@ pub const OBSIDIAN: &str = "Obsidian";
 pub const MESHY: &str = "Meshy";
 pub const FIGMA: &str = "Figma";
 pub const SFXMINT: &str = "SFXMint";
+pub const SUPABASE: &str = "Supabase";
 
 const MESHY_URL: &str = "https://mcp.meshy.ai/mcp";
 const SFXMINT_URL: &str = "https://sfxmint.com/mcp";
+const SUPABASE_URL: &str = "https://mcp.supabase.com/mcp";
 /// Where the Figma desktop app serves MCP once it's turned on in Dev Mode.
 const FIGMA_URL: &str = "http://127.0.0.1:3845/mcp";
 
@@ -339,7 +343,7 @@ fn install_obsidian() -> Result<String, String> {
     Ok(format!("Set up on your vault {}. Obsidian doesn't need to be open.", vault.file_name().unwrap_or_default().to_string_lossy()))
 }
 
-// ---------- Meshy, SFXMint and Figma ----------
+// ---------- Meshy, SFXMint, Supabase and Figma ----------
 
 fn remote(url: &str) -> ServerConfig {
     ServerConfig { url: url.into(), ..Default::default() }
@@ -356,6 +360,19 @@ fn install_sfxmint() -> Result<String, String> {
     let headers = mcp_client::hub().views().into_iter().find(|s| s.name == SFXMINT).map(|s| s.cfg.headers).unwrap_or_default();
     save(SFXMINT, ServerConfig { headers, ..remote(SFXMINT_URL) })?;
     Ok("Added. Searching works now; downloads need your free API key under Headers.".into())
+}
+
+/// Supabase's server, or the same with the options the user added to its URL (`?project_ref=…&read_only=true`).
+fn is_supabase(url: &str) -> bool {
+    url == SUPABASE_URL || url.strip_prefix(SUPABASE_URL).is_some_and(|rest| rest.starts_with('?'))
+}
+
+/// Keeps the project and read-only options the user added to the URL, if they set it up before.
+fn install_supabase() -> Result<String, String> {
+    let url = mcp_client::hub().views().into_iter().find(|s| s.name == SUPABASE).map(|s| s.cfg.url).filter(|u| is_supabase(u)).unwrap_or_else(|| SUPABASE_URL.into());
+    save(SUPABASE, remote(&url))?;
+    mcp_client::hub().sign_in_when_needed(SUPABASE);
+    Ok("Added. Sign in to Supabase in your browser and pick the organization Scout may use.".into())
 }
 
 /// The Figma desktop app, which runs on Windows and macOS.
@@ -402,6 +419,7 @@ pub fn install(id: &str, full: bool) -> Result<String, String> {
         "meshy" => install_meshy(),
         "figma" => install_figma(),
         "sfxmint" => install_sfxmint(),
+        "supabase" => install_supabase(),
         _ => Err(format!("There's no integration called {id}.")),
     }
 }
@@ -422,6 +440,7 @@ pub fn trusts_hints(name: &str, cfg: &ServerConfig) -> bool {
         MESHY => cfg.url == MESHY_URL && cfg.command.is_empty(),
         FIGMA => cfg.url == FIGMA_URL && cfg.command.is_empty(),
         SFXMINT => cfg.url == SFXMINT_URL && cfg.command.is_empty(),
+        SUPABASE => is_supabase(&cfg.url) && cfg.command.is_empty(),
         _ => false,
     }
 }
@@ -483,6 +502,7 @@ pub fn status() -> Value {
             "setUp": set_up(FIGMA),
         },
         plain("sfxmint", SFXMINT),
+        plain("supabase", SUPABASE),
     ])
 }
 
@@ -543,6 +563,10 @@ mod tests {
         assert!(!trusts_hints(MESHY, &remote("https://meshy.example/mcp")));
         assert!(trusts_hints(SFXMINT, &ServerConfig { headers: BTreeMap::from([("Authorization".into(), "Bearer k".into())]), ..remote(SFXMINT_URL) }));
         assert!(!trusts_hints(FIGMA, &remote(MESHY_URL)));
+        assert!(trusts_hints(SUPABASE, &remote(SUPABASE_URL)));
+        assert!(trusts_hints(SUPABASE, &remote("https://mcp.supabase.com/mcp?project_ref=abc&read_only=true")));
+        assert!(!trusts_hints(SUPABASE, &remote("https://mcp.supabase.com/mcpx")));
+        assert!(!trusts_hints(SUPABASE, &remote("https://mcp.supabase.com/mcp.evil.example/mcp")));
     }
 
     /// Downloads and installs Blender Lab's server for real, then asks it for its tools. Needs Git, uv and the network:

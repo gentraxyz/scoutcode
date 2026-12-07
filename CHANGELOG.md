@@ -4,6 +4,19 @@ Each release has a `## <version>` section, newest first, matching `version` in `
 heading is the one-line summary shown beside "Restart to update"; everything after it is the changelog shown in
 Settings > Updates and in "What's new". A release can't be published without its section.
 
+## 0.3.7
+Supabase in Scout, image previews in the editor, and agents that name their own chats.
+
+- Settings > MCP servers adds Supabase: it signs in through your browser, and you can add a project and read-only mode to its URL.
+- Images open in the editor and the Files panel (PNG, JPEG, GIF, WebP, BMP, ICO and AVIF), and a folder in a link opens in the file tree.
+- Devin keeps its conversation between turns, so follow-ups are faster and don't resend the whole chat.
+- Chats take the title their agent gives them (Claude Code, Codex, Copilot, Devin and more) instead of a fallback.
+- A signed-out provider lists its models, locked, under the setup: click one to see what to connect. OpenRouter and NVIDIA catalogs load without a key.
+- Admins can send a ScoutCode model through a Home model's routing when someone picks it in the ScoutCode tab.
+- Settings > MCP servers shows each app as a tile in a grid, with your own server's form at the top.
+- "Connect to Apps" is shown in the Agents view of the sidebar only.
+- The app wears Scout's new mark on an amber tile.
+
 ## 0.3.6
 More apps and providers: Obsidian, Figma, Meshy and SFXMint in Scout, plus CodeBuddy, MiniMax Code, Cloudflare Workers AI and Z.ai.
 

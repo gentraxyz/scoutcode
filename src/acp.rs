@@ -85,6 +85,8 @@ pub enum Msg {
     /// The CLI's request to its model failed and it's trying again by itself, as Mistral Vibe says with
     /// `_session/retrying`: why (such as "rate_limited"), and the details (such as "HTTP 429").
     Retrying { category: String, detail: String },
+    /// The title the CLI gave the session (`session_info_update`).
+    Title(String),
     /// The prompt is finished, and why.
     Idle(String),
     Failed(String),
@@ -159,6 +161,7 @@ pub fn updates_of(u: &Value) -> Vec<Msg> {
             let list = u.get("entries").and_then(Value::as_array).map_or(&[][..], |a| a.as_slice());
             vec![Msg::Todos(list.iter().map(|e| Todo { content: e.get("content").and_then(Value::as_str).unwrap_or("").to_string(), status: e.get("status").and_then(Value::as_str).unwrap_or("pending").to_string() }).collect())]
         }
+        "session_info_update" => u.get("title").and_then(Value::as_str).filter(|t| !t.trim().is_empty()).map(|t| Msg::Title(t.to_string())).into_iter().collect(),
         _ => vec![],
     }
 }
@@ -620,6 +623,8 @@ mod tests {
     fn updates_are_understood() {
         assert!(matches!(&updates_of(&json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "hi"}}))[..], [Msg::Text(t)] if t == "hi"));
         assert!(updates_of(&json!({"sessionUpdate": "session_info_update", "_meta": {"kiro": {"kind": "context_usage"}}})).is_empty());
+        assert!(matches!(&updates_of(&json!({"sessionUpdate": "session_info_update", "title": "Fix login"}))[..], [Msg::Title(t)] if t == "Fix login"));
+        assert!(updates_of(&json!({"sessionUpdate": "session_info_update", "title": null})).is_empty());
         let call = json!({"sessionUpdate": "tool_call", "toolCallId": "c1", "title": "Read a", "kind": "read", "status": "pending"});
         assert!(matches!(&updates_of(&call)[..], [Msg::ToolStart { kind, .. }] if kind == "read"));
         let done_at_once = json!({"sessionUpdate": "tool_call", "toolCallId": "c1", "title": "Read a", "status": "completed", "rawOutput": "text"});

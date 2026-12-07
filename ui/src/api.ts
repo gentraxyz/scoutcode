@@ -140,7 +140,7 @@ export type McpServer = {
 };
 /** An app Scout sets up itself in Settings > MCP servers (mcp_presets.rs). */
 export type McpIntegration = {
-  id: 'roblox' | 'blender' | 'obsidian' | 'meshy' | 'figma' | 'sfxmint'; name: string;
+  id: 'roblox' | 'blender' | 'obsidian' | 'meshy' | 'figma' | 'sfxmint' | 'supabase'; name: string;
   /** It can run on this OS. */
   supported: boolean;
   /** The app is installed, new enough. */
@@ -224,7 +224,7 @@ export type View = {
   local: LocalView;
   review: ReviewView;
   mode: string;
-  /** On a Home model, `via` is the provider the running turn is on. */
+  /** On a Home model, or a ScoutCode model on Home routing, `via` is the provider the running turn is on. */
   model: { id: string; provider: string; key: string; short: string; via?: string | null };
   home: HomeModel[];
   effort: string;

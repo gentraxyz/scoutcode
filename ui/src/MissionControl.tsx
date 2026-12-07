@@ -37,7 +37,8 @@ const within = (path: string, dir: string) => { const a = keyOf(path), b = keyOf
 const copy = (text: string) => { void navigator.clipboard.writeText(text).catch(() => {}); };
 
 type Side = 'explorer' | 'search' | 'outline' | 'scm';
-type Tab = { path: string; saved: string; crlf: boolean; mtime: number | null; blocked: string | null; dirty: boolean; lang: string; stale: boolean; touched: number };
+type Tab = { path: string; saved: string; crlf: boolean; mtime: number | null; blocked: string | null; image: string | null; dirty: boolean; lang: string; stale: boolean; touched: number };
+type FileRead = { text: string; crlf: boolean; mtime: number | null; blocked: string | null; dir: boolean; image: string | null };
 type Node = { name: string; path: string; dir: boolean };
 type Term = { id: number; cwd: string };
 type MenuEntry = { label: string; icon?: string; keys?: string; run: () => void; disabled?: boolean; danger?: boolean } | 'sep';
@@ -309,14 +310,12 @@ export async function openFile(path: string, line?: number, find?: Find) {
     return;
   }
   try {
-    const [r, lang] = await Promise.all([
-      invoke<{ text: string; crlf: boolean; mtime: number | null; blocked: string | null }>('file_read', { path }),
-      languageFor(path),
-    ]);
+    const [r, lang] = await Promise.all([invoke<FileRead>('file_read', { path }), languageFor(path)]);
+    if (r.dir) return revealFolder(path);
     // Opened twice in a row before the first read finished.
     if (tabOf(path)) return activate(tabOf(path)!.path);
     states.set(keyOf(path), makeState(path, r.text, lang.ext));
-    const tab: Tab = { path, saved: r.text, crlf: r.crlf, mtime: r.mtime, blocked: r.blocked, dirty: false, lang: lang.name, stale: false, touched: 0 };
+    const tab: Tab = { path, saved: r.text, crlf: r.crlf, mtime: r.mtime, blocked: r.blocked, image: r.image, dirty: false, lang: lang.name, stale: false, touched: 0 };
     // A new tab goes just after the one in front, like an editor's.
     const tabs = mc.get().tabs.slice();
     const at = tabs.findIndex((x) => isActive(x.path));
@@ -412,8 +411,8 @@ async function checkDisk() {
 async function reloadTab(path: string, inPlace = false) {
   const x = tabOf(path);
   if (!x) return;
-  const r = await invoke<{ text: string; crlf: boolean; mtime: number | null; blocked: string | null }>('file_read', { path }).catch(() => null);
-  if (!r) return;
+  const r = await invoke<FileRead>('file_read', { path }).catch(() => null);
+  if (!r || r.dir) return;
   const s = stateOf(path);
   if (inPlace && s && !r.blocked && !x.blocked) {
     const old = s.doc.toString();
@@ -439,7 +438,7 @@ async function reloadTab(path: string, inPlace = false) {
   } else {
     states.set(keyOf(path), fresh);
   }
-  patchTab(path, { saved: r.text, crlf: r.crlf, mtime: r.mtime, blocked: r.blocked, dirty: false, stale: false, lang: lang.name });
+  patchTab(path, { saved: r.text, crlf: r.crlf, mtime: r.mtime, blocked: r.blocked, image: r.image, dirty: false, stale: false, lang: lang.name });
 }
 
 function toggleWrap() {
@@ -585,6 +584,16 @@ function revealActive() {
   const have = new Set(mc.get().expanded.map(keyOf));
   mc.set({ side: 'explorer', expanded: [...mc.get().expanded, ...add.filter((p) => !have.has(keyOf(p)))] });
   setTimeout(() => document.querySelector('.mc-side .mc-tree-row.selected')?.scrollIntoView({ block: 'center' }), 120);
+}
+
+/** A folder a link pointed at: opened in the explorer when it's in the project, else in the system's file manager. */
+function revealFolder(path: string) {
+  if (!currentRoot || !within(path, currentRoot)) return void invoke('reveal', { path });
+  const parts = relTo(currentRoot, path).split('/').filter(Boolean);
+  const add = parts.map((_, i) => join(currentRoot, parts.slice(0, i + 1).join('/')));
+  const have = new Set(mc.get().expanded.map(keyOf));
+  mc.set({ side: 'explorer', expanded: [...mc.get().expanded, ...add.filter((p) => !have.has(keyOf(p)))] });
+  setTimeout(() => document.querySelector(`.mc-side .mc-tree-row[title="${CSS.escape(parts.join('/'))}"]`)?.scrollIntoView({ block: 'center' }), 120);
 }
 
 function openMenu(e: { clientX: number; clientY: number; preventDefault: () => void; stopPropagation: () => void }, items: MenuEntry[]) {
@@ -1653,7 +1662,7 @@ function Editor({ root }: { root: string }) {
         ref={host}
         onContextMenu={(e) => openMenu(e, editorMenu())}
       />
-      {tab?.blocked && <div className="placeholder">{tab.blocked}</div>}
+      {tab?.image ? <div className="file-image"><img src={tab.image} alt={baseName(tab.path)} /></div> : tab?.blocked && <div className="placeholder">{tab.blocked}</div>}
       {!hasTabs && <Welcome />}
     </div>
   );

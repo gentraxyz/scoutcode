@@ -125,7 +125,7 @@ const setSideView = (v: SideView) => {
 /** The left column, in two views picked by the switch at its top (next to New agent): Code (New chat, the Code agent and
  *  the open code chats) or Agents (your agents and the Code agent, nothing else of Code's). Switching turns the column
  *  like a Windows Metro turnstile: to the right into Agents, back to the left into Code. Signed out, there are no
- *  agents, so only the Code view shows, without the switch. At its foot: Connect to Apps, the account menu and the usage
+ *  agents, so only the Code view shows, without the switch. At its foot: Connect to Apps (Agents view only), the account menu and the usage
  *  button (SidebarFoot), which the top bar doesn't show where this column is. */
 export function AgentSidebar() {
   const { t } = useTranslation();
@@ -176,7 +176,7 @@ export function AgentSidebar() {
       <div className={`side-turn ${turn}`} onAnimationEnd={(e) => e.target === e.currentTarget && turn.startsWith('turn-in') && setTurn('')}>
         {shown === 'agents' ? <SideAgents /> : <SideCode />}
       </div>
-      <SidebarFoot />
+      <SidebarFoot apps={shown === 'agents'} />
       {hasKey && editing && <Editor id={editing} />}
     </aside>
   );

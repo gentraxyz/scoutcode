@@ -61,8 +61,8 @@ pub enum QuestionAnswer {
 /// Everything the worker thread tells the window. Each send wakes the UI.
 pub enum Ev {
     RequestStart,
-    /// The model's title for a chat, from its own one-shot request (see title.rs).
-    ChatTitle { session_id: String, title: String },
+    /// A title for a chat: from Scout's own one-shot request (see title.rs), or, with `agent`, the CLI provider's own.
+    ChatTitle { session_id: String, title: String, agent: bool },
     Text(String),
     Reasoning(String),
     AssistantDone,
@@ -302,6 +302,41 @@ const SUB_STEP_UNFINISHED: &str = "didn't finish";
 
 fn cli_stalled() -> ApiError {
     ApiError { message: format!("The agent stopped responding: nothing for {} minutes, so the turn was ended. Send a message to carry on.", CLI_IDLE_TIMEOUT.as_secs() / 60), status: 0, retry_after: None, aborted: false }
+}
+
+/// How long a CLI stays open after a chat's first turn when it hasn't titled the chat yet: Codex only writes its title
+/// once the turn is over.
+const TITLE_WAIT: Duration = Duration::from_secs(12);
+
+/// Whether this run is a chat's first turn, the only one whose CLI title is used: later turns send the whole chat as a
+/// new session's prompt, which the CLI would title again.
+fn first_turn(main: bool, messages: &[Message]) -> bool {
+    main && messages.iter().filter(|m| matches!(m, Message::User { .. })).count() == 1
+}
+
+/// Sends the CLI's title for the chat when it's a real one (see `title::from_agent`), and says whether it did.
+fn agent_title(h: &Hooks, session_id: &str, title: &str, prompt: &str) -> bool {
+    let Some(title) = crate::title::from_agent(title, prompt) else { return false };
+    Hooks { chat: None, ..h.clone() }.send(Ev::ChatTitle { session_id: session_id.into(), title, agent: true });
+    true
+}
+
+/// Keeps a finished run open in the background for up to `TITLE_WAIT`, until the CLI titles the chat, then finishes it.
+/// `next` waits a moment for its next message and gives the title when that's what it was.
+fn wait_for_title<R: Send + 'static>(run: R, h: Hooks, session_id: String, prompt: String, next: fn(&R) -> Option<Option<String>>, finish: impl FnOnce(R) + Send + 'static) {
+    std::thread::spawn(move || {
+        let end = Instant::now() + TITLE_WAIT;
+        while Instant::now() < end {
+            let asked = Instant::now();
+            match next(&run) {
+                Some(Some(t)) if agent_title(&h, &session_id, &t, &prompt) => break,
+                // Its channel is closed, so nothing more will come.
+                None if asked.elapsed() < Duration::from_millis(20) => break,
+                _ => {}
+            }
+        }
+        finish(run);
+    });
 }
 
 /// Marks every step still open (a tool call that never came back, from a failed or stopped sub-agent) as finished.
@@ -1324,6 +1359,8 @@ impl Agent {
         }
         let model = self.shared.model.lock().unwrap().clone();
         let (system, prompt) = crate::copilot::as_prompt(messages, self.history_budget);
+        let (first, mut titled) = (first_turn(main, messages), false);
+        let sent = if first { prompt.clone() } else { String::new() };
         let run = crate::copilot::Run::start(&self.cfg, &model, &self.session.cwd, system, prompt, crate::copilot::newest_images(messages), specs).map_err(fail)?;
         let (mut text, mut resets, mut said) = (String::new(), None, false);
         let (mut heard, mut quiet_since) = (false, Instant::now());
@@ -1392,6 +1429,7 @@ impl Agent {
                     };
                     let _ = reply.send(out);
                 }
+                CopilotMsg::Title(t) => titled |= first && agent_title(h, &self.session.id, &t, &sent),
                 CopilotMsg::Idle => {
                     if !main {
                         break Ok(std::mem::take(&mut text));
@@ -1414,7 +1452,12 @@ impl Agent {
                 CopilotMsg::Failed { message, kind } => break Err(fail(crate::copilot::explain(&message, &kind, resets.as_deref()))),
             }
         };
-        run.finish();
+        if first && !titled && result.is_ok() {
+            let next = |r: &crate::copilot::Run| r.next(Duration::from_millis(200)).map(|m| if let CopilotMsg::Title(t) = m { Some(t) } else { None });
+            wait_for_title(run, h.clone(), self.session.id.clone(), sent, next, crate::copilot::Run::finish);
+        } else {
+            run.finish();
+        }
         result
     }
 
@@ -1446,12 +1489,28 @@ impl Agent {
         }
         let model = self.shared.model.lock().unwrap().clone();
         let cwd = self.session.cwd.clone();
-        // Devin has its own system prompt, and Scout's describes tools it doesn't have. The user's reply language and memory still count.
-        let (_, mut text_in) = crate::copilot::as_prompt(messages, self.history_budget);
+        // Devin's own session still holds the conversation when the only message since its last turn is the new one.
+        let kept = self.session.cli.clone().filter(|c| c.provider == "devin");
+        let resume = kept.as_ref().filter(|c| main && c.at + 1 == messages.len() && matches!(messages.last(), Some(Message::User { .. })) && (c.model == model || model != "auto"));
+        let run = crate::devin::Run::open(&model, &cwd, &self.shared.mode(), resume.map(|c| c.id.as_str()), !main).map_err(fail)?;
+        let text_in = match messages.last() {
+            Some(Message::User { content }) if run.resumed => content.text(),
+            _ => {
+                // Devin has its own system prompt, and Scout's describes tools it doesn't have. The user's reply language and memory still count.
+                let (_, text_in) = crate::copilot::as_prompt(messages, self.history_budget);
+                if main { format!("<response_language>\n{}</response_language>\n\n{}\n{text_in}", self.preferences.prompt(), crate::memory::prompt_for_own_tools(&cwd)) } else { text_in }
+            }
+        };
         if main {
-            text_in = format!("<response_language>\n{}</response_language>\n\n{}\n{text_in}", self.preferences.prompt(), crate::memory::prompt_for_own_tools(&cwd));
+            if let Some(old) = kept.filter(|c| c.id != run.id()) {
+                run.forget(&old.id);
+            }
+            self.session.cli = None;
         }
-        let run = crate::devin::Run::start(&model, &cwd, &self.shared.mode(), text_in, crate::copilot::newest_images(messages), !main).map_err(fail)?;
+        // Its next turn resumes this session, so the run isn't kept open for a title after the turn as other CLIs' are.
+        let first = first_turn(main, messages);
+        let sent = if first { text_in.clone() } else { String::new() };
+        run.prompt(text_in, crate::copilot::newest_images(messages));
         if main {
             h.send(Ev::RequestStart);
         }
@@ -1635,6 +1694,11 @@ impl Agent {
                             });
                     run.reply_permission(&id, allow, &options);
                 }
+                DevinMsg::Title(t) => {
+                    if first {
+                        agent_title(h, &self.session.id, &t, &sent);
+                    }
+                }
                 DevinMsg::Idle(stop) => {
                     if stop == "cancelled" && !interrupted {
                         break Err(ApiError::aborted());
@@ -1670,7 +1734,13 @@ impl Agent {
                 h.send(Ev::ToolResult { id, result: ToolResult::err("Interrupted.", "interrupted") });
             }
         }
-        run.finish();
+        // A turn that ended cleanly leaves Devin's session matching Scout's messages, so the next one resumes it.
+        let keep = main && result.is_ok();
+        if keep {
+            self.session.cli = Some(crate::session::CliSession { provider: "devin".into(), id: run.id(), model, at: self.session.messages.len() });
+            save_session(&mut self.session);
+        }
+        run.finish(keep);
         result
     }
 
@@ -1704,6 +1774,8 @@ impl Agent {
                 text_in = format!("<explore_tool>\n{}\n</explore_tool>\n\n{text_in}", crate::explore::GUIDE);
             }
         }
+        let (first, mut titled) = (first_turn(main, messages), false);
+        let sent = if first { text_in.clone() } else { String::new() };
         let run = (cli.start)(&model, &cwd, &self.shared.mode(), &effort, text_in, crate::copilot::newest_images(messages), !main).map_err(|e| fail((cli.explain)(&e)))?;
         if main {
             h.send(Ev::RequestStart);
@@ -1854,6 +1926,7 @@ impl Agent {
                         h.send(Ev::Status(format!("{name} is retrying ({why})…")));
                     }
                 }
+                CliMsg::Title(t) => titled |= first && agent_title(h, &self.session.id, &t, &sent),
                 CliMsg::Idle(stop) => {
                     // Grok ends its turn as cancelled when a tool is refused, which isn't the user stopping it.
                     if stop == "cancelled" && !refused && !interrupted {
@@ -1889,7 +1962,13 @@ impl Agent {
         for id in open.into_keys() {
             h.send(Ev::ToolResult { id, result: ToolResult::err("Interrupted.", "interrupted") });
         }
-        (cli.forget)(&run.finish());
+        let forget = cli.forget;
+        if first && !titled && result.is_ok() {
+            let next = |r: &crate::acp::Run| r.next(Duration::from_millis(200)).map(|m| if let CliMsg::Title(t) = m { Some(t) } else { None });
+            wait_for_title(run, h.clone(), self.session.id.clone(), sent, next, move |r| forget(&r.finish()));
+        } else {
+            forget(&run.finish());
+        }
         result
     }
 
@@ -2230,9 +2309,13 @@ impl Agent {
         self.unsent = Some(input.clone());
         self.before_model = false;
         self.reload_instructions().inspect_err(|_| self.before_model = true)?;
-        self.auto_prune(h);
-        if self.should_compact() {
-            self.compact("", h)?;
+        // Devin keeps the conversation in its own session and manages its context there: pruning or compacting
+        // Scout's copy would only stop the next turn from resuming it.
+        if *self.shared.provider.lock().unwrap() != "devin" {
+            self.auto_prune(h);
+            if self.should_compact() {
+                self.compact("", h)?;
+            }
         }
         self.checkpoint(input.text());
         self.session.messages.push(Message::User { content: input });
@@ -2536,8 +2619,11 @@ mod tests {
         assert_eq!(std::fs::read_to_string(dir.join("seed.txt")).unwrap().replace("\r\n", "\n"), "first\nSECOND\n");
         assert!(used.iter().any(|n| n == "write_file") && used.iter().any(|n| n == "bash"), "Scout's tools did the work: {used:?}");
 
+        let first = agent.session.cli.clone().expect("Devin's session is kept after a turn");
+        assert_eq!(first.at, agent.session.messages.len());
         agent.turn("What was the name of the file you just created? Answer with the file name only, and don't use any tools.".into(), &h).unwrap();
         assert!(show(&rx).0.contains("hello.txt"), "the second turn remembers the first");
+        assert_eq!(agent.session.cli.as_ref().map(|c| c.id.clone()), Some(first.id.clone()), "the second turn resumed Devin's session");
 
         // Refused by the user: the window's answer to the prompt.
         *shared.mode.lock().unwrap() = "default".into();
@@ -2577,6 +2663,7 @@ mod tests {
         assert!(!dir.join("hello.txt").exists(), "undo removed the file Devin created");
 
         agent.turn("Reply with the word ok.".into(), &h).unwrap();
+        assert!(agent.session.cli.as_ref().is_some_and(|c| c.id != first.id), "after undo the turn started a new session");
         assert!(agent.compact("", &h).is_ok());
         show(&rx);
         let _ = std::fs::remove_dir_all(&dir);

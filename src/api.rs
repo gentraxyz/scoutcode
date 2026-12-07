@@ -636,6 +636,9 @@ pub struct HomeModel {
     pub name: String,
     #[serde(default)]
     pub description: Option<String>,
+    /// Picking its ScoutCode route's model in the ScoutCode tab runs through this routing too.
+    #[serde(default)]
+    pub scout: bool,
     pub routes: Vec<HomeRoute>,
 }
 
@@ -803,14 +806,14 @@ fn nvidia_chat_model(id: &str) -> bool {
     !NOT_CHAT.iter().any(|w| id.contains(w))
 }
 
-/// NIM's catalog. It's public, so reading it says nothing about the key.
+/// NIM's catalog. It's public, so reading it says nothing about the key, and without one it's read with none.
 pub fn list_nvidia(cfg: &Config) -> Result<Vec<ModelInfo>, ApiError> {
     let nv = cfg.for_provider("nvidia");
-    let res = http()
-        .get(&format!("{}/models", nv.base_url))
-        .header("Authorization", &format!("Bearer {}", key(&nv)?))
-        .call()
-        .map_err(transport)?;
+    let mut req = http().get(&format!("{}/models", nv.base_url));
+    if let Some(k) = &nv.api_key {
+        req = req.header("Authorization", &format!("Bearer {k}"));
+    }
+    let res = req.call().map_err(transport)?;
     if !res.status().is_success() {
         return Err(error_from(res));
     }
@@ -1514,14 +1517,14 @@ mod tests {
     }
 }
 
-/// OpenRouter's catalog, read with the user's own key.
+/// OpenRouter's catalog, read with the user's own key. It's public, so without a key it's read with none.
 pub fn list_openrouter(cfg: &Config) -> Result<Vec<ModelInfo>, ApiError> {
     let or = cfg.for_provider("openrouter");
-    let res = http()
-        .get(&format!("{}/models", or.base_url))
-        .header("Authorization", &format!("Bearer {}", key(&or)?))
-        .call()
-        .map_err(transport)?;
+    let mut req = http().get(&format!("{}/models", or.base_url));
+    if let Some(k) = &or.api_key {
+        req = req.header("Authorization", &format!("Bearer {k}"));
+    }
+    let res = req.call().map_err(transport)?;
     if !res.status().is_success() {
         return Err(error_from(res));
     }

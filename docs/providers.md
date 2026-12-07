@@ -61,6 +61,11 @@ Devin works in the user's own account and plan.
 - Scout offers ACP's file and terminal calls, so Devin's reads, writes and commands come back here and go through Scout's
   permissions, diffs and undo. Searches and any web or MCP tools run inside Devin; Scout only shows them, and asks first
   when Devin asks for permission.
+- A chat's Devin session is kept between turns (`Session.cli`): the next turn loads it with `session/load` and sends only
+  the new message, so Devin's context and cache carry on. While a chat is on Devin, Scout doesn't prune or compact it.
+  When Scout's messages no longer match the session (undo, rewind, compaction, another provider, a failed turn, a
+  switch to `auto`), the turn starts a new session with the conversation as text and deletes the old one. Deleting
+  the chat deletes its session.
 - Devin reads `AGENTS.md` and its own settings.
 - The CLI keeps the token and Scout never sees it. On Windows nothing moves where it's kept (`XDG_*` and `APPDATA` are
   ignored, and overriding `USERPROFILE` stops the CLI), so the sign-in is shared with any other Devin CLI on the PC.

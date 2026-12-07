@@ -93,6 +93,7 @@ fn generated<R: Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sy
         skill_install,
         mcp_save,
         uncensored_accept,
+        preview_models,
         tpm_status,
         tpm_verify,
         mcp_show_file,
@@ -1119,6 +1120,14 @@ fn mcp_save(core: Shared, form: McpForm) -> Result<(), String> {
     hub().reload(&core.waker(), false);
     core.wake();
     Ok(())
+}
+
+/// A signed-out provider's models, for the model menu to show locked (`core::preview_models`). Off the main thread, as
+/// it may wait on the network.
+#[tauri::command]
+async fn preview_models(core: Shared<'_>, provider: String) -> Result<Vec<Value>, String> {
+    let cfg = core.lock().unwrap().scout_cfg();
+    tauri::async_runtime::spawn_blocking(move || crate::core::preview_models(&cfg, &provider)).await.map_err(|e| e.to_string())
 }
 
 /// The account agrees to `version` of the uncensored model terms the popup showed. Off the main thread, as it waits

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { accountLabel, act, tokens, type AgentRouteStep, type AgentRouter, type HomeModel, type Model, type ModelRef } from './api';
+import { accountLabel, act, invoke, tokens, type AgentRouteStep, type AgentRouter, type HomeModel, type Model, type ModelRef } from './api';
 import { AdditionalEntry, KeyNote, statusLabel, AGENT_ONLY_NOTE, BrowserEntry, GrokEntry, GUEST_NOTE, GuestEntry, HERMES_WARNING, HermesKeyEntry, KeyField, logo, NvidiaEntry, OPENCODE_WARNING, providerStatus, SetupSquares, SignInEntry } from './Accounts';
 import { ChatbotPage, CHATBOT_ONLY_PAGES, isBotPage } from './Chatbots';
 import { LocalSetup } from './Local';
@@ -424,8 +424,16 @@ function SignedOut({ tab, bare = false }: { tab: Tab; bare?: boolean }) {
   const login = useView('login');
   // A free API provider (OVH Cloud) has nothing to sign in to: one button turns it on.
   const noKey = core.get().statics.additionalProviders.some((a) => a.id === tab && !a.needsKey);
+  const setupRef = useRef<HTMLDivElement>(null);
+  const [ask, setAsk] = useState<string | null>(null);
+  const askFor = (model: string) => {
+    setAsk(model);
+    setupRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  };
   return (
     <div className="stack">
+      <div ref={setupRef} className={`stack ${ask ? 'setup-ask' : ''}`}>
+      {ask && <div className="small strong">{t('ModelMenu.unlock_ask', { name, model: ask })}</div>}
       {!bare && <div className="row">
         <b className="strong grow">{tab === 'opencode' ? t('ModelMenu.set_up_opencode') : noKey ? name : t('ModelMenu.must_sign_in', { name })}</b>
         <span className={`badge ${status === 'Paid' ? 'paid' : ''}`}>{statusLabel(status)}</span>
@@ -455,6 +463,45 @@ function SignedOut({ tab, bare = false }: { tab: Tab; bare?: boolean }) {
       {(['opencode', 'codex', 'copilot', 'devin', 'kiro', 'antigravity', 'vibe', 'codebuddy', 'minimax', 'hermes'] as const).map((w) => tab === w && <SetupSquares key={w} which={w} />)}
       {tab === 'opencode' && !login.opencode && <button type="button" className="button wide" onClick={() => act('setOpencode', { on: true, uninstall: false })}>{t('Accounts.use_opencode_free')}</button>}
       {tab === 'hermes' && !login.hermes && <HermesKeyEntry />}
+      </div>
+      {!bare && <LockedModels tab={tab} onAsk={askFor} />}
+    </div>
+  );
+}
+
+/** Each provider's preview list, kept for the session so switching tabs doesn't load it again. */
+const previews = new Map<string, Model[]>();
+
+/** A signed-out provider's models under its setup, each locked: clicking one asks for the setup above. */
+function LockedModels({ tab, onAsk }: { tab: Tab; onAsk: (model: string) => void }) {
+  const { t } = useTranslation();
+  const [list, setList] = useState<Model[] | undefined>(() => previews.get(tab));
+  useEffect(() => {
+    let live = true;
+    setList(previews.get(tab));
+    invoke<Model[]>('preview_models', { provider: tab }).then(
+      (models) => { previews.set(tab, models); if (live) setList(models); },
+      () => { if (live) setList((l) => l ?? []); },
+    );
+    return () => { live = false; };
+  }, [tab]);
+  if (list === undefined) return <div className="small dim pad">{t('ModelMenu.loading_models')}</div>;
+  if (list.length === 0) return null;
+  const name = tabName(tab);
+  return (
+    <div className="stack compact locked-models">
+      <span className="tiny dim strong">{t('ModelMenu.locked_models_caps')}</span>
+      {list.map((m) => {
+        const r: ModelRow = { key: m.id, provider: tab, name: m.label, star: m.id, model: m };
+        return (
+          <button key={m.id} type="button" className="model-row locked" title={t('ModelMenu.unlock_ask', { name, model: m.label })} onClick={() => onAsk(m.label)}>
+            <MakerIcon id={m.id} name={m.label} provider={tab} size={17} />
+            <span className="grow ellipsis">{m.label}</span>
+            {rowFree(r) && <span className="badge">{t('ModelMenu.free')}</span>}
+            <Icon name="lock" size={13} />
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -1374,7 +1421,7 @@ export function ModelChip({ code = false }: { code?: boolean }) {
     ? t('ModelMenu.hint_agent', { short: current.short })
     : isHome
       ? current.via ? t('ModelMenu.hint_home_via', { provider: runsOn(current.via) }) : t('ModelMenu.hint_home')
-      : current.provider === 'scoutcode' ? t('ModelMenu.model') : t('ModelMenu.hint_running', { provider: runsOn(current.provider) });
+      : current.provider === 'scoutcode' && !current.via ? t('ModelMenu.model') : t('ModelMenu.hint_running', { provider: runsOn(current.via ?? current.provider) });
   const start: Tab = isRouter || isHome ? 'home' : isTab(current.provider) ? current.provider : 'scoutcode';
   const [key, setKey] = useState(0);
   return (

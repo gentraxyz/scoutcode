@@ -522,15 +522,27 @@ export function ChangesTab({ cwd }: { cwd: string }) {
 
 type Node = { name: string; path: string; dir: boolean };
 
-function TreeFolder({ dir, depth, epoch, active, onOpen }: { dir: string; depth: number; epoch: number; active: string | null; onOpen: (p: string) => void }) {
+/** The same path however it was spelt: Windows paths ignore case and take either slash. */
+const samePath = (p: string) => p.replaceAll('/', '\\').replace(/\\+$/, '').toLowerCase();
+const isWithin = (path: string, dir: string) => samePath(path) === samePath(dir) || samePath(path).startsWith(`${samePath(dir)}\\`);
+
+type FileRead = { text: string; crlf: boolean; mtime: number | null; blocked: string | null; dir: boolean; image: string | null };
+
+/** `reveal` is a folder a link pointed at: the folders down to it open, and its row is marked. */
+function TreeFolder({ dir, depth, epoch, active, reveal, onOpen }: { dir: string; depth: number; epoch: number; active: string | null; reveal: string | null; onOpen: (p: string) => void }) {
   const [nodes, setNodes] = useState<Node[] | null>(null);
   const [open, setOpen] = useState<Set<string>>(new Set());
   useEffect(() => { invoke<Node[]>('dir_read', { dir }).then(setNodes); }, [dir, epoch]);
+  useEffect(() => {
+    const hit = reveal && nodes?.find((n) => n.dir && isWithin(reveal, n.path));
+    if (hit && !open.has(hit.path)) setOpen(new Set(open).add(hit.path));
+    if (hit && samePath(hit.path) === samePath(reveal)) setTimeout(() => document.querySelector('.file-tree .tree-row.selected')?.scrollIntoView({ block: 'center' }), 50);
+  }, [reveal, nodes]); // eslint-disable-line
   return (
     <>
       {nodes?.map((n) => (
         <div key={n.path}>
-          <button type="button" className={`tree-row ${active === n.path ? 'selected' : ''}`} style={{ paddingLeft: 8 + depth * 14 }} title={n.path} onClick={() => {
+          <button type="button" className={`tree-row ${active === n.path || (n.dir && reveal && samePath(reveal) === samePath(n.path)) ? 'selected' : ''}`} style={{ paddingLeft: 8 + depth * 14 }} title={n.path} onClick={() => {
             if (!n.dir) return onOpen(n.path);
             const next = new Set(open);
             if (next.has(n.path)) next.delete(n.path); else next.add(n.path);
@@ -540,7 +552,7 @@ function TreeFolder({ dir, depth, epoch, active, onOpen }: { dir: string; depth:
             <Icon name={n.dir ? 'folder' : 'file'} size={14} />
             <span className="ellipsis">{n.name}</span>
           </button>
-          {n.dir && open.has(n.path) && <TreeFolder dir={n.path} depth={depth + 1} epoch={epoch} active={active} onOpen={onOpen} />}
+          {n.dir && open.has(n.path) && <TreeFolder dir={n.path} depth={depth + 1} epoch={epoch} active={active} reveal={reveal} onOpen={onOpen} />}
         </div>
       ))}
     </>
@@ -567,7 +579,7 @@ export const highlight = syntaxHighlighting(HighlightStyle.define([
   { tag: [tags.link], color: '#f5a524', textDecoration: 'underline' },
 ]));
 
-type OpenFile = { path: string; saved: string; crlf: boolean; mtime: number | null; blocked: string | null };
+type OpenFile = { path: string; saved: string; crlf: boolean; mtime: number | null; blocked: string | null; image: string | null };
 
 function FilesTab({ cwd }: { cwd: string }) {
   const { t } = useTranslation();
@@ -580,6 +592,7 @@ function FilesTab({ cwd }: { cwd: string }) {
   const [changedOnDisk, setChangedOnDisk] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [showTree, setShowTree] = useState(false);
+  const [reveal, setReveal] = useState<string | null>(null);
   const [wide, setWide] = useState(true);
   const page = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
@@ -612,13 +625,23 @@ function FilesTab({ cwd }: { cwd: string }) {
   const saveRef = useRef(save);
   saveRef.current = save;
 
-  const load = async (path: string) => {
-    const r = await invoke<{ text: string; crlf: boolean; mtime: number | null; blocked: string | null }>('file_read', { path });
-    setFile({ path, saved: r.text, crlf: r.crlf, mtime: r.mtime, blocked: r.blocked });
+  const read = (path: string) => invoke<FileRead>('file_read', { path });
+  const show = (path: string, r: FileRead) => {
+    setReveal(null);
+    setFile({ path, saved: r.text, crlf: r.crlf, mtime: r.mtime, blocked: r.blocked, image: r.image });
     setChangedOnDisk(false);
     setSaveError(null);
     ui.set({ editorDirty: false });
     if (!r.blocked) setEditor(path, r.text);
+  };
+  const load = async (path: string) => show(path, await read(path));
+
+  /** A folder opens in the tree when it's in the project, else in the system's file manager. */
+  const showFolder = (path: string) => {
+    wantLine.current = null;
+    if (!isWithin(path, cwd)) return void invoke('reveal', { path });
+    setReveal(path);
+    setShowTree(true);
   };
 
   /** The line a file link asked for, shown once the file is in the editor. */
@@ -663,11 +686,16 @@ function FilesTab({ cwd }: { cwd: string }) {
     });
   };
 
-  const open = (path: string) => {
+  const open = async (path: string) => {
+    if (file && samePath(file.path) === samePath(path)) {
+      setShowTree(false);
+      return jump();
+    }
+    const r = await read(path);
+    if (r.dir) return showFolder(path);
     setShowTree(false);
-    if (file?.path.toLowerCase() === path.toLowerCase()) return jump();
     if (dirty) setPending({ open: path });
-    else load(path);
+    else show(path, r);
   };
   const close = () => {
     if (dirty) return setPending({ open: null });
@@ -695,7 +723,7 @@ function FilesTab({ cwd }: { cwd: string }) {
     const f = fileRef.current;
     if (!f) return;
     invoke<number | null>('file_mtime', { path: f.path }).then((m) => {
-      if (m === f.mtime && !f.blocked) return;
+      if (m === f.mtime && (!f.blocked || f.image)) return;
       if (ui.get().editorDirty) {
         setChangedOnDisk(true);
         setFile({ ...f, mtime: m });
@@ -709,7 +737,7 @@ function FilesTab({ cwd }: { cwd: string }) {
   const editorShown = !!file && (wide || !showTree);
   const tree = (
     <div className="file-tree" style={file && wide ? { width: 240 } : undefined}>
-      <TreeFolder dir={cwd} depth={0} epoch={epoch + tick} active={file?.path ?? null} onOpen={open} />
+      <TreeFolder dir={cwd} depth={0} epoch={epoch + tick} active={file?.path ?? null} reveal={reveal} onOpen={open} />
     </div>
   );
   return (
@@ -726,7 +754,8 @@ function FilesTab({ cwd }: { cwd: string }) {
       <div className="file-split">
         {treeShown && tree}
         <div className="file-editor" style={{ display: editorShown ? undefined : 'none' }}>
-          {file?.blocked ? <div className="placeholder">{file.blocked}</div> : <div className="dock-editor" ref={host} />}
+          {file?.image ? <div className="file-image"><img src={file.image} alt={file.path.split(/[\\/]/).pop()} /></div>
+            : file?.blocked ? <div className="placeholder">{file.blocked}</div> : <div className="dock-editor" ref={host} />}
         </div>
       </div>
       {pending && (

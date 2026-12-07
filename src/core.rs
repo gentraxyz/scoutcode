@@ -285,6 +285,9 @@ pub struct Core {
     sessions: Vec<SessionInfo>,
     /// Titles the model wrote, by session id (see title.rs). They win over the first line of the chat.
     titles: HashMap<String, String>,
+    /// Chats titled by their CLI provider (false) or renamed by the user (true) since the app started. Scout's own title
+    /// doesn't replace either, and the CLI's doesn't replace the user's.
+    kept_titles: HashMap<String, bool>,
     projects: Vec<config::Project>,
     starred: Vec<String>,
     /// How many model lists are still being fetched.
@@ -588,6 +591,38 @@ fn assemble(sources: &[&str], lists: &HashMap<String, Vec<ModelInfo>>) -> Vec<Mo
     models
 }
 
+/// A signed-out provider's models, which the model menu shows locked under its sign-in: the list it gave when it was
+/// last on, else its public catalog, else the Home models admins run on it. Empty when there's none of those.
+pub fn preview_models(cfg: &Config, source: &str) -> Vec<Value> {
+    const CLIS: [&str; 11] = ["copilot", "devin", "kiro", "antigravity", "vibe", "codebuddy", "minimax", "codex", "claude", "opencode", "grok"];
+    let mut list = crate::api::load_model_cache().remove(source).unwrap_or_default();
+    if list.is_empty() {
+        // A team's providers go through the server, which a signed-out page has nothing to do with.
+        let mut open = cfg.clone();
+        open.team = None;
+        list = match source {
+            "openrouter" => crate::api::list_openrouter(&open).unwrap_or_default(),
+            "nvidia" => crate::api::list_nvidia(&open).unwrap_or_default(),
+            "hermes" => crate::api::list_hermes().unwrap_or_default(),
+            _ => config::additional_provider(source).filter(|a| !a.needs_key).and_then(|a| crate::api::list_additional(&open, a).ok()).unwrap_or_default(),
+        };
+    }
+    if list.is_empty() && CLIS.contains(&source) {
+        let mut seen = std::collections::HashSet::new();
+        list = crate::api::home_models()
+            .into_iter()
+            .flat_map(|h| {
+                let name = h.name;
+                h.routes.into_iter().filter(|r| r.provider == source).map(move |r| (r.model, name.clone()))
+            })
+            .filter(|(id, _)| seen.insert(id.clone()))
+            .map(|(id, name)| cli_model(source, id, name))
+            .collect();
+    }
+    crate::api::apply_intelligence(&mut list);
+    list.iter().map(model_json).collect()
+}
+
 // ---------- what's sent to the window ----------
 
 /// Numbered diff lines with context, or all of a new file; null is a gap between hunks.
@@ -843,6 +878,7 @@ impl Core {
             models_changed: true,
             sessions: session::list_sessions(),
             titles: session::generated_titles(),
+            kept_titles: HashMap::new(),
             models_loading: 0,
             login: Login::default(),
             link: None,
@@ -1048,10 +1084,16 @@ impl Core {
         }
         match ev {
             Ev::ForChat(key, ev) => self.handle_for(key, *ev),
-            Ev::ChatTitle { session_id, title } => {
-                session::save_generated_title(&session_id, &title);
-                self.titles.insert(session_id, title);
-                self.refresh_sessions();
+            Ev::ChatTitle { session_id, title, agent } => {
+                let kept = self.kept_titles.get(&session_id).copied();
+                if kept.is_none_or(|by_user| !by_user && agent) {
+                    if agent {
+                        self.kept_titles.insert(session_id.clone(), false);
+                    }
+                    session::save_generated_title(&session_id, &title);
+                    self.titles.insert(session_id, title);
+                    self.refresh_sessions();
+                }
             }
             Ev::RequestStart => {
                 self.drop_drafts();
@@ -1217,12 +1259,10 @@ impl Core {
                         self.push(ItemKind::Notice(format!("{} failed: {short} Trying {}.", self.model_label(&failed), self.model_label(&next))));
                         fall_back = Some(next);
                     } else if let Some(run) = &self.chat.fallback {
-                        let msg = if run.from.provider == HOME {
+                        let msg = if run.from.provider == HOME || !run.is_router {
                             format!("{e}\n\nEvery provider of this model failed.")
-                        } else if run.is_router {
-                            format!("{e}\n\nEvery model in this custom agent failed.")
                         } else {
-                            format!("{e}\n\nThe other models failed too.")
+                            format!("{e}\n\nEvery model in this custom agent failed.")
                         };
                         self.push(ItemKind::Error(msg));
                     } else if out_of_credit {
@@ -2632,6 +2672,10 @@ impl Core {
         if self.chat.provider == HOME {
             return self.begin_home_turn();
         }
+        if self.chat.provider == "scoutcode" {
+            self.begin_scout_home_turn();
+            return true;
+        }
         if self.chat.provider != "router" {
             return true;
         }
@@ -2674,6 +2718,29 @@ impl Core {
         });
         self.switch_model(&first.key, &first.provider, false);
         true
+    }
+
+    /// A ScoutCode model that admins marked on a Home model (`scout`) runs on that Home model's steps, with the ScoutCode
+    /// model the user picked as the last try if their order left it out. The model stays chosen as ScoutCode's. Nothing
+    /// changes when no Home model claims it, or when ScoutCode is the only step that works here.
+    fn begin_scout_home_turn(&mut self) {
+        let picked = ModelRef { key: self.current_key(), provider: "scoutcode".into() };
+        let claims = |h: &crate::api::HomeModel| h.scout && h.routes.iter().any(|r| r.provider == "scoutcode" && crate::api::home_key(&self.models, "scoutcode", &r.model).as_ref() == Some(&picked.key));
+        let Some(home) = crate::api::home_models().into_iter().find(claims) else { return };
+        let Some((_, mut steps)) = self.home_steps(&home.id) else { return };
+        if !steps.contains(&picked) {
+            steps.push(picked.clone());
+        }
+        if steps.len() < 2 {
+            return;
+        }
+        self.chat.fallback = Some(FallbackRun {
+            from: picked,
+            is_router: false,
+            current_retry_rate_limit: None,
+            left: steps[1..].iter().map(|m| FallbackStep { model: m.clone(), retry_rate_limit: None }).collect(),
+        });
+        self.switch_model(&steps[0].key, &steps[0].provider, false);
     }
 
     /// Whether a Home model may run on `provider` here: it's linked, and in a Scout Enterprise team, the team runs it.
@@ -2908,7 +2975,7 @@ impl Core {
             let first = raw_text.clone();
             std::thread::spawn(move || {
                 if let Some(title) = crate::title::generate(&cfg, &first) {
-                    h.send(Ev::ChatTitle { session_id: id, title });
+                    h.send(Ev::ChatTitle { session_id: id, title, agent: false });
                 }
             });
         }
@@ -3034,6 +3101,7 @@ impl Core {
         }
         session::save_generated_title(id, &title);
         self.titles.insert(id.to_string(), title);
+        self.kept_titles.insert(id.to_string(), true);
         self.refresh_sessions();
         Ok(())
     }
@@ -3064,6 +3132,9 @@ impl Core {
         // The chat Scout is working in stays until it's done: it would only be saved again.
         if std::iter::once(&self.chat).chain(&self.background).any(|c| c.session_id == id && c.running) {
             return;
+        }
+        if let Some(c) = session::load_session(id).and_then(|s| s.cli).filter(|c| c.provider == "devin") {
+            std::thread::spawn(move || crate::devin::forget_session(&c.id));
         }
         if let Err(e) = session::delete_session(id) {
             self.chat.status = format!("Could not delete the chat: {e}");
@@ -4322,6 +4393,11 @@ impl Core {
                 let id = router.map(|r| r.id.clone()).unwrap_or(id);
                 let short = router.map(|r| r.name.clone()).unwrap_or_else(|| "Agent Router".into());
                 json!({ "id": id, "provider": "router", "key": id, "short": short })
+            } else if let Some(run) = self.chat.fallback.as_ref().filter(|r| !r.is_router) {
+                // A ScoutCode model on a Home model's routing: still the one chosen, with where the turn runs now.
+                let id = self.models.iter().find(|m| m.id == run.from.key).map(|m| m.request_id(&run.from.provider).to_string()).unwrap_or_else(|| run.from.key.clone());
+                let via = (self.chat.provider != run.from.provider).then(|| self.chat.provider.clone());
+                json!({ "id": id, "provider": run.from.provider, "key": run.from.key, "short": crate::api::short_id(&id), "via": via })
             } else {
                 json!({ "id": self.chat.model, "provider": self.chat.provider, "key": self.current_key(), "short": crate::api::short_id(&self.chat.model) })
             }),

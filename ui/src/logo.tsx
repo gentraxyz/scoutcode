@@ -21,8 +21,8 @@ export type LogoVariant = {
 };
 
 export const LOGOS: LogoVariant[] = [
-  // The app's own icon (assets/icon.svg: the agents' yellow hexagon, winking); drawn from icon.png, not from these.
-  { id: 'classic', name: 'Classic', tile: ['#f5c518'], ink: '#ffffff' },
+  // The app's own icon (assets/icon.svg: the mark on an amber tile); drawn from icon.png, not from these.
+  { id: 'classic', name: 'Classic', tile: ['#f5a623'], ink: '#ffffff' },
   { id: 'theme', name: 'Theme', tile: ['primary'], ink: 'primary-ink' },
   { id: 'graphite', name: 'Graphite', tile: ['#3a3a3a', '#1c1c1c'], ink: '#f5a623' },
   { id: 'paper', name: 'Paper', tile: ['#f7f7f4', '#e4e3dc'], ink: '#26251e' },

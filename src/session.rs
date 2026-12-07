@@ -41,6 +41,17 @@ pub struct Session {
     /// The last turn ended in an error, so the sidebar shows it red until the next turn starts.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub errored: bool,
+    /// The CLI's own session that holds this conversation up to message `at`, so the next turn resumes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cli: Option<CliSession>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct CliSession {
+    pub provider: String,
+    pub id: String,
+    pub model: String,
+    pub at: usize,
 }
 
 pub fn now_ms() -> u64 {
@@ -57,7 +68,7 @@ pub fn new_session(cwd: &str, model: &str) -> Session {
     let mut rnd = [0u8; 2];
     let _ = getrandom::fill(&mut rnd);
     let id = format!("{y:04}{mo:02}{d:02}{h:02}{mi:02}{s:02}-{:04x}", u16::from_le_bytes(rnd));
-    Session { id, cwd: cwd.to_string(), created: now_ms(), updated: now_ms(), title: String::new(), model: model.to_string(), messages: vec![], totals: Totals::default(), mode: None, provider: None, errored: false }
+    Session { id, cwd: cwd.to_string(), created: now_ms(), updated: now_ms(), title: String::new(), model: model.to_string(), messages: vec![], totals: Totals::default(), mode: None, provider: None, errored: false, cli: None }
 }
 
 /// UTC date and time from Unix seconds.
@@ -524,6 +535,7 @@ fn parse_external_file(source: &str, file: &Path) -> Option<Session> {
         mode: None,
         provider: if source == "claude" { Some("claude".into()) } else { Some("codex".into()) },
         errored: false,
+        cli: None,
     })
 }
 

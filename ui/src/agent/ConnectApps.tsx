@@ -112,7 +112,7 @@ function iconOf(site: string): Promise<string | null> {
 }
 
 /** An app's icon: its favicon on a light tile, or its initial while there's none. */
-function AppIcon({ id, name, site, size = 40 }: { id: string; name: string; site: string | null; size?: number }) {
+export function AppIcon({ id, name, site, size = 40 }: { id: string; name: string; site: string | null; size?: number }) {
   const [src, setSrc] = useState<string | null>(site ? keptIcons[site] ?? null : null);
   useEffect(() => {
     if (!site) return setSrc(null);
@@ -133,8 +133,8 @@ const iconFor = (a: Pick<App, 'id' | 'name' | 'url'>, size?: number) => <AppIcon
 
 // ---------------------------------------------------------------- the foot of the sidebar
 
-/** The foot of the Agents sidebar: "Connect to Apps" above the account menu and the usage button. */
-export function SidebarFoot() {
+/** The foot of the sidebar: "Connect to Apps" (only in the Agents view, `apps`) above the account menu and the usage button. */
+export function SidebarFoot({ apps }: { apps: boolean }) {
   const { t } = useTranslation();
   const { hasKey } = useView('cfg');
   const shared = useAgents((s) => s.apps);
@@ -147,7 +147,7 @@ export function SidebarFoot() {
   return (
     <div className="agent-side-foot">
       {hasKey && <ReferFriends />}
-      {hasKey && (
+      {hasKey && apps && (
         <button type="button" className="apps-open" onClick={() => agentStore.set({ appsFor: 'all' })} title={t('ConnectApps.open_tip')}>
           <span className="apps-open-text">{t('ConnectApps.title')}</span>
           {connected.length > 0 ? (

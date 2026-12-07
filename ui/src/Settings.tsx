@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { accountLabel, act, invoke, money, restartBlocker, num, openExternal, parseUsd, setExplore, shortDate, usd, usedPct, DISCORD_INVITE_URL, type AccountProvider, type Games, type McpIntegration, type McpServer, type ModelRef, type Music, type UsageInfo } from './api';
 import { closeGame } from './Games';
 import { closeMusic } from './Music';
@@ -10,6 +10,7 @@ import { themeName, themeNote, BACKGROUNDS, ELEMENTS, MATERIALS, getMaterialErro
 import { LOGOS, logoName, ScoutLogo, logoSvg } from './logo';
 import { ClaudeSetup } from './ClaudeSetup';
 import { AgentSettings } from './agent/Agent';
+import { AppIcon } from './agent/ConnectApps';
 import { LocalSetup, localStatus } from './Local';
 import { HIDEABLE, HIDEABLE_NAME, hideableWhere, showAllUi, showUi, useHidden } from './Hideable';
 import { isFull, setUiLanguage, useUiLanguage, useTranslation, t, SUPPORTED_LANGUAGES, type TranslationKey } from './i18n';
@@ -24,7 +25,7 @@ const TABS: { id: SettingsTab; title: TranslationKey; icon: string; group: strin
   { id: 'providers', title: 'Settings.tab_providers' as TranslationKey, icon: 'layers', group: 'Models', keywords: 'providers link unlink connect sign in sign out key claude code codex chatgpt anthropic openai copilot github openrouter nvidia opencode grok xai hermes nous devin kiro antigravity google gemini mistral vibe devstral codebuddy tencent minimax mcode kilo models local llama llama.cpp gguf gpu offload offline ollama tools small model chatbots chatbot web connector link mcp claude.ai cursor claude desktop' },
   { id: 'router', title: 'Settings.tab_router' as TranslationKey, icon: 'route', group: 'Models', keywords: 'custom agents agent router routing route fallback fallbacks backup fails failed error retry jev rate limit 429 provider models intelligence tier' },
   { id: 'skills', title: 'Settings.tab_skills' as TranslationKey, icon: 'file', group: 'Tools', keywords: 'skills upload directory skills.sh install instructions @ mention' },
-  { id: 'mcp', title: 'Settings.tab_mcp' as TranslationKey, icon: 'terminal', group: 'Tools', keywords: 'mcp servers custom tools connect add command url http stdio integrations roblox studio blender luau 3d obsidian vault notes markdown meshy 3d models figma design sfxmint sound effects sfx audio' },
+  { id: 'mcp', title: 'Settings.tab_mcp' as TranslationKey, icon: 'terminal', group: 'Tools', keywords: 'mcp servers custom tools connect add command url http stdio integrations roblox studio blender luau 3d obsidian vault notes markdown meshy 3d models figma design sfxmint sound effects sfx audio supabase database postgres sql connector' },
   { id: 'account', title: 'Settings.tab_account' as TranslationKey, icon: 'user', group: 'Scout', keywords: 'account scoutcode sign in sign out login key username billing rewards daily streak claim referral referrals invite code bonus credit season scout points battle pass tiers scoutpass' },
   { id: 'updates', title: 'Settings.tab_updates' as TranslationKey, icon: 'download', group: 'Scout', keywords: 'updates version upgrade download restart release notes about' },
   { id: 'logs', title: 'Settings.tab_logs' as TranslationKey, icon: 'files', group: 'Scout', keywords: 'logs log crash crashed crashes error errors bug report debug diagnostics support copy save session' },
@@ -1228,18 +1229,20 @@ function Step({ n, children }: { n: number; children: ReactNode }) {
 }
 
 type AppId = McpIntegration['id'];
-/** What Settings says about each app. `full`: its first button does everything Scout can, unlike only adding the server. */
-const MCP_APPS: Record<AppId, { about: TranslationKey; missing?: TranslationKey; unsupported?: TranslationKey; autoNote?: TranslationKey; full: boolean }> = {
-  roblox: { about: 'Settings.mcpi_roblox_about', missing: 'Settings.mcpi_roblox_missing', unsupported: 'Settings.mcpi_unsupported', full: false },
-  blender: { about: 'Settings.mcpi_blender_about', autoNote: 'Settings.mcpi_blender_auto_note', full: true },
-  obsidian: { about: 'Settings.mcpi_obsidian_about', missing: 'Settings.mcpi_obsidian_missing', autoNote: 'Settings.mcpi_obsidian_auto_note', full: true },
-  meshy: { about: 'Settings.mcpi_meshy_about', full: false },
-  figma: { about: 'Settings.mcpi_figma_about', missing: 'Settings.mcpi_figma_missing', unsupported: 'Settings.mcpi_figma_unsupported', full: false },
-  sfxmint: { about: 'Settings.mcpi_sfxmint_about', full: false },
+/** What Settings says about each app. `full`: its first button does everything Scout can, unlike only adding the server.
+ *  `site`: where its icon comes from. */
+const MCP_APPS: Record<AppId, { about: TranslationKey; site: string; missing?: TranslationKey; unsupported?: TranslationKey; autoNote?: TranslationKey; full: boolean }> = {
+  roblox: { about: 'Settings.mcpi_roblox_about', site: 'https://create.roblox.com', missing: 'Settings.mcpi_roblox_missing', unsupported: 'Settings.mcpi_unsupported', full: false },
+  blender: { about: 'Settings.mcpi_blender_about', site: 'https://www.blender.org', autoNote: 'Settings.mcpi_blender_auto_note', full: true },
+  obsidian: { about: 'Settings.mcpi_obsidian_about', site: 'https://obsidian.md', missing: 'Settings.mcpi_obsidian_missing', autoNote: 'Settings.mcpi_obsidian_auto_note', full: true },
+  meshy: { about: 'Settings.mcpi_meshy_about', site: 'https://www.meshy.ai', full: false },
+  figma: { about: 'Settings.mcpi_figma_about', site: 'https://www.figma.com', missing: 'Settings.mcpi_figma_missing', unsupported: 'Settings.mcpi_figma_unsupported', full: false },
+  sfxmint: { about: 'Settings.mcpi_sfxmint_about', site: 'https://sfxmint.com', full: false },
+  supabase: { about: 'Settings.mcpi_supabase_about', site: 'https://supabase.com', full: false },
 };
 
-/** Roblox Studio, Blender, Obsidian, Meshy, Figma and SFXMint: set up in a click, or step by step, then shown with their server's state. */
-export function McpApps({ servers }: { servers: McpServer[] }) {
+/** The apps Scout sets up itself, as a grid of tiles: set up in a click, or step by step, then shown with their server's state. */
+function McpApps({ servers }: { servers: McpServer[] }) {
   const { t } = useTranslation();
   const [apps, setApps] = useState<McpIntegration[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -1315,33 +1318,53 @@ export function McpApps({ servers }: { servers: McpServer[] }) {
           <Step n={2}>{t('Settings.mcpi_sfxmint_step2')}</Step>
         </>
       );
+      case 'supabase': return (
+        <>
+          <Step n={1}>{t('Settings.mcpi_supabase_step1')}</Step>
+          {addStep(a, 2)}
+          <Step n={3}>{t('Settings.mcpi_supabase_step3')}</Step>
+          <Step n={4}>{t('Settings.mcpi_supabase_step4')} <code>?project_ref=&lt;id&gt;&amp;read_only=true</code></Step>
+        </>
+      );
     }
   };
   return (
     <div className="stack">
       <Part title={t('Settings.mcpi_title')} sub={t('Settings.mcpi_sub')} icon="sparkle" />
       {!apps && <p className="small dim">{t('Settings.mcpi_checking')}</p>}
-      {apps?.map((a) => {
-        const note = notes[a.id];
-        const app = MCP_APPS[a.id];
-        return (
-          <div key={a.id} className="card-note">
-            <SettingRow title={a.name.replace('_', ' ')} sub={`${t(app.about)}
-${busy === a.id ? t('Settings.mcpi_working') : state(a)}`}>
-              <button type="button" className="button primary" disabled={!a.supported || busy !== null} onClick={() => install(a.id, true)}>
-                {a.setUp ? t('Settings.mcpi_redo') : app.full || a.id === 'roblox' ? t('Settings.mcpi_auto') : t('Settings.mcpi_add')}
-              </button>
-              <button type="button" className="button" disabled={!a.supported} onClick={() => setSteps(steps === a.id ? null : a.id)}>
-                {steps === a.id ? t('Settings.mcpi_hide_steps') : t('Settings.mcpi_guided')}
-              </button>
-            </SettingRow>
-            {app.autoNote && !a.setUp && <div className="tiny dim">{t(app.autoNote)}</div>}
-            {note?.text && <div className={`small ${note.ok ? '' : 'red'}`}>{note.text}</div>}
-            {steps === a.id && <ol className="mcp-app-steps small">{guide(a)}</ol>}
-          </div>
-        );
-      })}
-      <Part title={t('Settings.mcpi_other')} sub="" icon="terminal" />
+      <div className="mcp-grid">
+        {apps?.map((a) => {
+          const note = notes[a.id];
+          const app = MCP_APPS[a.id];
+          const server = a.setUp ? servers.find((x) => x.name === a.name) : undefined;
+          const name = a.name.replace('_', ' ');
+          const open = steps === a.id;
+          return (
+            <section key={a.id} className={`mcp-tile${open ? ' open' : ''}`} aria-label={name}>
+              <div className="mcp-tile-head">
+                <AppIcon id={a.id} name={name} site={app.site} size={36} />
+                <div className="grow min0">
+                  <div className="setting-title">{name}</div>
+                  <div className={`tiny ${server?.state === 'ready' ? 'green' : server?.state === 'failed' ? 'red' : 'dim'}`}>{busy === a.id ? t('Settings.mcpi_working') : state(a)}</div>
+                </div>
+              </div>
+              <p className="small dim mcp-tile-about">{t(app.about)}</p>
+              {app.autoNote && !a.setUp && <div className="tiny dim">{t(app.autoNote)}</div>}
+              {note?.text && <div className={`small ${note.ok ? '' : 'red'}`}>{note.text}</div>}
+              {open && <ol className="mcp-app-steps small">{guide(a)}</ol>}
+              <div className="row mcp-tile-actions">
+                {server?.state === 'signIn' && <button type="button" className="button primary" onClick={() => act('mcpSignIn', { name: a.name })}>{t('Settings.sign_in')}</button>}
+                <button type="button" className={`button ${a.setUp ? '' : 'primary'}`} disabled={!a.supported || busy !== null} onClick={() => install(a.id, true)}>
+                  {a.setUp ? t('Settings.mcpi_redo') : app.full || a.id === 'roblox' ? t('Settings.mcpi_auto') : t('Settings.mcpi_add')}
+                </button>
+                <button type="button" className="button ghost" disabled={!a.supported} aria-expanded={open} onClick={() => setSteps(open ? null : a.id)}>
+                  {open ? t('Settings.mcpi_hide_steps') : t('Settings.mcpi_guided')}
+                </button>
+              </div>
+            </section>
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -1351,6 +1374,12 @@ function Mcp() {
   const [form, setForm] = useState<McpFormState | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const { t } = useTranslation();
+  const custom = useRef<HTMLElement>(null);
+  const open = (f: McpFormState) => {
+    setFormError(null);
+    setForm(f);
+    requestAnimationFrame(() => custom.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
+  };
   const field = (label: string, key: keyof McpFormState, hint: string, rows = 1) => (
     <label className="stack">
       <span className="small muted">{label}</span>
@@ -1360,7 +1389,44 @@ function Mcp() {
   return (
     <>
       <Heading title={t('Settings.tab_mcp')} sub={t('Settings.mcp_sub')} />
+      <section ref={custom} className="card-note mcp-custom" aria-label={t('Settings.mcp_custom_title')}>
+        <div className="mcp-tile-head">
+          <AppIcon id="custom" name="" site={null} size={36} />
+          <div className="grow min0">
+            <div className="setting-title">{form?.editing ? t('Settings.change_server') : t('Settings.mcp_custom_title')}</div>
+            <div className="small dim">{form?.editing ?? t('Settings.mcp_custom_sub')}</div>
+          </div>
+          {!form && <button type="button" className="button primary" onClick={() => open(EMPTY_MCP)}>{t('Settings.add_server')}</button>}
+        </div>
+        {form && (
+          <div className="stack">
+            {field(t('Settings.name'), 'name', 'github')}
+            <div className="row">
+              <button type="button" className={`button ${form.remote ? 'ghost' : ''}`} aria-pressed={!form.remote} onClick={() => setForm({ ...form, remote: false })}>{t('Settings.runs_on_computer')}</button>
+              <button type="button" className={`button ${form.remote ? '' : 'ghost'}`} aria-pressed={form.remote} onClick={() => setForm({ ...form, remote: true })}>{t('Settings.remote_url')}</button>
+            </div>
+            {form.remote ? (
+              <>
+                {field(t('Settings.url_streamable'), 'url', 'https://example.com/mcp')}
+                {field(t('Settings.mcp_headers'), 'headers', 'Authorization: Bearer <token>', 2)}
+              </>
+            ) : (
+              <>
+                {field(t('Settings.command'), 'command', 'npx')}
+                {field(t('Settings.arguments'), 'args', '-y @modelcontextprotocol/server-everything')}
+                {field(t('Settings.env_vars'), 'env', 'API_KEY=...', 2)}
+              </>
+            )}
+            <div className="row">
+              <button type="button" className="button primary" onClick={() => invoke('mcp_save', { form }).then(() => setForm(null), (e) => setFormError(String(e)))}>{t('Settings.save_connect')}</button>
+              <button type="button" className="button ghost" onClick={() => setForm(null)}>{t('Settings.cancel')}</button>
+            </div>
+            {formError && <div className="small red">{formError}</div>}
+          </div>
+        )}
+      </section>
       <McpApps servers={servers} />
+      <Part title={t('Settings.mcpi_other')} sub="" icon="terminal" />
       {error && <div className="small red">{error}</div>}
       {servers.length === 0 && <p className="small dim">{t('Settings.none_yet')}</p>}
       {servers.map((s) => (
@@ -1371,7 +1437,7 @@ function Mcp() {
             {s.state === 'signingIn' && <button type="button" className="button" onClick={() => act('mcpCancelSignIn')}>{t('Settings.cancel_sign_in')}</button>}
             {s.state === 'failed' && s.form.remote && !/^authorization\s*:/im.test(s.form.headers) && <button type="button" className="button" onClick={() => act('mcpSignIn', { name: s.name })}>{t('Settings.sign_in')}</button>}
             {s.signedIn && s.state !== 'signingIn' && <button type="button" className="button ghost" onClick={() => act('mcpSignOut', { name: s.name })}>{t('Settings.sign_out')}</button>}
-            <button type="button" className="button" onClick={() => { setFormError(null); setForm({ ...s.form, editing: s.name, name: s.name }); }}>{t('Settings.edit')}</button>
+            <button type="button" className="button" onClick={() => open({ ...s.form, editing: s.name, name: s.name })}>{t('Settings.edit')}</button>
             <button type="button" className="button ghost" onClick={() => act('mcpRemove', { name: s.name })}>{t('Settings.remove')}</button>
             <Toggle label={t('Settings.turn_server_on_off', { name: s.name })} on={!s.disabled} onChange={(on) => act('mcpSetEnabled', { name: s.name, on })} />
           </SettingRow>
@@ -1379,38 +1445,10 @@ function Mcp() {
         </div>
       ))}
       <div className="row save-row">
-        {!form && <button type="button" className="button primary" onClick={() => { setFormError(null); setForm(EMPTY_MCP); }}>{t('Settings.add_server')}</button>}
         <button type="button" className="button" onClick={() => act('mcpReconnect')}>{t('Settings.reconnect_all')}</button>
         <button type="button" className="button" onClick={() => invoke('mcp_show_file')}>{t('Settings.show_mcp_json')}</button>
       </div>
       <p className="small dim">{t('Settings.mcp_json_note')}</p>
-      {form && (
-        <div className="stack">
-          <SectionLabel>{form.editing ? t('Settings.change_server') : t('Settings.new_server')}</SectionLabel>
-          {field(t('Settings.name'), 'name', 'github')}
-          <div className="row">
-            <button type="button" className={`button ${form.remote ? 'ghost' : ''}`} onClick={() => setForm({ ...form, remote: false })}>{t('Settings.runs_on_computer')}</button>
-            <button type="button" className={`button ${form.remote ? '' : 'ghost'}`} onClick={() => setForm({ ...form, remote: true })}>{t('Settings.remote_url')}</button>
-          </div>
-          {form.remote ? (
-            <>
-              {field(t('Settings.url_streamable'), 'url', 'https://example.com/mcp')}
-              {field(t('Settings.mcp_headers'), 'headers', 'Authorization: Bearer <token>', 2)}
-            </>
-          ) : (
-            <>
-              {field(t('Settings.command'), 'command', 'npx')}
-              {field(t('Settings.arguments'), 'args', '-y @modelcontextprotocol/server-everything')}
-              {field(t('Settings.env_vars'), 'env', 'API_KEY=...', 2)}
-            </>
-          )}
-          <div className="row">
-            <button type="button" className="button primary" onClick={() => invoke('mcp_save', { form }).then(() => setForm(null), (e) => setFormError(String(e)))}>{t('Settings.save_connect')}</button>
-            <button type="button" className="button ghost" onClick={() => setForm(null)}>{t('Settings.cancel')}</button>
-          </div>
-          {formError && <div className="small red">{formError}</div>}
-        </div>
-      )}
     </>
   );
 }

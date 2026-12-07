@@ -461,7 +461,8 @@ pub fn read_dir(dir: &str) -> Vec<Node> {
     out
 }
 
-/// A file for the editor. `blocked` says why it can't be edited here: binary, too big, unreadable.
+/// A file for the editor. `blocked` says why it can't be edited here: binary, too big, unreadable, a folder. An image
+/// comes as a data URL in `image`, to show instead.
 #[derive(Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct OpenFile {
@@ -469,6 +470,25 @@ pub struct OpenFile {
     crlf: bool,
     mtime: Option<u64>,
     blocked: Option<String>,
+    dir: bool,
+    image: Option<String>,
+}
+
+const MAX_IMAGE_BYTES: u64 = 20_000_000;
+
+/// The type of an image the panel can show, by its extension. SVG isn't one: it's text, and opens to edit.
+fn image_type(path: &str) -> Option<&'static str> {
+    let ext = Path::new(path).extension()?.to_str()?.to_ascii_lowercase();
+    Some(match ext.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "bmp" => "image/bmp",
+        "ico" => "image/x-icon",
+        "avif" => "image/avif",
+        _ => return None,
+    })
 }
 
 pub fn mtime(path: &str) -> Option<u64> {
@@ -478,7 +498,29 @@ pub fn mtime(path: &str) -> Option<u64> {
 
 pub fn read_file(path: &str) -> OpenFile {
     let mut f = OpenFile { mtime: mtime(path), ..Default::default() };
+    let mime = image_type(path);
     match std::fs::metadata(path) {
+        Ok(m) if m.is_dir() => {
+            f.dir = true;
+            f.blocked = Some("This is a folder.".into());
+            return f;
+        }
+        Ok(m) if mime.is_some() => {
+            use base64::Engine;
+            // Still blocked when shown: there's no text to edit.
+            if m.len() > MAX_IMAGE_BYTES {
+                f.blocked = Some(format!("Too large to show here ({:.1} MB).", m.len() as f64 / 1e6));
+                return f;
+            }
+            f.blocked = Some(match std::fs::read(path) {
+                Ok(b) => {
+                    f.image = Some(format!("data:{};base64,{}", mime.unwrap_or_default(), base64::engine::general_purpose::STANDARD.encode(b)));
+                    "Image.".into()
+                }
+                Err(e) => e.to_string(),
+            });
+            return f;
+        }
         Ok(m) if m.len() > MAX_EDIT_BYTES => {
             f.blocked = Some(format!("Too large to edit here ({:.1} MB).", m.len() as f64 / 1e6));
             return f;

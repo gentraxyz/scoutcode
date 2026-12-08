@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { act, invoke, type Permission } from './api';
-import { ModelChip } from './ModelMenu';
+import { ModelChip, noteProviderUse } from './ModelMenu';
 import { Markdown } from './Transcript';
 import { ui, useCore, useUi, useView } from './store';
 import { CodeBlock, Icon, IconButton, ImageTile, Popover, ShowDisplay, Spinner, TodoList } from './widgets';
@@ -361,6 +361,7 @@ function InputBox() {
     if (text.length > CODE_MAX_PROMPT_CHARS) return;
     const taken = await invoke<boolean>('send', { text, files: attachments, steer });
     if (!taken) return;
+    noteProviderUse();
     if (text && history[history.length - 1] !== text) history.push(text);
     historyPos.current = null;
     ui.set({ input: '', attachments: [] });
@@ -505,7 +506,9 @@ const MODE_ICONS: Record<string, string> = { plan: 'chat', acceptEdits: 'code', 
 
 function Footer() {
   const { t } = useTranslation();
-  const { running, status, stopped } = useView('run');
+  const { running, status: line, stopped, retry } = useView('run');
+  // A retry has its own card in the chat, so the footer doesn't repeat it.
+  const status = retry ? '' : line;
   const permission = useView('permission');
   const plan = useView('plan');
   const questions = useView('questions');

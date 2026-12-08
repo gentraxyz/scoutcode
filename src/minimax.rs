@@ -93,7 +93,7 @@ pub fn ensure_runtime(progress: &mut dyn FnMut(u64, u64)) -> Result<(), String> 
     placed.map_err(|e| format!("Couldn't install {NAME}: {e}"))
 }
 
-fn home() -> PathBuf {
+pub fn home() -> PathBuf {
     crate::config::home().join("runtime").join(HOME)
 }
 

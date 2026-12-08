@@ -20,7 +20,6 @@ export type { GithubView, ReviewChoices, Template, Trigger };
 
 export type Shape = 'blob' | 'circle' | 'square' | 'triangle' | 'hexagon' | 'star' | 'diamond' | 'ghost' | 'code';
 export type Status = 'idle' | 'thinking' | 'working' | 'waiting' | 'sleeping' | 'blocked' | 'error';
-export type IconFace = 'dot' | 'oval' | 'happy' | 'wide' | 'small' | 'wink';
 
 export type Agent = {
   id: string;
@@ -105,8 +104,8 @@ export type Message = {
 export type AgentFile = { id: string; name: string; type: string; size: number; created_at?: string };
 /** null: not chosen yet (the first command asks). 'ask': every command. 'auto': only the ones the agent marks risky. */
 export type CommandMode = 'ask' | 'auto' | 'full' | null;
-/** `primaryAgent`: the agent the user picked to stand for Scout (the app's icon, see primary.tsx). */
-export type Prefs = { localAccess: boolean; commandMode?: CommandMode; pcMode?: CommandMode; timezone?: string | null; primaryAgent?: string | null; iconFace?: IconFace };
+/** `primaryAgent`: the agent the user picked to stand for Scout (see primary.tsx). */
+export type Prefs = { localAccess: boolean; commandMode?: CommandMode; pcMode?: CommandMode; timezone?: string | null; primaryAgent?: string | null };
 
 export type Schedule = {
   id: string;
@@ -594,7 +593,6 @@ export async function setPrefs(p: Partial<Prefs>): Promise<void> {
     const r = await post<{ prefs: Prefs }>('prefs', p);
     agentStore.set({ prefs: r.prefs });
     if (p.primaryAgent && !r.prefs.primaryAgent) throw new Error("The site doesn't know primary agents yet: it needs the latest deploy.");
-    if (p.iconFace && r.prefs.iconFace !== p.iconFace) throw new Error("The site doesn't know icon faces yet: it needs the latest deploy.");
   } catch (e) {
     agentStore.set({ prefs: before });
     throw e;

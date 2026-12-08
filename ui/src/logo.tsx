@@ -71,13 +71,6 @@ export function ScoutLogo({ size, className, drag, id }: { size: number; classNa
 }
 
 let drawn = '';
-/** The primary agent's face (primary.tsx), which stands in for the logo while there is one. */
-let agentIcon: string | null = null;
-
-export function setAgentIcon(svg: string | null) {
-  agentIcon = svg;
-  updateAppIcon(getTheme().logo);
-}
 
 // The taskbar icon follows the pick (and, for Theme, the button color), from the start.
 queueMicrotask(() => updateAppIcon(getTheme().logo));
@@ -86,7 +79,7 @@ subscribeTheme(() => updateAppIcon(getTheme().logo));
 /** Makes the taskbar icon match the logo. Only redraws when it would look different. */
 export function updateAppIcon(id: string) {
   const v = logoById(id);
-  const src = agentIcon ? dataUrl(agentIcon) : v.id === 'classic' ? classic : dataUrl(logoSvg(v));
+  const src = v.id === 'classic' ? classic : dataUrl(logoSvg(v));
   if (src === drawn) return;
   drawn = src;
   const size = 64;

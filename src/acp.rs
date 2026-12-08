@@ -403,13 +403,14 @@ pub fn browser_sign_in(hello: &Value) -> Option<String> {
 }
 
 /// The CLI's mode that matches Scout's `mode`, among the ones a session offers: the first name each one is known by.
-/// None leaves the CLI's own default, which asks first. A one-off answer (`quiet`) only ever plans.
+/// None leaves the CLI's own default, which asks first. A one-off answer (`quiet`) only ever plans. Muse Code's modes are
+/// only approval modes, so its Plan refuses what its rules don't allow (`denyUnmatched`).
 pub fn mode_for(offered: &[String], mode: &str, quiet: bool) -> Option<String> {
     let wanted: &[&str] = match if quiet { "plan" } else { mode } {
-        "plan" => &["plan"],
-        "yolo" => &["auto-approve", "yolo", "bypassPermissions", "full-access"],
-        "auto" => &["smart-approve", "auto", "accept-edits", "acceptEdits", "auto_edit"],
-        _ => &["accept-edits", "acceptEdits", "auto_edit", "auto-edit"],
+        "plan" => &["plan", "denyUnmatched"],
+        "yolo" => &["auto-approve", "yolo", "bypassPermissions", "full-access", "allowAll"],
+        "auto" => &["smart-approve", "auto", "accept-edits", "acceptEdits", "auto_edit", "onRequest"],
+        _ => &["accept-edits", "acceptEdits", "auto_edit", "auto-edit", "promptUnmatched"],
     };
     wanted.iter().find(|w| offered.iter().any(|o| o == *w)).map(|w| w.to_string())
 }
@@ -680,6 +681,12 @@ mod tests {
         assert_eq!(mode_for(&vibe, "auto", false).as_deref(), Some("smart-approve"));
         assert_eq!(mode_for(&vibe, "acceptEdits", false).as_deref(), Some("accept-edits"));
         assert_eq!(mode_for(&vibe, "yolo", true).as_deref(), Some("plan"));
+        let muse: Vec<String> = ["allowAll", "promptUnmatched", "onRequest", "denyUnmatched"].map(String::from).to_vec();
+        assert_eq!(mode_for(&muse, "yolo", false).as_deref(), Some("allowAll"));
+        assert_eq!(mode_for(&muse, "auto", false).as_deref(), Some("onRequest"));
+        assert_eq!(mode_for(&muse, "default", false).as_deref(), Some("promptUnmatched"));
+        assert_eq!(mode_for(&muse, "plan", false).as_deref(), Some("denyUnmatched"));
+        assert_eq!(mode_for(&muse, "yolo", true).as_deref(), Some("denyUnmatched"));
         assert_eq!(mode_for(&["default".to_string()], "yolo", false), None);
         assert_eq!(mode_for(&[], "plan", false), None);
     }

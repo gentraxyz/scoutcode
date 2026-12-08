@@ -4,7 +4,7 @@ import { closeGame } from './Games';
 import { closeMusic } from './Music';
 import { AgentRouterPanel, ModelList } from './ModelMenu';
 import { ProviderQuotas } from './Quota';
-import { AdditionalKey, KeyNote, statusLabel, CUSTOM_NEW, CUSTOM_NOTE, CustomProviderDetails, CustomProviderForm, BrowserEntry, CLAUDE_NOTE, CODEX_NOTE, COPILOT_NOTE, DEVIN_NOTE, GROK_NOTE, GUEST_NOTE, GrokEntry, GuestEntry, GrokKeyEntry, HERMES_NOTE, HermesEntry, HermesKeyEntry, KIRO_NOTE, ANTIGRAVITY_NOTE, VIBE_NOTE, CODEBUDDY_NOTE, MINIMAX_NOTE, KeyField, NvidiaEntry, logo, OPENCODE_NOTE, OpencodeEntry, providerStatus, SignInEntry } from './Accounts';
+import { AdditionalKey, KeyNote, statusLabel, CUSTOM_NEW, CUSTOM_NOTE, CustomProviderDetails, CustomProviderForm, BrowserEntry, CLAUDE_NOTE, CODEX_NOTE, COPILOT_NOTE, DEVIN_NOTE, GROK_NOTE, GUEST_NOTE, GrokEntry, GuestEntry, GrokKeyEntry, HERMES_NOTE, HermesEntry, HermesKeyEntry, KIRO_NOTE, ANTIGRAVITY_NOTE, VIBE_NOTE, CODEBUDDY_NOTE, MINIMAX_NOTE, MUSE_NOTE, FREEBUFF_NOTE, KeyField, NvidiaEntry, logo, OPENCODE_NOTE, OpencodeEntry, providerStatus, SignInEntry } from './Accounts';
 import { ui, useCore, useUi, useView, type SettingsTab } from './store';
 import { themeName, themeNote, BACKGROUNDS, ELEMENTS, MATERIALS, getMaterialError, setTheme, useTheme } from './theme';
 import { LOGOS, logoName, ScoutLogo, logoSvg } from './logo';
@@ -22,7 +22,7 @@ const TABS: { id: SettingsTab; title: TranslationKey; icon: string; group: strin
   { id: 'appearance', title: 'Settings.tab_appearance' as TranslationKey, icon: 'palette', group: 'General', keywords: 'appearance theme themes colors colours background dark black midnight forest mocha plum buttons look style language interface translation logo material glass mica hidden games game 2048 chess flappy bird scout dash runner play fun waiting music mp3 soundcloud audio song player' },
   { id: 'preferences', title: 'Settings.tab_preferences' as TranslationKey, icon: 'sliders', group: 'General', keywords: 'preferences notifications alerts taskbar flash toast windows attention discord rich presence profile status share activity explore explorer sub-agent subagent search research free qwen save plan tokens limits cheaper scoutmote remote control browser web phone away online computer pc privacy analytics telemetry usage data tracking posthog statistics opt out close closing quit exit confirm ask language reply replies responses russian english' },
   { id: 'agents', title: 'Settings.tab_agents' as TranslationKey, icon: 'chat', group: 'General', keywords: 'agents agent local access commands pc computer auto accept approve ask browser openrouter key memory epsilon' },
-  { id: 'providers', title: 'Settings.tab_providers' as TranslationKey, icon: 'layers', group: 'Models', keywords: 'providers link unlink connect sign in sign out key claude code codex chatgpt anthropic openai copilot github openrouter nvidia opencode grok xai hermes nous devin kiro antigravity google gemini mistral vibe devstral codebuddy tencent minimax mcode kilo models local llama llama.cpp gguf gpu offload offline ollama tools small model chatbots chatbot web connector link mcp claude.ai cursor claude desktop' },
+  { id: 'providers', title: 'Settings.tab_providers' as TranslationKey, icon: 'layers', group: 'Models', keywords: 'providers link unlink connect sign in sign out key claude code codex chatgpt anthropic openai copilot github openrouter nvidia opencode grok xai hermes nous devin kiro antigravity google gemini mistral vibe devstral codebuddy tencent minimax mcode muse meta spark freebuff codebuff kilo models local llama llama.cpp gguf gpu offload offline ollama tools small model chatbots chatbot web connector link mcp claude.ai cursor claude desktop' },
   { id: 'router', title: 'Settings.tab_router' as TranslationKey, icon: 'route', group: 'Models', keywords: 'custom agents agent router routing route fallback fallbacks backup fails failed error retry jev rate limit 429 provider models intelligence tier' },
   { id: 'skills', title: 'Settings.tab_skills' as TranslationKey, icon: 'file', group: 'Tools', keywords: 'skills upload directory skills.sh install instructions @ mention' },
   { id: 'mcp', title: 'Settings.tab_mcp' as TranslationKey, icon: 'terminal', group: 'Tools', keywords: 'mcp servers custom tools connect add command url http stdio integrations roblox studio blender luau 3d obsidian vault notes markdown meshy 3d models figma design sfxmint sound effects sfx audio supabase database postgres sql connector' },
@@ -828,7 +828,6 @@ function Account() {
       ) : (
         <>
           <SettingRow title={t('Settings.signed_in_as')} sub={name} />
-          {cfg.team && <SettingRow title={t('Settings.team')} sub={t('Settings.team_sub', { team: cfg.team.name, role: cfg.team.role === 'admin' ? t('Settings.role_admin') : t('Settings.role_member') })} />}
           <SettingRow title={t('Settings.browser_sign_in')} sub={t('Settings.browser_sign_in_sub')} />
           <SettingRow title={t('Settings.account_page')} sub={t('Settings.account_page_sub')}><button type="button" className="button" onClick={account}>{t('Settings.open')}</button></SettingRow>
           {info && <RewardsSection info={info} busy={busy} />}
@@ -864,7 +863,7 @@ function OpenRouterKeys() {
   );
 }
 
-type OwnWhich = 'copilot' | 'devin' | 'kiro' | 'antigravity' | 'vibe' | 'codebuddy' | 'minimax' | 'codex' | 'claude';
+type OwnWhich = 'copilot' | 'devin' | 'kiro' | 'antigravity' | 'vibe' | 'codebuddy' | 'minimax' | 'muse' | 'freebuff' | 'codex' | 'claude';
 
 function OwnAccount({ which, title, note, who, planText, planUrl }: { which: OwnWhich; title: string; note: string; who: string | null; planText: string; planUrl: string }) {
   const { t } = useTranslation();
@@ -1061,6 +1060,8 @@ function Providers() {
     own('vibe', 'Mistral Vibe', t(VIBE_NOTE), cfg.vibe, t('Settings.open_mistral_console')),
     own('codebuddy', 'CodeBuddy', t(CODEBUDDY_NOTE), cfg.codebuddy, t('Settings.see_codebuddy_plans')),
     own('minimax', 'MiniMax Code', t(MINIMAX_NOTE), cfg.minimax, t('Settings.see_minimax_plans')),
+    own('muse', 'Muse Code', t(MUSE_NOTE), cfg.muse, t('Settings.see_muse_plans')),
+    own('freebuff', 'Freebuff', t(FREEBUFF_NOTE), cfg.freebuff, t('Settings.see_freebuff_plans')),
     ...additionalProviders.map((a): ProviderEntry => {
       const l = cfg.additional.find((x) => x.id === a.id);
       if (a.custom) {
@@ -1104,22 +1105,6 @@ function Providers() {
     },
   ];
   const list = (ps: ProviderEntry[]) => <div className="provider-list">{ps.map((p) => <ProviderRow key={p.id} p={p} open={open === p.id} onToggle={() => setOpen(open === p.id ? null : p.id)} />)}</div>;
-  if (cfg.team) {
-    // A Scout Enterprise team's member: the team's providers, whose keys stay on the server, and the ones on this PC it allows.
-    const names: Record<string, string> = { scoutcode: 'ScoutCode Cloud', openrouter: 'OpenRouter', nvidia: 'NVIDIA NIM', kilo: 'Kilo Code', hermes: 'Hermes', ...Object.fromEntries(additionalProviders.map((a) => [a.id, a.name])) };
-    const allowed = all.filter((p) => cfg.team!.acp.includes(p.id));
-    return (
-      <>
-        <Heading title={t('Settings.tab_providers')} sub={t('Settings.team_manages', { team: cfg.team.name })} />
-        <SectionLabel>{t('Settings.from_team')}</SectionLabel>
-        {cfg.team.providers.length
-          ? cfg.team.providers.map((id) => <SettingRow key={id} title={names[id] ?? id} sub={t('Settings.through_team_key')} />)
-          : <p className="small dim">{t('Settings.team_no_providers')}</p>}
-        {allowed.length > 0 && <><SectionLabel>{t('Settings.sign_in_on_pc')}</SectionLabel><p className="small dim">{t('Settings.team_allows')}</p>{list(allowed)}</>}
-        <Chatbots />
-      </>
-    );
-  }
   const rest = [
     ...all.filter((p) => !p.linked),
     { id: CUSTOM_NEW, name: t('Settings.your_own_provider'), linked: false, status: '', body: <><p className="small dim">{t(CUSTOM_NOTE)}</p><div className="field-420"><CustomProviderForm onDone={() => setOpen(null)} /></div></> },
@@ -1248,6 +1233,7 @@ function McpApps({ servers }: { servers: McpServer[] }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [steps, setSteps] = useState<string | null>(null);
   const [notes, setNotes] = useState<Record<string, { ok: boolean; text: string }>>({});
+  const [query, setQuery] = useState('');
   const load = () => invoke<McpIntegration[]>('mcp_integrations').then(setApps, () => setApps([]));
   useEffect(() => { load(); }, []);
   const install = (id: string, full: boolean) => {
@@ -1328,12 +1314,26 @@ function McpApps({ servers }: { servers: McpServer[] }) {
       );
     }
   };
+  const q = query.trim().toLowerCase();
+  const visible = (apps ?? []).filter((a) => {
+    if (!q) return true;
+    const app = MCP_APPS[a.id];
+    if (!app) return true;
+    return a.id.toLowerCase().includes(q) || a.name.toLowerCase().includes(q) || t(app.about).toLowerCase().includes(q);
+  });
   return (
     <div className="stack">
-      <Part title={t('Settings.mcpi_title')} sub={t('Settings.mcpi_sub')} icon="sparkle" />
+      <Part title={t('Settings.mcpi_title')} sub={t('Settings.mcpi_sub')} />
       {!apps && <p className="small dim">{t('Settings.mcpi_checking')}</p>}
+      {apps && apps.length > 0 && (
+        <label className="mcp-search">
+          <Icon name="search" size={14} />
+          <input type="search" placeholder={t('Settings.mcpi_search_placeholder')} aria-label={t('Settings.mcpi_search_label')} spellCheck={false} value={query} onChange={(e) => setQuery(e.target.value)} />
+        </label>
+      )}
+      {apps && visible.length === 0 && <p className="small dim">{t('Settings.mcpi_no_match')}</p>}
       <div className="mcp-grid">
-        {apps?.map((a) => {
+        {visible.map((a) => {
           const note = notes[a.id];
           const app = MCP_APPS[a.id];
           const server = a.setUp ? servers.find((x) => x.name === a.name) : undefined;

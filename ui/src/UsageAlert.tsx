@@ -3,6 +3,7 @@ import { act, DISCORD_INVITE_URL, openExternal, usedPct } from './api';
 import { useView } from './store';
 import { Icon, IconButton } from './widgets';
 import { useTranslation } from './i18n';
+import { rememberDiscordDone } from './DiscordAlert';
 
 /** Once this much of ScoutCode Cloud's usage is used, the alert suggests the Discord. */
 const ALERT_AT = 0.5;
@@ -38,7 +39,7 @@ export function UsageAlert() {
         <div className="strong small">{t('UsageAlert.title')}</div>
         <div className="tiny dim">{t('UsageAlert.body', { left: `${100 - usedPct(plan.left, plan.limit)}%`, limit: '100%' })}</div>
       </div>
-      <button type="button" className="button primary compact" onClick={() => { dismiss(); openExternal(DISCORD_INVITE_URL); }}>{t('UsageAlert.join')}</button>
+      <button type="button" className="button primary compact" onClick={() => { dismiss(); rememberDiscordDone(); openExternal(DISCORD_INVITE_URL); }}>{t('UsageAlert.join')}</button>
       <IconButton icon="close" tip={t('UsageAlert.dont_show')} size={22} onClick={dismiss} />
     </div>
   );

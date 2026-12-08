@@ -1,7 +1,7 @@
 import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { act, openExternal, type AgentStep, type Item, type ModelRef } from './api';
+import { act, openExternal, type AgentStep, type Item, type ModelRef, type View } from './api';
 import { logo } from './Accounts';
 import { markdownBlocks } from './markdownBlocks';
 import { ModelPicker, useModelName } from './ModelMenu';
@@ -17,7 +17,7 @@ export function toolTitle(name: string): string {
   const titles: Record<string, string> = {
     view: t('Transcript.tool_read'), write_file: t('Transcript.tool_write'), edit_file: t('Transcript.tool_edit'), multi_edit: t('Transcript.tool_edit'), apply_patch: t('Transcript.tool_patch'), list_dir: t('Transcript.tool_list'), glob: t('Transcript.tool_find'), grep: t('Transcript.tool_search'), bash: t('Transcript.tool_run'),
     shell_output: t('Transcript.tool_output'), kill_shell: t('Transcript.tool_stop'), web_fetch: t('Transcript.tool_fetch'), web_search: t('Transcript.tool_web_search'), todo_write: t('Transcript.tool_todos'), task: t('Transcript.tool_task'), present_plan: t('Transcript.tool_plan'), ask_questions: t('Transcript.tool_ask'), update_memory: t('Transcript.tool_memory'),
-    claude: 'Claude Code', codex: 'Codex', kiro: 'Kiro', antigravity: 'Antigravity', vibe: 'Mistral Vibe', codebuddy: 'CodeBuddy', minimax: 'MiniMax Code', opencode: 'OpenCode', grok: 'Grok Build',
+    claude: 'Claude Code', codex: 'Codex', kiro: 'Kiro', antigravity: 'Antigravity', vibe: 'Mistral Vibe', codebuddy: 'CodeBuddy', minimax: 'MiniMax Code', muse: 'Muse Code', freebuff: 'Freebuff', opencode: 'OpenCode', grok: 'Grok Build',
   };
   return titles[name] ?? name.replace(/^mcp__/, '');
 }
@@ -26,7 +26,7 @@ export function toolIcon(name: string): string {
   const icons: Record<string, string> = {
     view: 'file', write_file: 'pencil', edit_file: 'pencil', multi_edit: 'pencil', apply_patch: 'changes', list_dir: 'folderOpen', glob: 'files', grep: 'search', bash: 'terminal',
     shell_output: 'terminal', kill_shell: 'stop', web_fetch: 'browser', web_search: 'globe', todo_write: 'board', task: 'sparkle', present_plan: 'route', ask_questions: 'chat', update_memory: 'memory',
-    claude: 'code', codex: 'code', kiro: 'code', antigravity: 'code', vibe: 'code', codebuddy: 'code', minimax: 'code', opencode: 'code', grok: 'code',
+    claude: 'code', codex: 'code', kiro: 'code', antigravity: 'code', vibe: 'code', codebuddy: 'code', minimax: 'code', muse: 'code', freebuff: 'code', opencode: 'code', grok: 'code',
   };
   return icons[name] ?? (name.startsWith('mcp__') ? 'bolt' : 'hammer');
 }
@@ -189,9 +189,10 @@ function Reasoning({ text, live }: { text: string; live: boolean }) {
     reasoningOpen = next;
     try { localStorage.setItem(REASONING_KEY, next ? '1' : '0'); } catch {}
   };
-  useLayoutEffect(() => {
+  // Passive, not layout: keeping the newest thought lines in view must not block paint while streaming.
+  useEffect(() => {
     if (live && !open && box.current) box.current.scrollTop = box.current.scrollHeight;
-  });
+  }, [text, live, open]);
   const lines = useMemo(() => text.trim().split('\n').filter((l) => l.trim()).length, [text]);
   return (
     <div className={`reasoning-block ${live ? 'live' : ''} ${open ? 'open' : ''}`}>
@@ -587,9 +588,12 @@ const MessageRail = memo(function MessageRail({ items, scroller, reveal }: { ite
   const marks = useMemo(() => all, [key]); // eslint-disable-line
   const rail = useRef<HTMLDivElement>(null);
   const lit = useRef<HTMLElement>(null);
+  // Row tops in scroll-content coordinates, measured when messages change (see below).
+  const tops = useRef<{ at: number; top: number }[]>([]);
 
   // The message being read: the last one that starts above the middle of what's showing, or the last of all at the bottom.
   // One bright line is moved over its tick: restyling or drawing the ticks again as the reader scrolls made scrolling stutter.
+  // Row offsets are measured when messages change, so scrolling itself reads no message layout.
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
@@ -598,17 +602,18 @@ const MessageRail = memo(function MessageRail({ items, scroller, reveal }: { ite
       frame = 0;
       let now = marks.length - 1;
       if (el.scrollHeight - el.scrollTop - el.clientHeight > 4) {
-        const middle = el.getBoundingClientRect().top + el.clientHeight / 2;
-        // The drawn rows are in order, so halving finds the last one that starts above the middle, then its mark.
-        const rows = el.querySelectorAll<HTMLElement>('[data-at]');
+        // The middle in scroll-content coordinates, matched against the cached tops: no layout reads here.
+        const middle = el.scrollTop + el.clientHeight / 2;
+        // The cached rows are in order, so halving finds the last one that starts above the middle, then its mark.
+        const rows = tops.current;
         let lo = 0;
         let hi = rows.length;
         while (lo < hi) {
           const mid = (lo + hi) >> 1;
-          if (rows[mid].getBoundingClientRect().top > middle) hi = mid;
+          if (rows[mid].top > middle) hi = mid;
           else lo = mid + 1;
         }
-        const at = lo > 0 ? Number(rows[lo - 1].dataset.at) : -1;
+        const at = lo > 0 ? rows[lo - 1].at : -1;
         lo = 0;
         hi = marks.length;
         while (lo < hi) {
@@ -625,9 +630,21 @@ const MessageRail = memo(function MessageRail({ items, scroller, reveal }: { ite
       lit.current.style.visibility = 'visible';
     };
     const queue = () => { frame ||= requestAnimationFrame(find); };
+    // Measured once here (this effect re-runs when a message is added) and on resize: rows above the fold
+    // barely move while a reply streams in, so scrolling never pays for layout.
+    const measure = () => {
+      const origin = el.getBoundingClientRect().top - el.scrollTop;
+      const out: { at: number; top: number }[] = [];
+      el.querySelectorAll<HTMLElement>('[data-at]').forEach((r) => {
+        out.push({ at: Number(r.dataset.at), top: r.getBoundingClientRect().top - origin });
+      });
+      tops.current = out;
+    };
+    const remeasure = () => { measure(); queue(); };
+    measure();
     find();
     el.addEventListener('scroll', queue, { passive: true });
-    const observer = new ResizeObserver(queue);
+    const observer = new ResizeObserver(remeasure);
     observer.observe(el);
     return () => {
       el.removeEventListener('scroll', queue);
@@ -749,6 +766,46 @@ function elapsed(ms: number) {
  *  in the tools' icon slot), so it sits in the same place whether or not any tool has run yet: a word that fades into
  *  the next, how long the turn has run, and the model it runs on. */
 function WorkingIndicator() {
+  const { retry } = useView('run');
+  return retry ? <RetryCard retry={retry} /> : <WorkingLine />;
+}
+
+type Retry = NonNullable<View['run']['retry']>;
+
+/** A request waiting before it's sent again: what went wrong, a countdown that drains, and which try it is. */
+function RetryCard({ retry }: { retry: Retry }) {
+  const { t } = useTranslation();
+  const model = useView('model');
+  const modelName = useModelName(model.key ? { key: model.key, provider: model.provider } : null);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const clock = window.setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(clock);
+  }, []);
+  const left = Math.max(0, retry.until - now);
+  const secs = Math.ceil(left / 1000);
+  const limited = /429|rate.?limit|too many|quota/i.test(retry.message);
+  return (
+    <div className={`retry-card ${limited ? '' : 'failed'}`} role="status" aria-live="polite">
+      <div className="retry-head">
+        <span className="retry-icon"><Icon name={limited ? 'clock' : 'refresh'} size={16} /></span>
+        <span className="retry-title">
+          <b>{t(limited ? 'Transcript.retry_rate_limited' : 'Transcript.retry_failed')}</b>
+          <span className="tiny dim ellipsis">{[secs > 0 ? t('Transcript.retry_in', { s: secs }) : t('Transcript.retry_now'), modelName].filter(Boolean).join(' · ')}</span>
+        </span>
+        <span className="retry-count" aria-hidden="true">{secs > 0 ? `${secs}s` : <Spinner size={14} />}</span>
+      </div>
+      {retry.message && <div className="retry-message">{retry.message}</div>}
+      <div className="retry-bar"><span style={{ width: `${retry.wait > 0 ? (left / (retry.wait * 1000)) * 100 : 0}%` }} /></div>
+      <div className="retry-foot">
+        <span className="retry-dots">{Array.from({ length: retry.max }, (_, i) => <span key={i} className={i < retry.attempt ? 'used' : ''} />)}</span>
+        <span>{t('Transcript.retry_attempt', { n: retry.attempt, max: retry.max })}</span>
+      </div>
+    </div>
+  );
+}
+
+function WorkingLine() {
   const { t } = useTranslation();
   const { status } = useView('run');
   const permission = useView('permission');
@@ -849,11 +906,12 @@ export function Transcript() {
   };
 
   useEffect(() => { stick.current = true; }, [chatEpoch]);
-  // Stays at the bottom while the reply grows, unless the reader has scrolled up.
+  // Stays at the bottom while the reply grows, unless the reader has scrolled up. Scoped to data changes
+  // so unrelated renders (a language switch, a popover) don't touch scroll.
   useLayoutEffect(() => {
     const el = scroller.current;
     if (el && stick.current && hit === null) el.scrollTop = el.scrollHeight;
-  });
+  }, [items, running, hit, shownFrom]); // eslint-disable-line
   useEffect(() => {
     if (hit !== null) reveal(hit, 'center');
   }, [hit, reveal]);

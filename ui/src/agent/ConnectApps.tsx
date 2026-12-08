@@ -9,6 +9,7 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { act, invoke, num, openExternal, usd } from '../api';
 import { AccountMenu } from '../AccountMenu';
+import { hideUi, useHidden } from '../Hideable';
 import { UsageRing } from '../Quota';
 import { useView } from '../store';
 import { Icon, IconButton, Modal, Spinner } from '../widgets';
@@ -170,45 +171,34 @@ export function SidebarFoot({ apps }: { apps: boolean }) {
 }
 
 /** The referral program, above "Connect to Apps": opens the invite popup (ReferPopup) with the account's invite link
- *  (the same one Settings > Account copies). Hidden until the usage info says the account has a code. */
+ *  (the same one Settings > Account copies). Hidden until the usage info says the account has a code, and once the user
+ *  hides it (its X, or the popup's Hide; Settings > Appearance brings it back, like the other Hideable parts). */
 function ReferFriends() {
   const { t } = useTranslation();
   const ref = useView('usage').info?.referrals;
+  const hidden = useHidden().includes('side.invite');
   const [open, setOpen] = useState(false);
-  if (!ref?.code) return null;
+  if (!ref?.code || hidden) return null;
   const tip = t('Settings.referral_sub', { code: ref.code, credit: usd(ref.credit), days: ref.expiryDays, bonus: usd(ref.bonus) });
   return (
-    <>
+    <div className="refer-row">
       <button type="button" className="apps-open refer-open" title={tip} onClick={() => setOpen(true)}>
         <Icon name="gift" size={14} />
         <span className="apps-open-text">{t(ref.partner ? 'Settings.partner_program' : 'ConnectApps.refer_title')}</span>
         {num(ref.bonus) > 0 && <span className="refer-bonus">+{usd(ref.bonus)}</span>}
       </button>
+      <IconButton icon="close" tip={t('ConnectApps.refer_hide')} size={22} className="refer-row-hide" onClick={() => hideUi('side.invite')} />
       {open && <ReferPopup onClose={() => setOpen(false)} />}
-    </>
+    </div>
   );
 }
 
-/** Bots shown after the user's own agents, so the line-up is full even with none. */
-const SHOWCASE: Pick<Agent, 'shape' | 'color'>[] = [
-  { shape: 'blob', color: '#7c5cff' },
-  { shape: 'hexagon', color: '#3fb950' },
-  { shape: 'star', color: '#ff6b9a' },
-  { shape: 'square', color: '#f5a524' },
-  { shape: 'ghost', color: '#22c5d8' },
-];
-/** Sizes in the line-up: the middle one, then inner left and right, then outer left and right. */
-const LINEUP = [78, 56, 56, 42, 42];
-/** Left to right, which of LINEUP goes where. */
-const LINEUP_ORDER = [3, 1, 0, 2, 4];
-
-/** The invite popup, tall like a card: the agents up top, what each side gets, the link to share, the friends invited
- *  and redeeming a friend's code. */
+/** The invite popup: what each side gets, the link to share, the friends invited, redeeming a friend's code, and hiding
+ *  the sidebar entry. */
 function ReferPopup({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
   const { baseUrl } = useView('cfg');
   const { info, busy } = useView('usage');
-  const list = useAgents((s) => s.list) ?? [];
   const [copied, setCopied] = useState<'link' | 'code' | null>(null);
   const [code, setCode] = useState('');
   useEffect(() => {
@@ -230,109 +220,81 @@ function ReferPopup({ onClose }: { onClose: () => void }) {
     act('usageChange', { body: { action: 'redeem-referral', code: trimmed }, said: t('Settings.redeemed_code') });
     setCode('');
   };
-  const bots = [
-    ...list.map((a) => ({ key: a.id, shape: a.shape, color: a.color, name: a.name as string | undefined })),
-    ...SHOWCASE.map((b, i) => ({ key: `showcase-${i}`, ...b, name: undefined })),
-  ].slice(0, LINEUP.length);
   return (
     <Modal onClose={onClose} className="refer-modal">
-      <div className="refer-hero">
-        <div className="refer-rings" />
-        <IconButton icon="close" tip={t('ConnectApps.close')} size={28} className="refer-close" onClick={onClose} />
-        <div className="refer-bots">
-          {LINEUP_ORDER.map((i) => {
-            const b = bots[i]!;
-            return (
-              <span key={b.key} className={`refer-bot b${i}`}>
-                <Avatar shape={b.shape} color={b.color} status={i === 0 ? 'thinking' : 'idle'} size={LINEUP[i]} title={b.name} />
-              </span>
-            );
-          })}
-        </div>
-        {num(ref.bonus) > 0 && <span className="refer-chip c1">+{usd(ref.bonus)}</span>}
-        {num(ref.credit) > 0 && <span className="refer-chip c2">+{usd(ref.credit)}</span>}
-        <span className="refer-spark s1" />
-        <span className="refer-spark s2" />
-        <span className="refer-spark s3" />
+      <div className="refer-head">
+        <h2>{t(ref.partner ? 'Settings.partner_program' : 'ConnectApps.refer_title')}</h2>
+        <IconButton icon="close" tip={t('ConnectApps.close')} size={26} onClick={onClose} />
       </div>
 
-      <div className="refer-body">
-        <div className="refer-title">
-          <span className="refer-kicker"><Icon name="gift" size={12} />{t(ref.partner ? 'Settings.partner_program' : 'ConnectApps.refer_title')}</span>
-          <h2>{t('ConnectApps.refer_heading')}</h2>
-          <p className="small dim">{t('ConnectApps.refer_subtitle')}</p>
+      <div className="refer-perks">
+        <div className="refer-perk">
+          <span className="tiny dim">{t('ConnectApps.refer_they_get')}</span>
+          <b>{usd(ref.credit)}</b>
+          <span className="tiny dim">{t('ConnectApps.refer_they_get_sub', { days: ref.expiryDays })}</span>
         </div>
-
-        <div className="refer-perks">
-          <div className="refer-perk">
-            <span className="refer-perk-icon friend"><Icon name="user" size={15} /></span>
-            <span className="refer-perk-text">
-              <span className="tiny dim">{t('ConnectApps.refer_they_get')}</span>
-              <b>{usd(ref.credit)}</b>
-              <span className="tiny dim">{t('ConnectApps.refer_they_get_sub', { days: ref.expiryDays })}</span>
-            </span>
-          </div>
-          <div className="refer-perk">
-            <span className="refer-perk-icon you"><Icon name="sparkle" size={15} /></span>
-            <span className="refer-perk-text">
-              <span className="tiny dim">{t('ConnectApps.refer_you_get')}</span>
-              <b>{usd(ref.bonus)}</b>
-              <span className="tiny dim">{t('ConnectApps.refer_you_get_sub')}</span>
-            </span>
-          </div>
+        <div className="refer-perk">
+          <span className="tiny dim">{t('ConnectApps.refer_you_get')}</span>
+          <b>{usd(ref.bonus)}</b>
+          <span className="tiny dim">{t('ConnectApps.refer_you_get_sub')}</span>
         </div>
+      </div>
 
-        <div className="refer-share">
-          <span className="tiny dim">{t('ConnectApps.refer_your_link')}</span>
-          <div className="refer-link">
-            <span className="refer-link-text" title={link}>{link.replace(/^https?:\/\//, '')}</span>
-            <button type="button" className={`button primary compact refer-copy ${copied === 'link' ? 'done' : ''}`} onClick={() => copy('link')}>
-              <Icon name={copied === 'link' ? 'check' : 'copy'} size={13} />
-              {copied === 'link' ? t('widgets.copied') : t('widgets.copy')}
-            </button>
-          </div>
-          <button type="button" className={`refer-code ${copied === 'code' ? 'done' : ''}`} onClick={() => copy('code')} title={t('Settings.copy_code')}>
-            <span className="tiny dim">{t('ConnectApps.refer_or_code')}</span>
-            <code>{ref.code}</code>
-            <Icon name={copied === 'code' ? 'check' : 'copy'} size={12} />
+      <div className="refer-share">
+        <span className="tiny dim">{t('ConnectApps.refer_your_link')}</span>
+        <div className="refer-link">
+          <span className="refer-link-text" title={link}>{link.replace(/^https?:\/\//, '')}</span>
+          <button type="button" className="button primary compact refer-copy" onClick={() => copy('link')}>
+            <Icon name={copied === 'link' ? 'check' : 'copy'} size={13} />
+            {copied === 'link' ? t('widgets.copied') : t('widgets.copy')}
           </button>
         </div>
+        <button type="button" className={`refer-code ${copied === 'code' ? 'done' : ''}`} onClick={() => copy('code')} title={t('Settings.copy_code')}>
+          <span className="tiny dim">{t('ConnectApps.refer_or_code')}</span>
+          <code>{ref.code}</code>
+          <Icon name={copied === 'code' ? 'check' : 'copy'} size={12} />
+        </button>
+      </div>
 
-        <div className="refer-stats">
-          <div><b>{referred.length}</b><span className="tiny dim">{t('ConnectApps.refer_stat_friends')}</span></div>
-          <div><b>{usd(ref.earned)}</b><span className="tiny dim">{t('ConnectApps.refer_stat_earned')}</span></div>
+      <div className="refer-friends">
+        <div className="refer-friends-head tiny dim">
+          <span>{t('ConnectApps.refer_stat_friends')} · {referred.length}</span>
+          <span>{t('ConnectApps.refer_stat_earned')} · {usd(ref.earned)}</span>
         </div>
-
-        <div className="refer-friends">
-          {referred.length === 0 ? (
-            <span className="small dim refer-empty">{t('ConnectApps.refer_empty')}</span>
-          ) : (
-            referred.map((r) => (
+        {referred.length === 0 ? (
+          <span className="small dim">{t('ConnectApps.refer_empty')}</span>
+        ) : (
+          <div className="refer-friend-list">
+            {referred.map((r) => (
               <div key={r.username} className="refer-friend">
-                <span className="refer-friend-mark">{r.username.charAt(0).toUpperCase()}</span>
                 <span className="refer-friend-text">
                   <b>{r.username}</b>
                   <span className="tiny dim">{r.rewardedAt ? t('Settings.referred_added', { amount: usd(r.payout) }) : t('Settings.referred_waiting')}</span>
                 </span>
-                {r.rewardedAt ? <span className="refer-friend-paid">+{usd(r.payout)}</span> : <span className="refer-friend-wait" />}
+                {r.rewardedAt && <span className="refer-friend-paid">+{usd(r.payout)}</span>}
               </div>
-            ))
-          )}
-        </div>
-
-        {ref.referredBy ? (
-          <p className="tiny dim refer-foot">{t('Settings.referred_by', { name: ref.referredBy })} · {t('Settings.referred_by_sub', { credit: usd(ref.receivedCredit), days: ref.expiryDays })}</p>
-        ) : (
-          ref.canRedeem !== false && (
-            <div className="refer-redeem">
-              <span className="tiny dim">{t('Settings.redeem_code_sub', { credit: usd(ref.credit), days: ref.expiryDays })}</span>
-              <div className="refer-redeem-row">
-                <input className="input" placeholder={t('Settings.friend_username')} value={code} onChange={(e) => setCode(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && redeem()} />
-                <button type="button" className="button compact" disabled={busy || !code.trim()} onClick={redeem}>{t('Settings.redeem_amount', { amount: usd(ref.credit) })}</button>
-              </div>
-            </div>
-          )
+            ))}
+          </div>
         )}
+      </div>
+
+      {ref.referredBy ? (
+        <p className="tiny dim refer-foot">{t('Settings.referred_by', { name: ref.referredBy })} · {t('Settings.referred_by_sub', { credit: usd(ref.receivedCredit), days: ref.expiryDays })}</p>
+      ) : (
+        ref.canRedeem !== false && (
+          <div className="refer-redeem">
+            <span className="tiny dim">{t('Settings.redeem_code_sub', { credit: usd(ref.credit), days: ref.expiryDays })}</span>
+            <div className="refer-redeem-row">
+              <input className="input" placeholder={t('Settings.friend_username')} value={code} onChange={(e) => setCode(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && redeem()} />
+              <button type="button" className="button compact" disabled={busy || !code.trim()} onClick={redeem}>{t('Settings.redeem_amount', { amount: usd(ref.credit) })}</button>
+            </div>
+          </div>
+        )
+      )}
+
+      <div className="refer-actions">
+        <span className="tiny dim">{t('Hideable.bring_back')}</span>
+        <button type="button" className="button compact" onClick={() => hideUi('side.invite')}>{t('ConnectApps.refer_hide')}</button>
       </div>
     </Modal>
   );

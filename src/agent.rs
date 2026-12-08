@@ -75,6 +75,8 @@ pub enum Ev {
     AgentStep { id: String, index: usize, step: tools::AgentStep },
     ToolResult { id: String, result: ToolResult },
     Status(String),
+    /// A request is waiting to retry after a limit: why, how long, and which try of how many.
+    Retrying { message: String, wait: u64, attempt: u32, max: u32 },
     Notice(String),
     Todos(Vec<Todo>),
     Totals(Totals, u64),
@@ -91,7 +93,7 @@ pub enum Ev {
     Kiro(crate::kiro::Update),
     /// Why Kiro's models couldn't be listed, from the last time the lists were loaded.
     KiroModelsError(Option<String>),
-    /// How setting up Antigravity ("antigravity"), Mistral Vibe ("vibe"), CodeBuddy ("codebuddy") or MiniMax Code ("minimax") and signing in to it is going.
+    /// How setting up Antigravity ("antigravity"), Mistral Vibe ("vibe"), CodeBuddy ("codebuddy"), MiniMax Code ("minimax") or Muse Code ("muse") and signing in to it is going.
     AcpSignIn(&'static str, crate::kiro::Update),
     /// How setting up Codex ("codex") or Claude Code ("claude") and signing in to it is going.
     AgentSignIn(&'static str, crate::node::Update),
@@ -101,6 +103,10 @@ pub enum Ev {
     Opencode(crate::opencode::Update),
     /// OpenCode was set up by itself at start (Core::auto_opencode): Ok once its CLI is downloaded, or why it wasn't.
     OpencodeAuto(Result<(), String>),
+    /// Providers with a login of their own elsewhere on this PC (`found::scan`).
+    FoundLogins(Vec<&'static str>),
+    /// One of those logins was copied into Scout's folder for it, or why not: its sign-in comes next.
+    FoundLoginCopied(&'static str, Result<(), String>),
     /// Why OpenCode's models couldn't be listed, from the last time the lists were loaded.
     OpencodeModelsError(Option<String>),
     /// How setting up Grok Build or signing in to it is going.
@@ -130,8 +136,6 @@ pub enum Ev {
     LocalModel(crate::config::LocalModel, bool),
     /// The account the key belongs to, from the model list.
     User(String),
-    /// The Scout Enterprise team the account is in, read before the model list when it changed.
-    Team(Option<crate::config::Team>),
     /// The account's limits for Settings > Usage, and what to say when it follows a change.
     Usage(Result<crate::api::UsageInfo, String>, Option<String>),
     /// The account's limits, from the 30-second refresh.
@@ -173,7 +177,7 @@ pub struct Shared {
     pub mode: Mutex<String>,
     /// The id to send to `provider`.
     pub model: Mutex<String>,
-    /// "scoutcode", "openrouter", "nvidia", "kilo", "copilot", "devin", "kiro", "antigravity", "vibe", "codebuddy", "minimax", "codex", "claude", "opencode", "grok", "hermes" or an additional provider's id.
+    /// "scoutcode", "openrouter", "nvidia", "kilo", "copilot", "devin", "kiro", "antigravity", "vibe", "codebuddy", "minimax", "muse", "codex", "claude", "opencode", "grok", "hermes" or an additional provider's id.
     pub provider: Mutex<String>,
     pub effort: Mutex<String>,
     pub cancel: Arc<AtomicBool>,
@@ -594,6 +598,28 @@ static MINIMAX: AcpCli = AcpCli {
     forget: |_| {},
 };
 
+static MUSE: AcpCli = AcpCli {
+    tool: "muse",
+    name: "Muse Code",
+    installed: crate::muse::installed,
+    ensure_runtime: crate::muse::ensure_runtime,
+    start: crate::muse::start,
+    explain: crate::muse::explain,
+    no_reply: "Muse Code finished without replying. Try rephrasing, or say \"continue\".",
+    forget: |_| {},
+};
+
+static FREEBUFF: AcpCli = AcpCli {
+    tool: "freebuff",
+    name: "Freebuff",
+    installed: crate::freebuff::installed,
+    ensure_runtime: crate::freebuff::ensure_runtime,
+    start: crate::freebuff::start,
+    explain: crate::freebuff::explain,
+    no_reply: "Freebuff finished without replying. Try rephrasing, or say \"continue\".",
+    forget: |_| {},
+};
+
 static CODEX: AcpCli = AcpCli {
     tool: "codex",
     name: "Codex",
@@ -788,7 +814,11 @@ impl Agent {
             let content = self.acp_run(&KIRO, messages, false, h)?;
             return Ok(StreamResult { content, ..Default::default() });
         }
-        for cli in [&ANTIGRAVITY, &VIBE, &CODEBUDDY, &MINIMAX, &CODEX, &CLAUDE] {
+        // Freebuff only answers what the user sends: see `freebuff.rs`.
+        if provider == "freebuff" {
+            return Err(ApiError { message: crate::freebuff::explain("Freebuff only answers the messages you send, so Scout doesn't use it for its own requests."), status: 400, retry_after: None, aborted: false });
+        }
+        for cli in [&ANTIGRAVITY, &VIBE, &CODEBUDDY, &MINIMAX, &MUSE, &CODEX, &CLAUDE] {
             if provider == cli.tool {
                 let content = self.acp_run(cli, messages, false, h)?;
                 return Ok(StreamResult { content, ..Default::default() });
@@ -814,8 +844,7 @@ impl Agent {
             messages
         };
         // OpenRouter tries the user's keys in order. A key that fails hands the request to the next one.
-        // A team's OpenRouter goes through the server instead, with the team's key.
-        let mut cfgs: Vec<Config> = if provider == "openrouter" && !self.cfg.team.as_ref().is_some_and(|t| t.runs("openrouter")) {
+        let mut cfgs: Vec<Config> = if provider == "openrouter" {
             self.cfg
                 .openrouter_keys
                 .iter()
@@ -897,7 +926,7 @@ impl Agent {
                 }
             };
             // A sign-in's token can run out between attempts, so each one asks.
-            let signed = if provider == "hermes" && !self.cfg.team.as_ref().is_some_and(|t| t.runs("hermes")) { crate::hermes::bearer(self.cfg.hermes_key.as_deref()).map(|t| cfgs[key].api_key = Some(t)) } else { Ok(()) };
+            let signed = if provider == "hermes" { crate::hermes::bearer(self.cfg.hermes_key.as_deref()).map(|t| cfgs[key].api_key = Some(t)) } else { Ok(()) };
             match signed.and_then(|()| api::stream_chat(&cfgs[key], req, &mut on, &self.shared.cancel)) {
                 Ok(r) => {
                     // The last update of a call may have been skipped, and a call after the first waits for those before it.
@@ -947,7 +976,7 @@ impl Agent {
                         return Err(ApiError { message: "Kilo's free models allow 200 requests an hour from your network, and that's used up. Switch provider in the model menu, use a paid model with a Kilo key (Settings > Providers), or try again later.".into(), ..e });
                     }
                     let wait = e.retry_after.unwrap_or(2u64.pow(attempt + 1)).min(60);
-                    h.send(Ev::Status(format!("{} · retrying in {wait}s ({}/4)", e.message.chars().take(120).collect::<String>(), attempt + 1)));
+                    h.send(Ev::Retrying { message: e.message.chars().take(120).collect(), wait, attempt: attempt + 1, max: 4 });
                     let until = Instant::now() + Duration::from_secs(wait);
                     while Instant::now() < until {
                         if self.cancelled() {
@@ -1774,9 +1803,21 @@ impl Agent {
                 text_in = format!("<explore_tool>\n{}\n</explore_tool>\n\n{text_in}", crate::explore::GUIDE);
             }
         }
+        // Freebuff's own chat still holds the conversation when the only message since its last turn is the new one, so
+        // it carries on there and gets only that message, as someone typing into it would.
+        let kept = (tool == "freebuff").then(|| self.session.cli.clone()).flatten().filter(|c| c.provider == tool && main && c.at + 1 == messages.len() && matches!(messages.last(), Some(Message::User { .. })));
+        if let (Some(_), Some(Message::User { content })) = (&kept, messages.last()) {
+            text_in = content.text();
+        }
         let (first, mut titled) = (first_turn(main, messages), false);
         let sent = if first { text_in.clone() } else { String::new() };
-        let run = (cli.start)(&model, &cwd, &self.shared.mode(), &effort, text_in, crate::copilot::newest_images(messages), !main).map_err(|e| fail((cli.explain)(&e)))?;
+        let images = crate::copilot::newest_images(messages);
+        let run = if tool == "freebuff" {
+            crate::freebuff::start_in(&self.session.id, kept.as_ref().map(|c| c.id.as_str()), &model, &cwd, &self.shared.mode(), &effort, text_in, images, !main)
+        } else {
+            (cli.start)(&model, &cwd, &self.shared.mode(), &effort, text_in, images, !main)
+        }
+        .map_err(|e| fail((cli.explain)(&e)))?;
         if main {
             h.send(Ev::RequestStart);
         }
@@ -1961,6 +2002,11 @@ impl Agent {
         // Whatever it still had going stopped with it.
         for id in open.into_keys() {
             h.send(Ev::ToolResult { id, result: ToolResult::err("Interrupted.", "interrupted") });
+        }
+        // A turn that ended cleanly leaves Freebuff's chat matching Scout's messages, so the next one carries it on.
+        if tool == "freebuff" && main {
+            self.session.cli = result.as_ref().ok().and_then(|_| crate::freebuff::last_chat(&self.session.id)).map(|id| crate::session::CliSession { provider: tool.into(), id, model: model.clone(), at: self.session.messages.len() });
+            save_session(&mut self.session);
         }
         let forget = cli.forget;
         if first && !titled && result.is_ok() {
@@ -2309,9 +2355,9 @@ impl Agent {
         self.unsent = Some(input.clone());
         self.before_model = false;
         self.reload_instructions().inspect_err(|_| self.before_model = true)?;
-        // Devin keeps the conversation in its own session and manages its context there: pruning or compacting
-        // Scout's copy would only stop the next turn from resuming it.
-        if *self.shared.provider.lock().unwrap() != "devin" {
+        // Devin and Freebuff keep the conversation in their own session and manage its context there: pruning or
+        // compacting Scout's copy would only stop the next turn from resuming it.
+        if !matches!(self.shared.provider.lock().unwrap().as_str(), "devin" | "freebuff") {
             self.auto_prune(h);
             if self.should_compact() {
                 self.compact("", h)?;
@@ -2382,7 +2428,7 @@ impl Agent {
             let req = self.session.messages.clone();
             return self.cli_turn(h, |a, h| a.devin_run(&req, true, h));
         }
-        for cli in [&KIRO, &ANTIGRAVITY, &VIBE, &CODEBUDDY, &MINIMAX, &CODEX, &CLAUDE, &OPENCODE, &GROK] {
+        for cli in [&KIRO, &ANTIGRAVITY, &VIBE, &CODEBUDDY, &MINIMAX, &MUSE, &FREEBUFF, &CODEX, &CLAUDE, &OPENCODE, &GROK] {
             if *self.shared.provider.lock().unwrap() == cli.tool {
                 self.session.model = self.shared.model.lock().unwrap().clone();
                 self.session.provider = Some(self.shared.provider.lock().unwrap().clone());

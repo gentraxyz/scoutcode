@@ -8,7 +8,7 @@ import { ui, useUi, useView } from '../store';
 import { t, tOr, useTranslation, type TranslationKey } from '../i18n';
 import { Markdown } from '../Transcript';
 import { CodeAgentItem } from './CodeAgent';
-import { rank as chatRank, Row as ChatRow, stateOf as chatState } from './CodeAgentsPanel';
+import { byNeed, Row as ChatRow } from './CodeAgentsPanel';
 import { useProjectName } from '../Sidebar';
 import { CodeStartCard } from './CodeConfirm';
 import { TaskCard } from './TaskCard';
@@ -169,6 +169,7 @@ export function AgentSidebar() {
       {hasKey && (
         <div className="agent-list-head side-head">
           <SideSwitch view={view} />
+          <IconButton icon="mission" tip={t('MissionControl.activity_aria')} size={26} onClick={() => ui.set({ page: 'mission' })} />
           <span className="grow" />
           <IconButton icon="plus" tip={list.length >= max ? t('Agent.max_agents', { n: max }) : t('Agent.new_agent')} size={26} disabled={list.length >= max} onClick={() => { setSideView('agents'); agentStore.set({ editing: 'new' }); }} />
         </div>
@@ -249,8 +250,7 @@ function SideCodeChats() {
   const projectName = useProjectName();
   const chat = useView('chat');
   const onChat = useUi((u) => u.page === 'chat');
-  // Stable sort: keeps the recency order within each state.
-  const open = sessions.filter((s) => !s.done).sort((a, b) => chatRank[chatState(a)] - chatRank[chatState(b)]);
+  const open = [...sessions].sort(byNeed);
   return (
     <div className="agent-block side-chats">
       <div className="agent-list-head">
@@ -1470,6 +1470,9 @@ function HomeNav() {
 
 /** The Code agent's row: picked on its page and in its Code Agents' chats. */
 function CodeAgentNav() {
-  const on = useUi((u) => u.page === 'code' || u.page === 'chat');
+  const page = useUi((u) => u.page);
+  const chatId = useView('chat').id;
+  const started = useView('codeAgent').started;
+  const on = page === 'code' || (page === 'chat' && !!chatId && started.includes(chatId));
   return <CodeAgentItem on={on} />;
 }

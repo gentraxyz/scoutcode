@@ -17,6 +17,7 @@ const KINDS: { id: DockTab; icon: string; name: TranslationKey; about: Translati
   { id: 'changes', icon: 'changes', name: 'DockTabs.changes' as TranslationKey, about: 'DockTabs.changes_about' as TranslationKey },
   { id: 'review', icon: 'shield', name: 'DockTabs.code_review' as TranslationKey, about: 'DockTabs.code_review_about' as TranslationKey },
   { id: 'games', icon: 'game', name: 'DockTabs.games' as TranslationKey, about: 'DockTabs.games_about' as TranslationKey },
+  { id: 'social', icon: 'social', name: 'DockTabs.social' as TranslationKey, about: 'DockTabs.social_about' as TranslationKey },
 ];
 
 export const isTermTab = (t: string): t is 'terminal' | `terminal:${number}` => t === 'terminal' || t.startsWith('terminal:');
@@ -250,12 +251,12 @@ export function NewTabPage({ tab }: { tab: DockTab }) {
   const shells = useShells(0, 2000);
   const running = tasks.filter((t) => !t.result);
   const runningShells = shells.filter((s) => s.running);
-  // Games lives in the Entertainment submenu, so it's left out of the grid.
-  const kinds = KINDS.filter((k) => k.id !== 'games');
+  // Games and Social live in the Entertainment submenu, so they're left out of the grid.
+  const kinds = KINDS.filter((k) => k.id !== 'games' && k.id !== 'social');
   const entertainment: { icon: string; name: string; about: string; run: () => void }[] = [
     ...(games.on ? [{ icon: 'game', name: t('DockTabs.games'), about: t('DockTabs.games_about'), run: () => (games.place === 'panel' ? navigate(tab, 'games') : void import('./Games').then((m) => m.openGame(games, true))) }] : []),
     ...(music.on ? [{ icon: 'music', name: t('DockTabs.music'), about: t('DockTabs.music_about'), run: () => void import('./Music').then((m) => m.openMusic()) }] : []),
-    { icon: 'social', name: t('DockTabs.social'), about: t('DockTabs.social_about'), run: () => { const { page, socialFrom } = ui.get(); ui.set({ page: 'social', socialFrom: page === 'social' ? socialFrom : page }); } },
+    { icon: 'social', name: t('DockTabs.social'), about: t('DockTabs.social_about'), run: () => navigate(tab, 'social') },
   ];
   return (
     <div className="dock-page newtab" onKeyDown={arrows}>
@@ -366,10 +367,10 @@ export function useAutoTaskTabs() {
   const chat = useView('chat').id;
   useEffect(() => {
     seen.current = new Set(core.get().items.filter((i) => i.kind === 'tool' && i.name === 'task').map((i) => i.id));
-    // A sub-agent's tab belongs to its chat: switching chats closes them.
+    // A sub-agent's tab belongs to its chat: switching chats closes them, but not the panel.
     const { dockTabs, dockTab } = ui.get();
     const rest = dockTabs.filter((t) => !isTaskTab(t));
-    if (rest.length !== dockTabs.length) ui.set({ dockTabs: rest, ...(isTaskTab(dockTab) ? (rest.length ? { dockTab: rest[rest.length - 1] } : { dockOpen: false, dockTab: 'new' }) : {}) });
+    if (rest.length !== dockTabs.length) ui.set({ dockTabs: rest, ...(isTaskTab(dockTab) ? { dockTab: rest.length ? rest[rest.length - 1] : 'new' } : {}) });
   }, [chat]);
   useEffect(() => {
     const fresh = tasks.filter((t) => !t.result && !seen.current.has(t.id));

@@ -11,6 +11,7 @@ export const HIDEABLE = [
   ['top.panel', 'Panel button', 'Top bar'],
   ['side.search', 'Search chats', 'Sidebar'],
   ['side.newChat', 'New chat button', 'Sidebar'],
+  ['side.invite', 'Invite friends', 'Sidebar'],
 ] as const;
 export type HideableId = (typeof HIDEABLE)[number][0];
 /** Each part's name in the interface language, for the right-click menu. */
@@ -18,6 +19,7 @@ export const HIDEABLE_NAME: Record<HideableId, TranslationKey> = {
   'top.panel': 'Hideable.panel_button',
   'side.search': 'Hideable.search_chats',
   'side.newChat': 'Hideable.new_chat_button',
+  'side.invite': 'ConnectApps.refer_title',
 };
 
 const KEY = 'scout.hiddenUi';

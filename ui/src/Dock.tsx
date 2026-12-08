@@ -1,5 +1,5 @@
 // The panel on the right: a real terminal, what changed since the last commit, and the project's files with an editor.
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Channel } from '@tauri-apps/api/core';
 import { FitAddon } from '@xterm/addon-fit';
 import { Terminal as XTerm } from '@xterm/xterm';
@@ -20,6 +20,8 @@ import { useTranslation } from './i18n';
 import { ui, useUi, useView, type DockTab } from './store';
 import { subscribeTheme, themeColor } from './theme';
 import { DiffBody, Icon, IconButton, Modal, Spinner } from './widgets';
+
+const SocialPage = lazy(() => import('./Social').then((m) => ({ default: m.SocialPage })));
 
 // ---------- terminal ----------
 
@@ -805,6 +807,7 @@ export function Dock() {
       <Terminals cwd={cwd} tabs={terms} active={open && isTermTab(tab) ? tab : null} />
       {open && tab === 'changes' && <ChangesTab cwd={cwd} />}
       {open && tab === 'games' && <GamesTab />}
+      {open && tab === 'social' && <Suspense fallback={null}><SocialPage /></Suspense>}
       {open && tab === 'review' && <ReviewTab />}
       {/* Kept mounted once used: it may hold unsaved edits. */}
       <div className="dock-keep" style={{ display: tab === 'files' ? undefined : 'none' }}><FilesTab cwd={cwd} /></div>

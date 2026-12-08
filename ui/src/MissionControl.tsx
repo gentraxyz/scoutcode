@@ -1,4 +1,4 @@
-// IDE (formerly Mission Control): the project in a full code editor, opened from the Code page's "Switch to IDE". An activity bar (files, search, outline,
+// IDE (formerly Mission Control): the project in a full code editor, opened from the sidebar's IDE button. An activity bar (files, search, outline,
 // source control), editor tabs that keep their edits while you move between them (and come back after a restart), a
 // terminal panel, quick open (Ctrl+P, with @ for symbols and : for lines), a command palette (Ctrl+Shift+P), Scout
 // actions on the selection, and a status bar. One CodeMirror view shows whichever tab is in front; each tab keeps its

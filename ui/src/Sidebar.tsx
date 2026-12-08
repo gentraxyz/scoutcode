@@ -54,11 +54,9 @@ const sameRow = (a: RowProps, b: RowProps) => {
 
 export const SessionRow = memo(function SessionRow({ s, current, project, dnd }: RowProps) {
   const { t } = useTranslation();
-  const busy = s.running || s.waiting;
   return (
     <div
       className={`session-row two-line ${current ? 'selected' : ''} ${dnd?.dragging ? 'dragging' : ''}`}
-      title={`${s.title}\n${s.cwd}`}
       data-chat-id={s.id}
       style={dnd?.style}
       onPointerDown={dnd?.onPointerDown}
@@ -74,15 +72,9 @@ export const SessionRow = memo(function SessionRow({ s, current, project, dnd }:
         </span>
       </button>
       <span className="row-actions">
-        {s.done
-          ? <IconButton icon="back" tip={t('Sidebar.move_back')} size={24} onClick={() => act('setDone', { id: s.id, done: false })} />
-          : <IconButton icon="check" tip={busy ? t('Sidebar.still_working') : t('Sidebar.mark_done')} size={24} disabled={busy} onClick={() => act('setDone', { id: s.id, done: true })} />}
         <Popover width={160} trigger={(_, toggle) => <IconButton icon="more" tip={t('Sidebar.more')} size={24} onClick={toggle} />}>
           {(close) => (
             <>
-              {s.done
-                ? <MenuItem onClick={() => { close(); act('setDone', { id: s.id, done: false }); }}>{t('Sidebar.move_back')}</MenuItem>
-                : <MenuItem disabled={busy} onClick={() => { close(); act('setDone', { id: s.id, done: true }); }}>{t('Sidebar.mark_done')}</MenuItem>}
               {/* The chat Scout is working in stays until it's done. */}
               <MenuItem disabled={s.running} onClick={() => { close(); ui.set({ deleting: { id: s.id, title: s.title } }); }}>{t('Sidebar.delete')}</MenuItem>
             </>
@@ -123,13 +115,12 @@ function dragOrder(d: Drag): string[] {
 
 const SLIDE = 'transform 180ms cubic-bezier(.2, .8, .2, 1)';
 
-/** Every chat across every project, newest first: Recent, or the ones marked Done. Press and drag a chat to move it within its list. */
-function ChatList({ done }: { done: boolean }) {
-  const sessions = useView('sessions');
+/** Every chat across every project, newest first. Press and drag a chat to move it within the list. */
+function ChatList() {
+  const rows = useView('sessions');
   const chat = useView('chat');
   const projectName = useProjectName();
   const { t } = useTranslation();
-  const rows = sessions.filter((s) => !!s.done === done);
   const byId = new Map(rows.map((r) => [r.id, r]));
   const listRef = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -220,7 +211,7 @@ function ChatList({ done }: { done: boolean }) {
   return (
     <div
       ref={listRef}
-      className={`side-scroll chat-list ${done ? 'list-done' : 'list-recent'} ${drag ? 'moving' : ''} ${drag && !drag.settling ? 'reordering' : ''}`}
+      className={`side-scroll chat-list ${drag ? 'moving' : ''} ${drag && !drag.settling ? 'reordering' : ''}`}
       onClickCapture={(e) => { if (suppressClick.current) { e.preventDefault(); e.stopPropagation(); } }}
     >
       {/* First, so the rows paint over it. */}
@@ -247,7 +238,7 @@ function ChatList({ done }: { done: boolean }) {
           />
         );
       })}
-      {rows.length === 0 && <div className="small dim no-chats">{done ? t('Sidebar.nothing_done') : t('Sidebar.no_chats')}</div>}
+      {rows.length === 0 && <div className="small dim no-chats">{t('Sidebar.no_chats')}</div>}
       {/* Rows that just left, fading out where they were. React never renders anything in here. */}
       <div ref={motion.ghosts} className="side-ghosts" aria-hidden />
     </div>
@@ -325,8 +316,6 @@ function SeasonRewardBanner() {
 /** The search, kept while the sidebar is unmounted (on another page). */
 let lastSearch = '';
 let lastSearchOpen = false;
-/** Whether the Done list is showing, kept the same way. */
-let lastShowDone = false;
 
 /** Ctrl+K from another page: opens the Code screen, where the chats are listed, with the search already open. */
 export function openChatSearch() {
@@ -359,9 +348,6 @@ export function CodeSection({ label, newLabel }: { label?: string; newLabel?: st
   }, []);
   const hidden = useHidden();
   const searching = !!search.trim() && !hidden.includes('side.search');
-  const [showDone, setShowDoneState] = useState(lastShowDone);
-  const setShowDone = (v: boolean) => { lastShowDone = v; setShowDoneState(v); };
-  const doneCount = useView('sessions').filter((s) => s.done).length;
   return (
     <div className="side-code">
       <div className="side-head" data-tauri-drag-region>
@@ -392,19 +378,8 @@ export function CodeSection({ label, newLabel }: { label?: string; newLabel?: st
       )}
       {searching ? <SearchResults query={search} /> : (
         <>
-          <div className="row side-label">
-            {showDone
-              ? <button type="button" className="side-back" onClick={() => setShowDone(false)}><Icon name="back" size={13} /><SectionLabel>{t('Sidebar.done')}</SectionLabel></button>
-              : <SectionLabel>{t('Sidebar.recent')}</SectionLabel>}
-          </div>
-          <ChatList key={showDone ? 'done' : 'recent'} done={showDone} />
-          {!showDone && (
-            <button type="button" className="done-footer" onClick={() => setShowDone(true)} title={t('Sidebar.done_tip')}>
-              <span className="grow">{t('Sidebar.done')}</span>
-              <span className="dim">{doneCount}</span>
-              <Icon name="chevronRight" size={13} />
-            </button>
-          )}
+          <div className="row side-label"><SectionLabel>{t('Sidebar.recent')}</SectionLabel></div>
+          <ChatList />
         </>
       )}
       <DailyRewardBanner />

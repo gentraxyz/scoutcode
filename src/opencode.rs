@@ -87,9 +87,29 @@ fn own_home() -> PathBuf {
     crate::profiles::home("opencode", HOME)
 }
 
+/// Its sign-in file and database, for the account in use.
+pub fn data_folder() -> PathBuf {
+    own_home().join("data").join("opencode")
+}
+
 /// The email of the account in use, if its sign-in file says.
 pub fn account_name() -> Option<String> {
-    crate::profiles::email_in(&own_home().join("data").join("opencode").join("auth.json"))
+    crate::profiles::email_in(&data_folder().join("auth.json"))
+}
+
+/// OpenCode's own providers, Zen and Go, whose keys its sign-in file can hold instead of a console account.
+const OWN_KEYS: [&str; 2] = ["opencode", "opencode-go"];
+
+/// A Zen or Go key in the sign-in file, as one taken from another OpenCode on this PC (see `found.rs`).
+fn has_own_key() -> bool {
+    let saved: Value = std::fs::read(data_folder().join("auth.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    OWN_KEYS.iter().any(|k| saved.get(*k).is_some())
+}
+
+/// Makes the CLI create its database, at its own version, before anything is put in it.
+pub fn prepare_db() -> Result<(), String> {
+    let ok = cli(&["db", "SELECT 1"]).status().is_ok_and(|s| s.success());
+    if ok { Ok(()) } else { Err("OpenCode couldn't open its database.".into()) }
 }
 
 pub fn installed() -> bool {
@@ -182,7 +202,7 @@ fn orgs_output() -> Option<String> {
 }
 
 pub fn signed_in() -> bool {
-    orgs_output().is_some_and(|out| lists_an_account(&out))
+    has_own_key() || orgs_output().is_some_and(|out| lists_an_account(&out))
 }
 
 /// The accounts' emails in `console orgs`' list, once each ("● Personal  someone@example.com").
@@ -197,9 +217,16 @@ fn emails_in(output: &str) -> Vec<String> {
     out
 }
 
-/// Signs every console account out. `console logout` on its own asks which account in a menu, and with nobody to
+/// Forgets Zen and Go keys, and signs every console account out. `console logout` on its own asks which account in a menu, and with nobody to
 /// answer it here it signed no one out, so each account is named.
 pub fn sign_out() {
+    let file = data_folder().join("auth.json");
+    if let Some(mut saved) = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).filter(|_| has_own_key()) {
+        if let Some(m) = saved.as_object_mut() {
+            m.retain(|k, _| !OWN_KEYS.contains(&k.as_str()));
+        }
+        let _ = std::fs::write(&file, saved.to_string());
+    }
     if !installed() {
         return;
     }

@@ -357,13 +357,10 @@
 /* ---------- the Code Agents panel (CodeAgentsPanel.tsx): a plain list, one quiet row per agent ---------- */
 .cap { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .cap-head { display: flex; align-items: center; flex: none; padding: 10px 10px 8px; }
-/* Open / Done and search in one floating pill. */
+/* The title and search in one floating pill. */
 .cap-pill { display: inline-flex; align-items: center; gap: 4px; height: 38px; padding: 0 5px 0 6px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); box-shadow: var(--lift); }
-.cap-tabs { display: flex; gap: 2px; }
-.cap-tabs button { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: var(--dim); font: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer; transition: color var(--fast) var(--ease), background-color var(--fast) var(--ease); }
-.cap-tabs button span { font-size: 11px; color: var(--dim); font-variant-numeric: tabular-nums; }
-.cap-tabs button.on { color: var(--strong); background: var(--hover); }
-.cap-tabs button:not(.on):hover { color: var(--text); }
+.cap-title { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px; color: var(--strong); font-size: 12.5px; font-weight: 500; }
+.cap-title span { font-size: 11px; color: var(--dim); font-variant-numeric: tabular-nums; }
 .cap-new { flex: none; display: flex; align-items: center; gap: 10px; height: 40px; margin: 0 10px 10px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); box-shadow: var(--lift); color: var(--strong); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; transition: background-color var(--fast) var(--ease); }
 .cap-new .icon { color: var(--muted); }
 .cap-new:hover { background: var(--hover); }
@@ -382,13 +379,11 @@
 .cap-dot.asking { background: var(--usage); }
 .cap-dot.error { background: var(--red); }
 .cap-dot.ready { background: var(--green); }
-.cap-dot.done { background: transparent; box-shadow: inset 0 0 0 1px var(--border-hi); }
 @keyframes cap-pulse { 50% { opacity: 0.3; } }
 .cap-dot-slot { flex: none; width: 7px; display: flex; align-items: center; justify-content: center; }
 .cap-open { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .cap-name { flex: 0 1 auto; min-width: 0; font-size: 13.5px; color: var(--text); }
 .cap-row.asking .cap-name, .cap-row.error .cap-name, .cap-row.working .cap-name, .cap-row.current .cap-name { color: var(--strong); }
-.cap-row.done .cap-name { color: var(--muted); }
 .cap-rename { flex: 1; min-width: 0; height: 24px; padding: 0 7px; border-radius: 6px; border: 1px solid var(--focus); background: transparent; color: var(--strong); font: inherit; font-size: 12.5px; outline: 0; }
 /* Its actions show on hover at the end of the row, taking their own room so the title shortens instead of hiding under them. */
 .cap-actions { flex: none; display: flex; align-items: center; gap: 1px; width: 0; overflow: hidden; opacity: 0; pointer-events: none; transition: opacity var(--fast) var(--ease); }
@@ -473,6 +468,10 @@
 .apps-open-more { margin-left: 5px; font-size: 11px; color: var(--muted); box-shadow: none !important; }
 .refer-open .icon { opacity: 0.8; }
 .refer-bonus { flex: none; padding: 1px 6px; border-radius: 999px; font-size: 11px; font-weight: 500; color: var(--strong); background: var(--menu-hover); }
+.refer-row { position: relative; display: flex; flex-direction: column; }
+.refer-row-hide { position: absolute; top: 5px; right: 5px; opacity: 0; transition: opacity var(--fast) var(--ease); }
+.refer-row:hover .refer-row-hide, .refer-row-hide:focus-visible { opacity: 1; }
+.refer-row:hover .refer-bonus, .refer-row:has(.refer-row-hide:focus-visible) .refer-bonus { visibility: hidden; }
 .agent-side-account { display: flex; align-items: center; gap: 2px; padding-top: 6px; margin-top: 2px; border-top: 1px solid var(--border); }
 .agent-side-account .account-anchor { flex: none; display: flex; }
 .agent-side-account .usage-ring { width: 32px; height: 32px; margin: 0; align-items: center; justify-content: center; border-radius: 50%; transition: background-color var(--fast) var(--ease); }
@@ -480,74 +479,40 @@
 .account-btn.in-side { width: 40px; height: 40px; margin: 0; padding: 0; border-radius: 50%; }
 .account-btn.in-side .avatar { width: 28px; height: 28px; border-radius: 50%; font-size: 12px; background: linear-gradient(135deg, #8a6cff, #4f8cf5); color: #fff; }
 
-/* ---------- the invite popup (ReferPopup in ConnectApps.tsx): a tall card with the agents on top ---------- */
-.modal.refer-modal { --refer: #8a6cff; --refer-2: #4f8cf5; width: min(400px, calc(100vw - 40px)); max-height: calc(100vh - 40px); padding: 0; gap: 0; overflow: hidden auto; position: relative; background: linear-gradient(180deg, color-mix(in srgb, var(--refer) 7%, var(--surface)), var(--surface) 280px); border-color: color-mix(in srgb, var(--refer) 30%, var(--border-hi)); box-shadow: 0 0 0 1px rgb(0 0 0 / 50%), 0 24px 64px rgb(0 0 0 / 60%), 0 0 80px -20px color-mix(in srgb, var(--refer) 45%, transparent); }
-.refer-hero { position: relative; flex: none; height: 196px; overflow: hidden; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 26px; box-sizing: border-box; background: radial-gradient(120% 90% at 50% 100%, color-mix(in srgb, var(--refer) 30%, transparent), transparent 60%), radial-gradient(60% 60% at 20% 10%, color-mix(in srgb, var(--refer-2) 18%, transparent), transparent 70%), var(--sidebar); border-bottom: 1px solid color-mix(in srgb, var(--refer) 22%, var(--border)); }
-.refer-hero::after { content: ''; position: absolute; inset: 0; pointer-events: none; background-image: radial-gradient(rgb(255 255 255 / 9%) 1px, transparent 1px); background-size: 14px 14px; mask-image: radial-gradient(circle at 50% 70%, #000, transparent 70%); }
-.refer-rings { position: absolute; left: 50%; bottom: -150px; width: 340px; height: 340px; transform: translateX(-50%); border-radius: 50%; border: 1px solid rgb(255 255 255 / 9%); box-shadow: 0 0 0 46px rgb(255 255 255 / 2%), 0 0 0 47px rgb(255 255 255 / 6%), inset 0 0 60px color-mix(in srgb, var(--refer) 18%, transparent); pointer-events: none; }
-.refer-close { position: absolute; top: 10px; right: 10px; z-index: 3; }
-.refer-bots { position: relative; z-index: 1; display: flex; align-items: flex-end; gap: 6px; }
-.refer-bot { display: flex; filter: drop-shadow(0 10px 14px rgb(0 0 0 / 45%)); animation: refer-pop 0.6s var(--spring, cubic-bezier(0.34, 1.56, 0.64, 1)) both; }
-.refer-bot.b0 { margin-bottom: 18px; filter: drop-shadow(0 12px 18px rgb(0 0 0 / 50%)) drop-shadow(0 0 22px color-mix(in srgb, var(--refer) 55%, transparent)); }
-.refer-bot.b1, .refer-bot.b2 { margin-bottom: 6px; animation-delay: 0.08s; }
-.refer-bot.b3, .refer-bot.b4 { opacity: 0.9; animation-delay: 0.16s; }
-@keyframes refer-pop { from { opacity: 0; transform: translateY(24px) scale(0.6); } to { opacity: 1; transform: none; } }
-.refer-chip { position: absolute; z-index: 2; padding: 3px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600; color: #fff; background: linear-gradient(135deg, var(--refer), var(--refer-2)); box-shadow: 0 6px 18px rgb(0 0 0 / 35%), inset 0 0 0 1px rgb(255 255 255 / 22%); animation: refer-float 4s ease-in-out infinite; }
-.refer-chip.c1 { top: 34px; left: 44px; }
-.refer-chip.c2 { top: 54px; right: 52px; background: linear-gradient(135deg, #2fbf71, #22c5d8); animation-delay: -2s; }
-@keyframes refer-float { 0%, 100% { transform: translateY(0) rotate(-3deg); } 50% { transform: translateY(-6px) rotate(3deg); } }
-.refer-spark { position: absolute; width: 6px; height: 6px; border-radius: 50%; background: #fff; box-shadow: 0 0 10px 2px color-mix(in srgb, var(--refer) 70%, #fff); animation: refer-twinkle 2.8s ease-in-out infinite; }
-.refer-spark.s1 { top: 28px; left: 50%; }
-.refer-spark.s2 { top: 96px; left: 26px; width: 4px; height: 4px; animation-delay: -1s; }
-.refer-spark.s3 { top: 108px; right: 30px; width: 4px; height: 4px; animation-delay: -1.8s; }
-@keyframes refer-twinkle { 0%, 100% { opacity: 0.15; transform: scale(0.6); } 50% { opacity: 1; transform: scale(1); } }
-@media (prefers-reduced-motion: reduce) { .refer-bot, .refer-chip, .refer-spark { animation: none; } }
+/* ---------- the invite popup (ReferPopup in ConnectApps.tsx) ---------- */
+.modal.refer-modal { width: min(380px, calc(100vw - 40px)); padding: 18px 20px 16px; gap: 18px; }
+.refer-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-right: -6px; }
+.refer-head h2 { margin: 0; font-size: 16px; font-weight: 600; color: var(--strong); }
 
-.refer-body { display: flex; flex-direction: column; gap: 16px; padding: 18px 22px 22px; }
-.refer-title { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; }
-.refer-kicker { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: color-mix(in srgb, var(--refer) 70%, #fff); background: color-mix(in srgb, var(--refer) 14%, transparent); border: 1px solid color-mix(in srgb, var(--refer) 30%, transparent); }
-.refer-title h2 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -0.01em; color: var(--strong); }
-.refer-title p { margin: 0; max-width: 320px; line-height: 1.45; }
-
-.refer-perks { display: flex; flex-direction: column; gap: 8px; }
-.refer-perk { display: flex; align-items: center; gap: 12px; padding: 11px 13px; border-radius: 12px; border: 1px solid var(--border); background: linear-gradient(135deg, rgb(255 255 255 / 3%), transparent); }
-.refer-perk-icon { flex: none; width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; color: #fff; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 18%); }
-.refer-perk-icon.friend { background: linear-gradient(135deg, #2fbf71, #22c5d8); }
-.refer-perk-icon.you { background: linear-gradient(135deg, var(--refer), var(--refer-2)); }
-.refer-perk-text { flex: 1; min-width: 0; display: grid; grid-template-columns: 1fr auto; column-gap: 10px; align-items: center; }
-.refer-perk-text > :first-child { grid-column: 1; grid-row: 1; }
-.refer-perk-text b { grid-column: 2; grid-row: 1 / span 2; font-size: 18px; font-weight: 650; color: var(--strong); font-variant-numeric: tabular-nums; }
-.refer-perk-text > :last-child { grid-column: 1; grid-row: 2; }
+.refer-perks { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--border); border-radius: 10px; }
+.refer-perk { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; min-width: 0; }
+.refer-perk + .refer-perk { border-left: 1px solid var(--border); }
+.refer-perk b { font-size: 20px; font-weight: 600; color: var(--strong); font-variant-numeric: tabular-nums; line-height: 1.25; }
 
 .refer-share { display: flex; flex-direction: column; gap: 6px; }
-.refer-link { display: flex; align-items: center; gap: 8px; padding: 5px 5px 5px 12px; border-radius: 11px; background: var(--bg); border: 1px solid color-mix(in srgb, var(--refer) 35%, var(--border-hi)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--refer) 8%, transparent); }
+.refer-link { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 12px; border-radius: 9px; background: var(--bg); border: 1px solid var(--border-hi); }
 .refer-link-text { flex: 1; min-width: 0; font: 12px/1.3 var(--mono); color: var(--strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .refer-copy { display: inline-flex; align-items: center; gap: 5px; flex: none; }
-.refer-copy.done { background: var(--green, #3fb950); border-color: var(--green, #3fb950); color: #fff; }
-.refer-code { align-self: center; display: inline-flex; align-items: center; gap: 7px; padding: 4px 8px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font: inherit; cursor: pointer; transition: background-color var(--fast) var(--ease), color var(--fast) var(--ease); }
+.refer-code { align-self: flex-start; display: inline-flex; align-items: center; gap: 7px; margin-left: -8px; padding: 4px 8px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); font: inherit; cursor: pointer; transition: background-color var(--fast) var(--ease), color var(--fast) var(--ease); }
 .refer-code:hover { background: var(--hover); color: var(--strong); }
 .refer-code code { font: 600 12px var(--mono); color: var(--strong); }
 .refer-code.done, .refer-code.done code { color: var(--green, #3fb950); }
 
-.refer-stats { display: grid; grid-template-columns: 1fr 1fr; border-radius: 12px; border: 1px solid var(--border); overflow: hidden; }
-.refer-stats > div { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px; }
-.refer-stats > div + div { border-left: 1px solid var(--border); }
-.refer-stats b { font-size: 18px; font-weight: 650; color: var(--strong); font-variant-numeric: tabular-nums; }
-
-.refer-friends { display: flex; flex-direction: column; gap: 4px; max-height: 180px; overflow-y: auto; }
-.refer-empty { text-align: center; padding: 4px 0; }
-.refer-friend { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 10px; }
+.refer-friends { display: flex; flex-direction: column; gap: 6px; }
+.refer-friends-head { display: flex; justify-content: space-between; gap: 12px; font-variant-numeric: tabular-nums; }
+.refer-friend-list { display: flex; flex-direction: column; max-height: 168px; overflow-y: auto; margin: 0 -8px; }
+.refer-friend { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 8px; }
 .refer-friend:hover { background: var(--hover); }
-.refer-friend-mark { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 600; color: #fff; background: linear-gradient(135deg, var(--refer), var(--refer-2)); }
 .refer-friend-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .refer-friend-text b { font-size: 12.5px; font-weight: 550; color: var(--strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.refer-friend-paid { flex: none; font-size: 12px; font-weight: 600; color: var(--green, #3fb950); }
-.refer-friend-wait { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--usage, #f5a524); box-shadow: 0 0 0 3px color-mix(in srgb, var(--usage, #f5a524) 20%, transparent); }
+.refer-friend-paid { flex: none; font-size: 12px; font-weight: 600; color: var(--green, #3fb950); font-variant-numeric: tabular-nums; }
 
-.refer-redeem { display: flex; flex-direction: column; gap: 6px; padding-top: 14px; border-top: 1px solid var(--border); }
+.refer-redeem { display: flex; flex-direction: column; gap: 6px; }
 .refer-redeem-row { display: flex; gap: 6px; }
-.refer-redeem-row .input { flex: 1; min-width: 0; }
-.refer-foot { margin: 0; padding-top: 12px; border-top: 1px solid var(--border); text-align: center; }
+.refer-redeem-row .input { flex: 1; min-width: 0; height: 32px; }
+.refer-redeem-row .button { height: 32px; }
+.refer-foot { margin: 0; }
+.refer-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 14px; border-top: 1px solid var(--border); }
 
 /* An app's icon: its favicon on a light tile. */
 .app-icon { flex: none; display: inline-flex; align-items: center; justify-content: center; overflow: hidden; background: #f4f4f5; color: #3a3a3e; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 6%); }
@@ -637,18 +602,12 @@
 .apps-check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 
 @media (max-width: 720px) {
-  .apps-open-text, .apps-open-marks, .refer-bonus { display: none; }
+  .apps-open-text, .apps-open-marks, .refer-bonus, .refer-row-hide { display: none; }
   .apps-open { justify-content: center; }
   .agent-side-account { flex-direction: column; }
 }
 
 /* The primary agent (primary.tsx): its star in the list, and the picker after signing in. */
-.primary-dialog { max-width: 460px; display: flex; flex-direction: column; gap: 12px; }
-.primary-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
-.primary-pick { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 6px; border-radius: 10px; border: 1px solid var(--border); background: transparent; color: var(--text); font-size: 12px; cursor: pointer; min-width: 0; max-width: 100%; }
-.primary-pick:hover { background: var(--hover); }
-.primary-pick.on { border-color: var(--primary); background: var(--hover); }
-.primary-pick .ellipsis { max-width: 100%; }
 
 /* ---- New agent: templates (AgentTemplates.tsx) ---- */
 .modal.agent-templates-modal { width: min(680px, calc(100vw - 40px)); max-height: calc(100vh - 40px); overflow: auto; }

@@ -121,7 +121,7 @@ pub fn new_custom_id() -> String {
     format!("custom-{}", b.iter().map(|x| format!("{x:02x}")).collect::<String>())
 }
 
-pub static ADDITIONAL: [AdditionalProvider; 7] = [
+pub static ADDITIONAL: [AdditionalProvider; 8] = [
     AdditionalProvider {
         id: "ovh",
         name: "OVH Cloud",
@@ -227,6 +227,21 @@ pub static ADDITIONAL: [AdditionalProvider; 7] = [
         kind: ApiKind::Openai,
         custom: false,
     },
+    AdditionalProvider {
+        id: "agnes",
+        name: "Agnes AI",
+        url: AGNES_URL,
+        needs_key: true,
+        note: "Agnes AI's models, with your own key. The Flash models are free on the default plan, with a limit on requests a minute, and the Pro models are billed from your Agnes AI balance. Saved on this PC.",
+        key_url: "https://www.agnes-ai.com",
+        key_link: "Get a key from Agnes AI",
+        key_hint: "Agnes AI API key",
+        account_hint: "",
+        key_note: "",
+        default_model: "agnes-3.0-flash",
+        kind: ApiKind::Openai,
+        custom: false,
+    },
 ];
 
 /// Cloudflare Workers AI's OpenAI-compatible API, which names the account in its address. Its model list is the
@@ -235,6 +250,9 @@ pub const CLOUDFLARE_URL: &str = "https://api.cloudflare.com/client/v4/accounts/
 
 /// Z.ai's general API. The GLM Coding Plan has another (`/api/coding/paas/v4`), which Scout doesn't use.
 pub const ZAI_URL: &str = "https://api.z.ai/api/paas/v4";
+
+/// Agnes AI's OpenAI-compatible API. Its model list needs the key and has only ids.
+pub const AGNES_URL: &str = "https://apihub.agnes-ai.com/v1";
 
 /// The account to save with a provider's key: None for a provider that needs only a key. Cloudflare's goes into the
 /// address of every request, so it's only ever its 32 hex digits.
@@ -271,39 +289,6 @@ pub struct LinkedProvider {
     /// The account the key belongs to, for a provider whose address names it (`AdditionalProvider::account_hint`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account: Option<String>,
-}
-
-/// The Scout Enterprise team the signed-in account is in, as the server says (GET /api/account/team). It holds no keys:
-/// the team keeps those on the server, and its providers' requests go through /v1/team/<provider> with the user's own
-/// sign-in. Saved so the app starts the same way offline, and replaced whenever the model list is read.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct Team {
-    pub id: String,
-    pub name: String,
-    pub role: String,
-    /// The providers that go through the server, with the models members may use on each (None for every one).
-    pub providers: Vec<TeamProvider>,
-    /// The providers members sign in to on this PC themselves (Claude Code, Kiro…), which the team allows.
-    pub acp: Vec<String>,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-pub struct TeamProvider {
-    pub id: String,
-    pub models: Option<Vec<String>>,
-}
-
-impl Team {
-    /// Whether the team runs `provider` for its members.
-    pub fn runs(&self, provider: &str) -> bool {
-        self.providers.iter().any(|p| p.id == provider)
-    }
-
-    /// Whether members may use `model` (that provider's own id for it) on `provider`.
-    pub fn allows(&self, provider: &str, model: &str) -> bool {
-        self.providers.iter().find(|p| p.id == provider).is_some_and(|p| p.models.as_ref().is_none_or(|m| m.iter().any(|x| x == model)))
-    }
 }
 
 /// Where Kilo is: KILO_BASE_URL overrides it for testing.
@@ -363,6 +348,10 @@ pub struct Config {
     pub codebuddy_enabled: bool,
     /// The user has signed in to MiniMax Code here. Its CLI keeps the login; Scout never sees it.
     pub minimax_enabled: bool,
+    /// The user has signed in to Muse Code here. Its CLI keeps the login; Scout never sees it.
+    pub muse_enabled: bool,
+    /// The user has signed in to Freebuff here. Its CLI keeps the login in Scout's own folder for it; Scout never reads it.
+    pub freebuff_enabled: bool,
     /// The user has signed in to Codex here. Its CLI keeps the token; Scout never sees it.
     pub codex_enabled: bool,
     /// The user has signed in to Claude Code here. Its CLI keeps the token; Scout never sees it.
@@ -385,7 +374,7 @@ pub struct Config {
     pub additional: Vec<LinkedProvider>,
     /// The providers the user added themselves. Each is also in `additional`, with its key.
     pub custom_providers: Vec<CustomProvider>,
-    /// Where the chosen model runs: "scoutcode", "openrouter", "nvidia", "kilo", "copilot", "devin", "kiro", "antigravity", "vibe", "codebuddy", "minimax", "codex", "claude", "opencode", "grok", "hermes" or an additional provider's id. The model is that provider's id for it.
+    /// Where the chosen model runs: "scoutcode", "openrouter", "nvidia", "kilo", "copilot", "devin", "kiro", "antigravity", "vibe", "codebuddy", "minimax", "muse", "freebuff", "codex", "claude", "opencode", "grok", "hermes" or an additional provider's id. The model is that provider's id for it.
     pub provider: String,
     /// Who the key belongs to, for the sidebar. Saved at sign-in and refreshed from the model list.
     pub username: Option<String>,
@@ -405,8 +394,6 @@ pub struct Config {
     pub projects: Vec<Project>,
     /// Desktop app only: folders opened as temporary projects, which chats run in without becoming projects.
     pub temp_folders: Vec<String>,
-    /// Desktop app only: chats marked Done, by id, with when. A chat updated after that is back in Recent.
-    pub done_chats: HashMap<String, u64>,
     /// Desktop app only: chats in the order the user dragged them into, by id. Chats not in it stay above these, newest first.
     pub chat_order: Vec<String>,
     /// Desktop app only: how to get the user's attention when a turn ends or needs them while the window is in the
@@ -437,8 +424,6 @@ pub struct Config {
     pub games: Games,
     /// Desktop app only, experimental: music player for uploaded MP3s and SoundCloud.
     pub music: Music,
-    /// The Scout Enterprise team the account is in. While there is one, its providers replace the user's own.
-    pub team: Option<Team>,
     /// Desktop app only: ScoutMote, so the account's website can drive this Scout. Off until turned on.
     pub scout_mote: bool,
     /// Desktop app only: what ScoutMote calls this computer on the site, kept so it stays the same PC.
@@ -540,6 +525,10 @@ pub struct AgentRouter {
     /// The provider last chosen when adding a step, so the next '+' defaults to it.
     #[serde(default)]
     pub last_provider: Option<String>,
+    /// The maker icon the user picked (`makers.ts` in the UI), "none" when they took it off, or None to suggest one
+    /// from its name and models.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
 }
 
 impl AgentRouter {
@@ -771,6 +760,8 @@ pub fn load_config() -> Config {
         vibe_enabled: s.get("vibeEnabled").and_then(Value::as_bool).unwrap_or(false),
         codebuddy_enabled: s.get("codebuddyEnabled").and_then(Value::as_bool).unwrap_or(false),
         minimax_enabled: s.get("minimaxEnabled").and_then(Value::as_bool).unwrap_or(false),
+        muse_enabled: s.get("museEnabled").and_then(Value::as_bool).unwrap_or(false),
+        freebuff_enabled: s.get("freebuffEnabled").and_then(Value::as_bool).unwrap_or(false),
         codex_enabled: s.get("codexEnabled").and_then(Value::as_bool).unwrap_or(false),
         claude_enabled: s.get("claudeEnabled").and_then(Value::as_bool).unwrap_or(false),
         opencode_enabled: s.get("opencodeEnabled").and_then(Value::as_bool).unwrap_or(false),
@@ -802,7 +793,6 @@ pub fn load_config() -> Config {
         starred_models: s.get("starredModels").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default(),
         projects: s.get("desktopProjects").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default(),
         temp_folders: s.get("desktopTempFolders").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default(),
-        done_chats: s.get("desktopDone").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default(),
         chat_order: s.get("desktopChatOrder").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default(),
         notify_flash: s.get("desktopFlash").and_then(Value::as_bool),
         notify_toast: s.get("desktopToast").and_then(Value::as_bool),
@@ -816,7 +806,6 @@ pub fn load_config() -> Config {
         explore: s.get("explore").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default(),
         games: s.get("games").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default(),
         music: s.get("music").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default(),
-        team: s.get("team").and_then(|v| serde_json::from_value(v.clone()).ok()),
         scout_mote: s.get("scoutMote").and_then(Value::as_bool).unwrap_or(false),
         scout_mote_id: s.get("scoutMoteId").and_then(Value::as_str).filter(|v| !v.is_empty()).map(String::from),
         chatbot_link: s.get("chatbotLink").and_then(Value::as_bool).unwrap_or(true),
@@ -871,14 +860,9 @@ impl Config {
         self.hermes_signed_in || self.hermes_key.is_some()
     }
 
-    /// Whether a provider members sign in to on this PC (Claude Code, Kiro…) may be used: always, outside a team.
-    pub fn acp_allowed(&self, which: &str) -> bool {
-        self.team.as_ref().is_none_or(|t| t.acp.iter().any(|a| a == which))
-    }
-
     /// Whether Kilo is the only provider there's a way to use.
     pub fn only_kilo(&self) -> bool {
-        self.team.is_none() && self.kilo_on() && self.api_key.is_none() && !self.guest && self.openrouter_keys.is_empty() && self.nvidia_key.is_none() && self.copilot_token.is_none() && !self.devin_enabled && !self.kiro_enabled && !self.antigravity_enabled && !self.vibe_enabled && !self.codebuddy_enabled && !self.minimax_enabled && !self.codex_enabled && !self.claude_enabled && !self.opencode_enabled && !self.grok_on() && !self.hermes_on() && self.additional.is_empty() && self.local.models.is_empty()
+        self.kilo_on() && self.api_key.is_none() && !self.guest && self.openrouter_keys.is_empty() && self.nvidia_key.is_none() && self.copilot_token.is_none() && !self.devin_enabled && !self.kiro_enabled && !self.antigravity_enabled && !self.vibe_enabled && !self.codebuddy_enabled && !self.minimax_enabled && !self.muse_enabled && !self.freebuff_enabled && !self.codex_enabled && !self.claude_enabled && !self.opencode_enabled && !self.grok_on() && !self.hermes_on() && self.additional.is_empty() && self.local.models.is_empty()
     }
 
     /// Whether requests to ScoutCode go without an account.
@@ -896,12 +880,6 @@ impl Config {
     pub fn for_provider(&self, provider: &str) -> Config {
         let mut c = self.clone();
         c.guest = self.guest && provider == "scoutcode";
-        // A team's providers go through ScoutCode's server, which adds the team's key, with the user's own sign-in.
-        if provider != "scoutcode" && self.team.as_ref().is_some_and(|t| t.runs(provider)) {
-            c.guest = false;
-            c.base_url = format!("{}/team/{provider}", self.base_url);
-            return c;
-        }
         if provider == "openrouter" {
             c.base_url = OPENROUTER_URL.to_string();
             c.api_key = self.openrouter_keys.first().map(|k| k.key.clone());
@@ -953,6 +931,8 @@ impl Config {
         self.vibe_enabled = other.vibe_enabled;
         self.codebuddy_enabled = other.codebuddy_enabled;
         self.minimax_enabled = other.minimax_enabled;
+        self.muse_enabled = other.muse_enabled;
+        self.freebuff_enabled = other.freebuff_enabled;
         self.codex_enabled = other.codex_enabled;
         self.claude_enabled = other.claude_enabled;
         self.opencode_enabled = other.opencode_enabled;
@@ -967,18 +947,17 @@ impl Config {
         self.explore = other.explore.clone();
         self.games = other.games.clone();
         self.music = other.music.clone();
-        self.team = other.team.clone();
         self.local = other.local.clone();
     }
 
     /// Whether there's no provider at all to run models on, so the window asks the user to set one up.
     pub fn nothing_to_run_on(&self) -> bool {
-        self.team.is_none() && self.api_key.is_none() && !self.guest && self.openrouter_keys.is_empty() && self.nvidia_key.is_none() && !self.kilo_on() && self.copilot_token.is_none() && !self.devin_enabled && !self.kiro_enabled && !self.antigravity_enabled && !self.vibe_enabled && !self.codebuddy_enabled && !self.minimax_enabled && !self.codex_enabled && !self.claude_enabled && !self.opencode_enabled && !self.grok_on() && !self.hermes_on() && self.additional.is_empty() && !self.local_on()
+        self.api_key.is_none() && !self.guest && self.openrouter_keys.is_empty() && self.nvidia_key.is_none() && !self.kilo_on() && self.copilot_token.is_none() && !self.devin_enabled && !self.kiro_enabled && !self.antigravity_enabled && !self.vibe_enabled && !self.codebuddy_enabled && !self.minimax_enabled && !self.muse_enabled && !self.freebuff_enabled && !self.codex_enabled && !self.claude_enabled && !self.opencode_enabled && !self.grok_on() && !self.hermes_on() && self.additional.is_empty() && !self.local_on()
     }
 
     /// Whether the user has local models to run.
     pub fn local_on(&self) -> bool {
-        self.team.is_none() && !self.local.models.is_empty()
+        !self.local.models.is_empty()
     }
 }
 
@@ -1028,32 +1007,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_teams_providers_go_through_the_server_with_the_users_own_sign_in() {
-        let mut cfg = load_config();
-        cfg.base_url = "https://scoutcode.dev/v1".into();
-        cfg.api_key = Some("scout-oauth-me".into());
-        cfg.openrouter_keys = vec![OpenRouterKey { name: "Mine".into(), key: "sk-or-mine".into() }];
-        cfg.team = Some(Team {
-            id: "t".into(),
-            name: "Acme".into(),
-            role: "member".into(),
-            providers: vec![TeamProvider { id: "openrouter".into(), models: Some(vec!["a/b".into()]) }, TeamProvider { id: "scoutcode".into(), models: None }],
-            acp: vec!["claude".into()],
-        });
-        let or = cfg.for_provider("openrouter");
-        assert_eq!(or.base_url, "https://scoutcode.dev/v1/team/openrouter");
-        assert_eq!(or.api_key.as_deref(), Some("scout-oauth-me"), "never the user's own key");
-        // What the team doesn't run keeps going where it did, and ScoutCode is ScoutCode.
-        assert_eq!(cfg.for_provider("scoutcode").base_url, "https://scoutcode.dev/v1");
-        assert_eq!(cfg.for_provider("nvidia").base_url, NVIDIA_URL);
-        let t = cfg.team.as_ref().unwrap();
-        assert!(t.allows("openrouter", "a/b") && !t.allows("openrouter", "c/d") && t.allows("scoutcode", "anything") && !t.allows("nvidia", "x"));
-        assert!(cfg.acp_allowed("claude") && !cfg.acp_allowed("kiro"));
-        cfg.team = None;
-        assert!(cfg.acp_allowed("kiro"));
-    }
-
-    #[test]
     fn agent_router_orders_steps_sequentially_or_by_jev_intelligence_tier() {
         let step = |key: &str, provider: &str, intelligence: u8, retry_rate_limit: bool| AgentRouteStep {
             key: key.into(),
@@ -1071,6 +1024,7 @@ mod tests {
                 step("deepseek", "openrouter", 2, true),
             ],
             last_provider: Some("openrouter".into()),
+            icon: None,
         };
         let keys = |steps: Vec<AgentRouteStep>| steps.into_iter().map(|s| s.key).collect::<Vec<_>>();
         assert_eq!(keys(router.ordered_steps(Some(1))), vec!["opus", "haiku", "deepseek"], "jev off: sequential order");
@@ -1102,7 +1056,6 @@ mod tests {
         let a = additional_provider("custom-t1").expect("registered");
         assert!(a.custom && a.kind == ApiKind::Anthropic && a.url == "https://api.example.test/v1");
         assert!(is_anthropic("https://api.example.test/v1") && !is_anthropic(NVIDIA_URL));
-        cfg.team = None;
         cfg.additional = vec![LinkedProvider { id: "custom-t1".into(), key: Some("sk-ant".into()), account: None }];
         let c = cfg.for_provider("custom-t1");
         assert_eq!((c.base_url.as_str(), c.api_key.as_deref()), ("https://api.example.test/v1", Some("sk-ant")));
@@ -1122,7 +1075,6 @@ mod tests {
         }
         assert_eq!(account_for(additional_provider("zai").unwrap(), Some("anything")).unwrap(), None, "the rest have no account");
         let mut cfg = load_config();
-        cfg.team = None;
         cfg.additional = vec![LinkedProvider { id: "cloudflare".into(), key: Some("cf-token".into()), account: Some(ACCOUNT.into()) }, LinkedProvider { id: "zai".into(), key: Some("z-key".into()), account: None }];
         let c = cfg.for_provider("cloudflare");
         assert_eq!((c.base_url.as_str(), c.api_key.as_deref()), ("https://api.cloudflare.com/client/v4/accounts/023e105f4ecef8ad9ca31a8372d0c353/ai/v1", Some("cf-token")));

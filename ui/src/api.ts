@@ -36,7 +36,11 @@ export const setExplore = (on: boolean, models: ModelRef[]) => act('setExplore',
 /** One step in the Agent Router. */
 export type AgentRouteStep = { key: string; provider: string; intelligence: 1 | 2 | 3; retryRateLimit: boolean };
 /** The Agent Router: an ordered list of provider/model steps, optionally routed by Jev prompt difficulty. */
-export type AgentRouter = { id: string; name: string; useJev: boolean; steps: AgentRouteStep[]; lastProvider: string | null };
+export type AgentRouter = {
+  id: string; name: string; useJev: boolean; steps: AgentRouteStep[]; lastProvider: string | null;
+  /** The maker icon picked (makers.ts), "none" once taken off, missing to suggest one from its name and models. */
+  icon?: string | null;
+};
 /**
  * A model on the Home tab, set by admins: listed once and run on its providers in order, moving on as each fails.
  * `steps` are the ones a turn tries here; `options` every provider it could use, in the default order (`works`: linked
@@ -47,6 +51,10 @@ export type HomeModel = {
   id: string;
   name: string;
   description: string | null;
+  /** The maker icon admins picked (makers.ts), "none" when they took it off, null to suggest one from `name` and `routeModels`. */
+  icon: string | null;
+  /** The ids its providers know it by, as admins set them. */
+  routeModels: string[];
   steps: ModelRef[];
   options: (ModelRef & { works: boolean; default: boolean })[];
   order: ModelRef[] | null;
@@ -55,7 +63,7 @@ export type HomeModel = {
 export type Model = {
   id: string; label: string; description: string | null; context: number | null; tools: boolean | null; vision: boolean | null; cost: string | null;
   providers: string[]; routesTo: string[]; available: boolean | null; openrouterId: string | null; nvidiaId: string | null; opencodeId: string | null; kiloId: string | null; kiloFree: boolean;
-  kiloTier: number | null; copilotId: string | null; devinId: string | null; kiroId: string | null; antigravityId: string | null; vibeId: string | null; codebuddyId: string | null; minimaxId: string | null; codexId: string | null; claudeId: string | null; grokId: string | null; hermesId: string | null; additional: [string, string] | null; hosted: boolean; free: boolean;
+  kiloTier: number | null; copilotId: string | null; devinId: string | null; kiroId: string | null; antigravityId: string | null; vibeId: string | null; codebuddyId: string | null; minimaxId: string | null; museId: string | null; freebuffId: string | null; codexId: string | null; claudeId: string | null; grokId: string | null; hermesId: string | null; additional: [string, string] | null; hosted: boolean; free: boolean;
   tier: number | null; openrouterTier: number | null;
   /** Free on OpenRouter, for a model ScoutCode serves too; `free` is ScoutCode's own price then. */
   openrouterFree: boolean;
@@ -207,9 +215,6 @@ export function gb(bytes: number): string {
   return `${(bytes / 1e9).toFixed(1)} GB`;
 }
 
-/** The Scout Enterprise team the account is in: the providers it runs through the server, and the ones on this PC it allows. */
-export type Team = { name: string; role: string; providers: string[]; acp: string[] };
-
 /** Folder, model and prompt on a Code Agent confirmation. `state` is pending until Approve or Cancel. */
 export type CodeLaunch = { folder: string; key: string; provider: string; label: string; prompt: string; state: 'pending' | 'approved' | 'cancelled' | string };
 /** One message in the Code agent's chat. "started" is a Code Agent it started: `chat` is its id. "confirm" is one waiting for Approve. */
@@ -217,8 +222,8 @@ export type CodeAgentMsg = { id: number; role: 'user' | 'agent' | 'started' | 'c
 
 export type View = {
   cfg: {
-    loginNeeded: boolean; team: Team | null; hasKey: boolean; guest: boolean; username: string | null; baseUrl: string; openrouterKeys: { name: string; masked: string }[];
-    nvidiaKey: string | null; kiloKey: string | null; kilo: boolean; copilot: boolean; copilotUser: string | null; devin: boolean; kiro: boolean; antigravity: boolean; vibe: boolean; codebuddy: boolean; minimax: boolean; codex: boolean; claude: boolean; opencode: boolean; opencodeSignedIn: boolean; grokSignedIn: boolean; grokKey: string | null; hermesSignedIn: boolean; hermesKey: string | null;
+    loginNeeded: boolean; hasKey: boolean; guest: boolean; username: string | null; baseUrl: string; openrouterKeys: { name: string; masked: string }[];
+    nvidiaKey: string | null; kiloKey: string | null; kilo: boolean; copilot: boolean; copilotUser: string | null; devin: boolean; kiro: boolean; antigravity: boolean; vibe: boolean; codebuddy: boolean; minimax: boolean; muse: boolean; freebuff: boolean; codex: boolean; claude: boolean; opencode: boolean; opencodeSignedIn: boolean; grokSignedIn: boolean; grokKey: string | null; hermesSignedIn: boolean; hermesKey: string | null;
     additional: { id: string; masked: string | null }[]; customProviders: CustomProvider[]; agentAccounts: Record<AccountProvider, AgentAccounts>; notifyFlash: boolean | null; notifyToast: boolean | null; notifyAgents: boolean; discordPresence: boolean; discordProject: boolean; autoUpdate: boolean; usageAnalytics: boolean; autoCompactTokens: number; agentRouters: AgentRouter[]; explore: Explore; games: Games; music: Music; local: LocalSettings;
   };
   local: LocalView;
@@ -236,12 +241,16 @@ export type View = {
   vibeModelsError: string | null;
   codebuddyModelsError: string | null;
   minimaxModelsError: string | null;
+  museModelsError: string | null;
+  freebuffModelsError: string | null;
   codexModelsError: string | null;
   claudeModelsError: string | null;
   opencodeModelsError: string | null;
   grokModelsError: string | null;
   hermesModelsError: string | null;
-  run: { running: boolean; stopping: boolean; stopped: boolean; status: string; anyRunning: boolean };
+  run: { running: boolean; stopping: boolean; stopped: boolean; status: string; anyRunning: boolean;
+    /** A request waiting to be sent again: why, when the wait ends (ms since the epoch), how long it is in seconds, and which try of how many. */
+    retry?: { message: string; until: number; wait: number; attempt: number; max: number } | null };
   todos: Todo[];
   totals: { totals: { promptTokens: number; completionTokens: number; cost: number; requests: number; balance?: number; cachedTokens: number }; context: number };
   permission: Permission | null;
@@ -249,7 +258,7 @@ export type View = {
   questions: Question[] | null;
   queue: { text: string; files: number }[];
   steering: string[];
-  sessions: { id: string; cwd: string; title: string; ago: string; updated?: number; running: boolean; waiting: boolean; unread: boolean; errored: boolean; done?: boolean;
+  sessions: { id: string; cwd: string; title: string; ago: string; updated?: number; running: boolean; waiting: boolean; unread: boolean; errored: boolean;
     /** What it's doing right now (while it works), its model, to-dos done/total, its latest words, and whether the Code agent started it. */
     status?: string; model?: string | null; todos?: [number, number] | null; preview?: string | null; byCode?: boolean; temp?: boolean }[];
   projects: { name: string; path: string }[];
@@ -260,9 +269,11 @@ export type View = {
   focusEpoch: number;
   login: {
     busy: boolean; url: string | null; error: string | null; kiloCheck: { ok: boolean; message: string } | null;
-    copilot: SignIn | null; copilotError: string | null; devin: SignIn | null; devinError: string | null; kiro: SignIn | null; kiroError: string | null; antigravity: SignIn | null; antigravityError: string | null; vibe: SignIn | null; vibeError: string | null; codebuddy: SignIn | null; codebuddyError: string | null; minimax: SignIn | null; minimaxError: string | null; codex: SignIn | null; codexError: string | null; claude: SignIn | null; claudeError: string | null; opencode: SignIn | null; opencodeError: string | null; grok: SignIn | null; grokError: string | null; hermes: SignIn | null; hermesError: string | null;
+    copilot: SignIn | null; copilotError: string | null; devin: SignIn | null; devinError: string | null; kiro: SignIn | null; kiroError: string | null; antigravity: SignIn | null; antigravityError: string | null; vibe: SignIn | null; vibeError: string | null; codebuddy: SignIn | null; codebuddyError: string | null; minimax: SignIn | null; minimaxError: string | null; muse: SignIn | null; museError: string | null; freebuff: SignIn | null; freebuffError: string | null; codex: SignIn | null; codexError: string | null; claude: SignIn | null; claudeError: string | null; opencode: SignIn | null; opencodeError: string | null; grok: SignIn | null; grokError: string | null; hermes: SignIn | null; hermesError: string | null;
     /** Providers whose CLI is downloaded, and the ones downloading on their own (not signing in). */
     installed: string[]; downloads: Record<string, { done: number; total: number }>; downloadErrors: Record<string, string>;
+    /** Providers Scout isn't signed in to that have a login of their own elsewhere on this PC (`useFoundLogin` uses it). */
+    found: string[];
   };
   skills: { name: string; about: string; source: string | null; dir: string }[];
   link: {
@@ -309,7 +320,7 @@ export type Statics = {
   /** The built-in additional providers, then the user's own (from `cfg.customProviders`, merged in by the store). */
   additionalProviders: AdditionalProvider[];
   kiloWarning: string;
-  plans: { copilot: string; devin: string; kiro: string; antigravity: string; vibe: string; codebuddy: string; minimax: string; codex: string; claude: string; opencode: string; grok: string; hermes: string };
+  plans: { copilot: string; devin: string; kiro: string; antigravity: string; vibe: string; codebuddy: string; minimax: string; muse: string; freebuff: string; codex: string; claude: string; opencode: string; grok: string; hermes: string };
   languages: [string, string][];
   exe: string;
 };

@@ -35,18 +35,16 @@ export type CoreState = { view: View; models: Model[]; items: Item[]; statics: S
 export const core = createStore<CoreState>(null as unknown as CoreState);
 
 /** A tab in the panel: one of its pages, the New Tab page, a sub-agent's work (by its tool item's id) or a background shell. */
-export type DockTab = 'terminal' | `terminal:${number}` | 'changes' | 'files' | 'games' | 'review' | 'new' | `new:${number}` | `task:${number}` | `shell:${string}`;
+export type DockTab = 'terminal' | `terminal:${number}` | 'changes' | 'files' | 'games' | 'social' | 'review' | 'new' | `new:${number}` | `task:${number}` | `shell:${string}`;
 export type SettingsTab = 'appearance' | 'preferences' | 'agents' | 'providers' | 'router' | 'skills' | 'mcp' | 'account' | 'updates' | 'logs';
 
 export const ui = createStore({
   sidebar: true,
   /** Home (the page the app opens on: the Code prompt box, Home.tsx), one agent's chat ('agent', Agent.tsx), the Code
    *  agent ('code', CodeAgent.tsx), one of its Code Agents (the coding chats, 'chat'), or another page. */
-  page: 'home' as 'home' | 'agent' | 'code' | 'chat' | 'mission' | 'social',
+  page: 'home' as 'home' | 'agent' | 'code' | 'chat' | 'mission',
   /** What the sidebar lists (AgentSidebar): the Code agent with the code chats, or the agents. */
   sideView: (localStorage.getItem('scout.sideView') === 'agents' ? 'agents' : 'code') as 'code' | 'agents',
-  /** The page Social was opened from, for its Back button. */
-  socialFrom: 'home' as 'home' | 'agent' | 'code' | 'chat' | 'mission',
   /** The Usage popup is up (over whatever page is open, like Settings). */
   usageOpen: false,
   /** The Scout Season popup is up (Season.tsx). */
@@ -88,13 +86,11 @@ export const ui = createStore({
   gameOpen: false,
   /** The floating music player card is up. Closing it keeps music playing in the background. */
   musicOpen: false,
-}, (prev, patch) => {
-  // Opening and closing count; moving between tabs inside an open panel doesn't (Settings animates its own pages).
-  const flips = (k: 'settings' | 'deleting') => k in patch && !prev[k] !== !patch[k];
-  return ('page' in patch && patch.page !== prev.page) || ('sidebar' in patch && patch.sidebar !== prev.sidebar)
-    || ('dockOpen' in patch && patch.dockOpen !== prev.dockOpen) || ('pickingFolder' in patch && patch.pickingFolder !== prev.pickingFolder) || ('pickingFiles' in patch && patch.pickingFiles !== prev.pickingFiles)
-    || flips('settings') || flips('deleting');
-});
+}, (prev, patch) =>
+  // Dialogs (Settings, delete, the pickers) don't count: they animate themselves, and in a view transition the named
+  // sidebar, chat and dock are drawn over the root picture, so the dialog would be hidden under them until it ends.
+  ('page' in patch && patch.page !== prev.page) || ('sidebar' in patch && patch.sidebar !== prev.sidebar)
+    || ('dockOpen' in patch && patch.dockOpen !== prev.dockOpen));
 
 export function useCore<T>(pick: (s: CoreState) => T): T {
   return useSyncExternalStore(core.subscribe, () => pick(core.get()));
@@ -151,7 +147,7 @@ export async function connect() {
   const { seq, view, models, items, ...statics } = await invoke<Snapshot & { seq: number }>('snapshot');
   builtIn = statics.additionalProviders;
   core.set({ view, models, items, statics: withCustom(statics as Statics, view) });
-  adoptLinked([...(view.cfg?.additional ?? []).map((l) => l.id), ...(view.cfg?.team?.providers ?? [])]);
+  adoptLinked((view.cfg?.additional ?? []).map((l) => l.id));
   ready = true;
   for (const h of held) if (h.seq > seq) h.apply();
 }

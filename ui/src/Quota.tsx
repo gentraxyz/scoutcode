@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { act, fixed, num, openExternal, shortDate, usd, type QuotaMeter, type QuotaSnapshot, type View } from './api';
+import { act, fixed, num, openExternal, shortDate, usd, type Model, type ModelRef, type QuotaMeter, type QuotaSnapshot, type View } from './api';
 import { ui, useCore, useView } from './store';
 import { Icon, Popover } from './widgets';
 import { t, useTranslation, type TranslationKey } from './i18n';
@@ -7,8 +7,8 @@ import { t, useTranslation, type TranslationKey } from './i18n';
 /** How each provider tells Scout its limits: Scout can ask, it says so in its answers, or it doesn't say. */
 const HOW: Record<string, 'asks' | 'answers' | 'never'> = {
   scoutcode: 'asks', openrouter: 'asks', claude: 'asks', codex: 'asks', grok: 'asks',
-  devin: 'asks', copilot: 'answers', nvidia: 'answers', kilo: 'answers', hermes: 'answers',
-  kiro: 'never', antigravity: 'never', vibe: 'never', codebuddy: 'never', minimax: 'never', opencode: 'never',
+  devin: 'asks', muse: 'asks', copilot: 'answers', nvidia: 'answers', kilo: 'answers', hermes: 'answers',
+  kiro: 'never', antigravity: 'never', vibe: 'never', codebuddy: 'never', minimax: 'never', freebuff: 'never', opencode: 'never',
 };
 
 const TIERS: Record<string, TranslationKey> = {
@@ -60,7 +60,7 @@ function useNow(): number {
 /** Share left, 0 to 1, or null when there's nothing to compare it with. */
 const share = (m: QuotaMeter) => (m.left !== null && m.limit ? Math.max(0, Math.min(1, m.left / m.limit)) : null);
 
-export function MeterRow({ m, now }: { m: QuotaMeter; now: number }) {
+export function MeterRow({ m, now, bar = true }: { m: QuotaMeter; now: number; bar?: boolean }) {
   const f = share(m);
   const reset = resetText(m.resetsAt, now);
   return (
@@ -69,22 +69,27 @@ export function MeterRow({ m, now }: { m: QuotaMeter; now: number }) {
         <span className="small grow">{m.label}</span>
         <span className={`small ${f !== null && f < 0.1 ? 'red' : ''}`}>{meterText(m)}</span>
       </div>
-      {f !== null && <div className="quota-bar"><span className={f < 0.1 ? 'low' : ''} style={{ width: `${f * 100}%` }} /></div>}
+      {bar && f !== null && <div className="quota-bar"><span className={f < 0.1 ? 'low' : ''} style={{ width: `${f * 100}%` }} /></div>}
       {(reset || (m.note && m.left !== null)) && <div className="tiny dim">{[reset, m.left !== null ? m.note : null].filter(Boolean).join(' · ')}</div>}
     </div>
   );
+}
+
+/** Whether a model costs nothing on the provider it runs on. */
+function isFree(models: Model[], provider: string, key: string, id = ''): boolean {
+  const m = models.find((x) => x.id === key);
+  if (!m) return false;
+  if (provider === 'scoutcode') return m.free;
+  if (provider === 'openrouter') return id.endsWith(':free') || (m.hosted ? m.openrouterFree : m.free);
+  if (provider === 'kilo') return m.kiloFree;
+  return false;
 }
 
 /** Whether the picked model costs nothing on the provider it runs on. */
 function useCurrentFree(): boolean {
   const current = useView('model');
   const models = useCore((s) => s.models);
-  const m = models.find((x) => x.id === current.key);
-  if (!m) return false;
-  if (current.provider === 'scoutcode') return m.free;
-  if (current.provider === 'openrouter') return current.id.endsWith(':free') || (m.hosted ? m.openrouterFree : m.free);
-  if (current.provider === 'kilo') return m.kiloFree;
-  return false;
+  return isFree(models, current.provider, current.key, current.id);
 }
 
 /** The meter the composer shows for a provider: ScoutCode's daily free requests, otherwise the one closest to running out. */
@@ -95,6 +100,10 @@ function headline(s: QuotaSnapshot): QuotaMeter | null {
   return counted.sort((a, b) => share(a)! - share(b)!)[0] ?? null;
 }
 
+/** Of several snapshots' headline meters, the one closest to running out. */
+const closest = (snapshots: QuotaSnapshot[]): QuotaMeter | undefined =>
+  snapshots.map(headline).filter((m): m is QuotaMeter => !!m).sort((a, b) => share(a)! - share(b)!)[0];
+
 /** While a free model is picked: its limits, with the one closest to running out, for the composer's usage ring. */
 export function useFreeLimit(): { top: QuotaMeter; snapshots: QuotaSnapshot[] } | null {
   const current = useView('model');
@@ -102,7 +111,7 @@ export function useFreeLimit(): { top: QuotaMeter; snapshots: QuotaSnapshot[] } 
   const free = useCurrentFree();
   if (!free) return null;
   const mine = quotas.filter((s) => s.provider === current.provider);
-  const top = mine.map(headline).filter((m): m is QuotaMeter => !!m).sort((a, b) => share(a)! - share(b)!)[0];
+  const top = closest(mine);
   return top ? { top, snapshots: mine } : null;
 }
 
@@ -117,7 +126,7 @@ export function FreeLimits({ snapshots, close }: { snapshots: QuotaSnapshot[]; c
       {snapshots.map((s) => (
         <div key={s.account ?? ''} className="stack">
           {s.account && <div className="tiny muted">{s.account}</div>}
-          {s.meters.map((m) => <MeterRow key={m.label} m={m} now={now} />)}
+          {s.meters.map((m) => <MeterRow key={m.label} m={m} now={now} bar={false} />)}
         </div>
       ))}
       <button type="button" className="link small quota-all" onClick={() => { close(); ui.set({ usageOpen: true }); }}>{t('Quota.every_provider')}</button>
@@ -151,20 +160,106 @@ export function usePlanLimit(): { top: QuotaMeter; snapshots: QuotaSnapshot[] } 
   useEffect(() => {
     if (HOW[provider] === 'asks' && !known) act('quotaRefresh');
   }, [provider, known]);
-  const top = mine.map(headline).filter((m): m is QuotaMeter => !!m).sort((a, b) => share(a)! - share(b)!)[0];
+  const top = closest(mine);
   return top ? { top, snapshots: mine } : null;
 }
 
 /** Share of a meter used, 0 to 1. */
 export const usedShare = (m: QuotaMeter) => 1 - (share(m) ?? 1);
 
+/** One colour per provider of a route, by its place in it. Red is left out: it means nearly out. */
+const ROUTE_COLORS = ['var(--usage)', 'var(--accent)', 'var(--green)', '#b48cf2', '#3cc8c8', '#f078b4'];
+
+/** One provider of a custom agent or Home model: the limit of its closest to running out (`top`, null when it has
+ *  said none Scout can count), how much of that is used, and `other`, what it said instead. */
+export type RoutePart = { provider: string; name: string; color: string; top: QuotaMeter | null; used: number; other: string | null; asked: boolean };
+
+/** While a custom agent or a Home model is picked: the providers it runs on, in its order, each with its own limit. */
+export function useRouteUsage(): RoutePart[] | null {
+  const current = useView('model');
+  const cfg = useView('cfg');
+  const home = useView('home') ?? [];
+  const quotas = useView('quotas');
+  const models = useCore((s) => s.models);
+  const { additionalProviders } = useCore((s) => s.statics);
+  const credit = useDesktopCredit(null);
+  const routers = cfg.agentRouters ?? [];
+  const steps: ModelRef[] = current.provider === 'router'
+    ? (routers.find((r) => r.id === current.key) ?? routers[0])?.steps ?? []
+    : current.provider === 'home' ? home.find((h) => h.id === current.key)?.steps ?? [] : [];
+  const providers = [...new Set(steps.map((s) => s.provider))];
+  const asking = providers.filter((p) => HOW[p] === 'asks' && !quotas.some((s) => s.provider === p)).join(' ');
+  useEffect(() => {
+    if (asking) act('quotaRefresh');
+  }, [asking]);
+  if (!providers.length) return null;
+  const names = linkedProviders(cfg, additionalProviders);
+  return providers.map((provider, i) => {
+    const said = quotas.filter((s) => s.provider === provider);
+    // A paid ScoutCode model is paid from the desktop credit, not the free requests.
+    const paid = provider === 'scoutcode' && credit && steps.some((s) => s.provider === provider && !isFree(models, provider, s.key));
+    const top = closest(paid ? [credit] : said) ?? null;
+    const first = said[0]?.meters[0];
+    return {
+      provider,
+      name: names.find((p) => p.id === provider)?.name ?? provider,
+      color: ROUTE_COLORS[i % ROUTE_COLORS.length],
+      top,
+      used: top ? usedShare(top) : 0,
+      other: !top && first ? meterText(first) : null,
+      asked: said.length > 0,
+    };
+  });
+}
+
+/** A route's providers on one bar: each fills its equal share of the bar as its own limit is used. */
+const routeBar = (parts: RoutePart[]) => parts.map((p) => ({ id: p.provider, color: p.color, frac: p.used / parts.length }));
+
+/** One bar with a colour per provider. */
+export function PartsBar({ parts }: { parts: { id: string; color: string; frac: number }[] }) {
+  return (
+    <div className="quota-bar parts">
+      {parts.filter((p) => p.frac > 0).map((p) => <span key={p.id} style={{ width: `${p.frac * 100}%`, background: p.color }} />)}
+    </div>
+  );
+}
+
+/** A custom agent's or Home model's providers: each provider's colour and what it has left. */
+export function RouteLimits({ parts }: { parts: RoutePart[] }) {
+  const { t } = useTranslation();
+  const now = useNow();
+  return (
+    <div className="stack">
+      {parts.map((p) => {
+        const how = HOW[p.provider] ?? 'answers';
+        const quiet = how === 'never' ? t('Quota.never_tells', { name: p.name }) : how === 'asks' && !p.asked ? t('Quota.asking') : t('Quota.shows_after', { name: p.name });
+        return (
+          <div key={p.provider} className="quota-meter">
+            <div className="row">
+              <span className="quota-dot" style={{ background: p.color }} />
+              <span className="small grow ellipsis">{p.name}</span>
+              {p.top && <span className={`small ${p.used >= 0.9 ? 'red' : ''}`}>{meterText(p.top)}</span>}
+            </div>
+            <div className="tiny dim">{p.top ? [p.top.label, resetText(p.top.resetsAt, now)].filter(Boolean).join(' · ') : p.other ?? quiet}</div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 /** How much is used, 0 to 1, as the composer's ring and the rail's gauge show it: on a plan with limits (Claude, Codex,
  *  Grok), the window closest to running out; otherwise the share of the funds this session has spent. `low` is a plan
- *  at 90% or more. `tip` says it in words. */
-export function useUsageShare(): { frac: number; low: boolean; tip: string; resetsAt?: number | null; tier?: string | null } {
+ *  at 90% or more. `tip` says it in words. On a custom agent or Home model, `parts` is the bar with a colour per provider. */
+export function useUsageShare(): { frac: number; low: boolean; tip: string; resetsAt?: number | null; tier?: string | null; parts?: { id: string; color: string; frac: number }[] } {
   const plan = usePlanLimit();
+  const route = useRouteUsage();
   const { totals } = useView('totals');
   const b = typeof totals.balance === 'number' && Number.isFinite(totals.balance) ? totals.balance : undefined;
+  if (route) {
+    const parts = routeBar(route);
+    return { frac: parts.reduce((n, p) => n + p.frac, 0), low: route.every((p) => p.used >= 0.9), tip: route.map((p) => p.name).join(', '), parts };
+  }
   if (plan) {
     const frac = usedShare(plan.top);
     return { frac, low: frac >= 0.9, tip: `${plan.top.label}: ${meterText(plan.top)}`, resetsAt: plan.top.resetsAt, tier: plan.snapshots[0]?.tier };
@@ -184,7 +279,7 @@ export function PlanLimits({ snapshots }: { snapshots: QuotaSnapshot[] }) {
       {snapshots.map((s) => (
         <div key={s.account ?? ''} className="stack">
           {s.account && <div className="tiny muted">{s.account}</div>}
-          {s.meters.map((m) => <MeterRow key={m.label} m={m} now={now} />)}
+          {s.meters.map((m) => <MeterRow key={m.label} m={m} now={now} bar={false} />)}
         </div>
       ))}
     </div>
@@ -197,8 +292,10 @@ export function UsageRing() {
   const { totals, context } = useView('totals');
   const cfg = useView('cfg');
   const { autoCompactTokens } = cfg;
-  const { provider } = useView('model');
+  const { provider, short } = useView('model');
   const account = useView('usage').info;
+  // A custom agent or a Home model: one arc per provider it runs on.
+  const route = useRouteUsage();
   const { additionalProviders } = useCore((s) => s.statics);
   const started = useCore((s) => s.items.length > 0);
   // A plan with limits (Claude, Codex, Grok): how much of the window closest to running out is used. Otherwise the
@@ -209,7 +306,7 @@ export function UsageRing() {
   // Before this chat's first answer says it, ScoutCode's balance is the account's.
   const said = typeof totals.balance === 'number' && Number.isFinite(totals.balance) ? totals.balance : undefined;
   const b = said ?? (provider === 'scoutcode' && account && Number.isFinite(account.balance) ? account.balance : undefined);
-  const name = linkedProviders(cfg, additionalProviders).find((p) => p.id === provider)?.name ?? provider;
+  const name = route ? short : linkedProviders(cfg, additionalProviders).find((p) => p.id === provider)?.name ?? provider;
   const how = HOW[provider] ?? 'answers';
   const cost = num(totals.cost);
   const ctx = num(context);
@@ -217,26 +314,35 @@ export function UsageRing() {
   const low = plan !== null && frac >= 0.9;
   const warn = !plan && free !== null && frac >= 0.9;
   const c = 2 * Math.PI * 6;
+  let turned = 0;
+  const arcs = (route ?? []).map((p) => {
+    const arc = { id: p.provider, color: p.color, len: (p.used / route!.length) * c, at: turned };
+    turned += arc.len;
+    return arc;
+  });
+  const routePct = Math.round((turned / c) * 100);
   const limit = Math.max(1, autoCompactTokens);
   const rows: [string, string][] = [
     [t('Composer.row_cost'), `$${fixed(cost, 4)}`], [t('Composer.row_requests'), String(num(totals.requests))], [t('Composer.row_prompt_tokens'), t('Composer.prompt_tokens_value', { n: num(totals.promptTokens), cached: num(totals.cachedTokens) })],
     [t('Composer.row_completion_tokens'), String(num(totals.completionTokens))], [t('Composer.row_context'), t('Composer.context_value', { k: fixed(ctx / 1000, 1), pct: fixed(Math.min(100, (ctx / limit) * 100), 0) })],
   ];
   return (
-    <Popover align="start" side="top" width={280} trigger={(open, toggle) => (
-      <button type="button" className={`usage-ring ${warn ? 'warn' : ''} ${open ? 'open' : ''}`} title={plan ? `${plan.top.label}: ${meterText(plan.top)}` : free ? `${free.top.label}: ${meterText(free.top)}` : t('Composer.usage_session')} aria-label={t('Composer.usage')} onClick={() => { if (plan || free || how === 'asks') act('quotaRefresh'); toggle(); }}>
+    <Popover align="start" side="top" width={300} trigger={(open, toggle) => (
+      <button type="button" className={`usage-ring ${warn && !route ? 'warn' : ''} ${open ? 'open' : ''}`} title={route ? `${short}: ${t('AccountMenu.used_pct', { pct: routePct })}` : plan ? `${plan.top.label}: ${meterText(plan.top)}` : free ? `${free.top.label}: ${meterText(free.top)}` : t('Composer.usage_session')} aria-label={t('Composer.usage')} onClick={() => { if (route || plan || free || how === 'asks') act('quotaRefresh'); toggle(); }}>
         <svg width={18} height={18} viewBox="0 0 16 16">
           <circle cx={8} cy={8} r={6} fill="none" strokeWidth={2.5} className="ring-track" />
-          {frac > 0 && <circle cx={8} cy={8} r={6} fill="none" strokeWidth={2.5} className={`ring-fill ${low ? 'low' : warn ? 'warn' : ''}`} strokeDasharray={`${frac * c} ${c}`} transform="rotate(-90 8 8)" />}
+          {arcs.filter((a) => a.len > 0).map((a) => <circle key={a.id} cx={8} cy={8} r={6} fill="none" strokeWidth={2.5} className="ring-fill" style={{ stroke: a.color }} strokeDasharray={`${a.len} ${c}`} strokeDashoffset={-a.at} transform="rotate(-90 8 8)" />)}
+          {!route && frac > 0 && <circle cx={8} cy={8} r={6} fill="none" strokeWidth={2.5} className={`ring-fill ${low ? 'low' : warn ? 'warn' : ''}`} strokeDasharray={`${frac * c} ${c}`} transform="rotate(-90 8 8)" />}
         </svg>
       </button>
     )}>
       {(close) => (
         <div className="stack pad">
           <div className="tiny muted">{name}</div>
-          {plan && <PlanLimits snapshots={plan.snapshots} />}
-          {!plan && free && <FreeLimits snapshots={free.snapshots} close={close} />}
-          {!plan && !free && b === undefined && (
+          {route && <RouteLimits parts={route} />}
+          {!route && plan && <PlanLimits snapshots={plan.snapshots} />}
+          {!route && !plan && free && <FreeLimits snapshots={free.snapshots} close={close} />}
+          {!route && !plan && !free && b === undefined && (
             <div className="small dim">{how === 'never' ? t('Quota.never_tells', { name }) : how === 'asks' ? t('Quota.asking') : t('Quota.shows_after', { name })}</div>
           )}
           {b !== undefined && <div className="stat-row wide-key"><span className="small dim">{t('Composer.balance')}</span><span className="small">{usd(b)}</span></div>}
@@ -251,7 +357,7 @@ export function UsageRing() {
 type Linked = { id: string; name: string };
 
 /** The providers this app is set up with, in the order Settings > Providers lists them. */
-function linkedProviders(cfg: View['cfg'], additional: { id: string; name: string }[]): Linked[] {
+export function linkedProviders(cfg: View['cfg'], additional: { id: string; name: string }[]): Linked[] {
   const all: [string, string, boolean][] = [
     ['scoutcode', 'ScoutCode', cfg.hasKey || cfg.guest],
     ['claude', 'Claude Code', cfg.claude],
@@ -267,6 +373,8 @@ function linkedProviders(cfg: View['cfg'], additional: { id: string; name: strin
     ['vibe', 'Mistral Vibe', cfg.vibe],
     ['codebuddy', 'CodeBuddy', cfg.codebuddy],
     ['minimax', 'MiniMax Code', cfg.minimax],
+    ['muse', 'Muse Code', cfg.muse],
+    ['freebuff', 'Freebuff', cfg.freebuff],
     ['grok', 'Grok Build', cfg.grokSignedIn || !!cfg.grokKey],
     ['hermes', 'Hermes', cfg.hermesSignedIn || !!cfg.hermesKey],
   ];

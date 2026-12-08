@@ -79,7 +79,6 @@ fn generated<R: Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sy
         open_url,
         set_material,
         set_app_icon,
-        set_shortcut_icon,
         set_badge,
         reveal,
         usage_log,
@@ -94,6 +93,7 @@ fn generated<R: Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sy
         mcp_save,
         uncensored_accept,
         preview_models,
+        home_delete,
         tpm_status,
         tpm_verify,
         mcp_show_file,
@@ -202,7 +202,6 @@ enum Action {
     /// The user answered a Code Agent confirmation (folder, model, prompt). Cancel starts nothing.
     CodeDecide { id: u64, approve: bool, folder: String, key: String, provider: String, prompt: String },
     DeleteChat { id: String },
-    SetDone { id: String, done: bool },
     /// Stops one chat's turn from the Code Agents panel, without the user opening it.
     StopChat { id: String },
     RenameChat { id: String, title: String },
@@ -249,6 +248,8 @@ enum Action {
     /// Adds a provider of the user's own, or changes one (`id` given). A missing `key` on a change keeps the saved one.
     SaveCustomProvider { id: Option<String>, name: String, kind: crate::config::ApiKind, url: String, key: Option<String>, icon: Option<String> },
     SignIn { which: String },
+    /// Signs in with the provider's login found elsewhere on this PC (`login.found`).
+    UseFoundLogin { which: String },
     CancelSignIn { which: String },
     /// Downloads a provider's CLI without signing in.
     Download { which: String },
@@ -325,20 +326,6 @@ fn act(core: Shared, action: Action) -> Result<(), String> {
 
 fn act_inner(core: Shared, action: Action) -> Result<(), String> {
     let mut c = core.lock().unwrap();
-    // A Scout Enterprise team's members use the team's providers: they can't add their own, and can only sign in on this PC
-    // to the ones the team allows.
-    if let Some(t) = c.team() {
-        let own = match &action {
-            Action::AddOpenrouterKey { .. } | Action::SaveKilo { .. } | Action::LinkAdditional { .. } | Action::SaveCustomProvider { .. } | Action::SetGuest { on: true } | Action::LocalInstall { .. } | Action::LocalDownload { .. } | Action::LocalDownloadHf { .. } | Action::LocalSetup { .. } => true,
-            Action::SaveNvidiaKey { key } | Action::SaveGrokKey { key } | Action::SaveHermesKey { key } => key.is_some(),
-            Action::SetOpencode { on, .. } => *on && !t.acp.iter().any(|a| a == "opencode"),
-            Action::SignIn { which } | Action::AddAccount { which } | Action::Download { which } => !t.acp.iter().any(|a| a == which),
-            _ => false,
-        };
-        if own {
-            return Err(format!("{} manages your providers. Ask a team admin to add it.", t.name));
-        }
-    }
     match action {
         Action::Stop => c.stop(),
         Action::Resume => c.resume(),
@@ -353,7 +340,6 @@ fn act_inner(core: Shared, action: Action) -> Result<(), String> {
         Action::CodeDraft => c.code_draft(),
         Action::CodeDecide { id, approve, folder, key, provider, prompt } => c.code_decide(id, approve, folder, key, provider, prompt)?,
         Action::DeleteChat { id } => c.delete_chat(&id),
-        Action::SetDone { id, done } => c.set_done(&id, done),
         Action::StopChat { id } => {
             c.stop_chat(&id);
         }
@@ -400,17 +386,8 @@ fn act_inner(core: Shared, action: Action) -> Result<(), String> {
         Action::LinkAdditional { id, key, account } => c.link_additional(&id, key, account)?,
         Action::UnlinkAdditional { id } => c.unlink_additional(&id),
         Action::SaveCustomProvider { id, name, kind, url, key, icon } => c.save_custom_provider(id, name, kind, url, key, icon)?,
-        Action::SignIn { which } => match which.as_str() {
-            "copilot" => c.copilot_sign_in(),
-            "devin" => c.devin_sign_in(),
-            "kiro" => c.kiro_sign_in(),
-            "antigravity" | "vibe" | "codebuddy" | "minimax" => c.acp_sign_in(&which),
-            "codex" | "claude" => c.agent_sign_in(&which),
-            "opencode" => c.opencode_sign_in(),
-            "grok" => c.grok_sign_in(),
-            "hermes" => c.hermes_sign_in(),
-            _ => {}
-        },
+        Action::SignIn { which } => c.sign_in_to(&which),
+        Action::UseFoundLogin { which } => c.use_found_login(&which),
         Action::CancelSignIn { which } => c.cancel_sign_in(&which),
         Action::Download { which } => c.download(&which),
         Action::AddAccount { which } if crate::profiles::can_have_several(&which) => c.add_account(&which),
@@ -421,7 +398,7 @@ fn act_inner(core: Shared, action: Action) -> Result<(), String> {
             "copilot" => c.copilot_sign_out(uninstall),
             "devin" => c.devin_sign_out(uninstall),
             "kiro" => c.kiro_sign_out(uninstall),
-            "antigravity" | "vibe" | "codebuddy" | "minimax" => c.acp_sign_out(&which, uninstall),
+            "antigravity" | "vibe" | "codebuddy" | "minimax" | "muse" | "freebuff" => c.acp_sign_out(&which, uninstall),
             "codex" | "claude" => c.agent_sign_out(&which, uninstall),
             "opencode" => c.opencode_sign_out(),
             "grok" => c.grok_sign_out(uninstall),
@@ -506,9 +483,6 @@ fn act_inner(core: Shared, action: Action) -> Result<(), String> {
 fn local_add_file(core: Shared<'_>) -> Result<(), String> {
     let Some(path) = rfd::FileDialog::new().set_title("Add a local model").add_filter("GGUF model", &["gguf"]).pick_file() else { return Ok(()) };
     let mut c = core.lock().unwrap();
-    if let Some(t) = c.team() {
-        return Err(format!("{} manages your providers. Ask a team admin to add it.", t.name));
-    }
     let r = c.local_add_file(&path);
     c.wake();
     r
@@ -877,13 +851,6 @@ fn set_app_icon<R: Runtime>(window: tauri::WebviewWindow<R>, rgba: Vec<u8>, size
     window.set_icon(tauri::image::Image::new_owned(rgba, size, size)).map_err(|e| e.to_string())
 }
 
-/// Scout's shortcuts (Start menu, desktop, pinned to the taskbar) get the primary agent's face, a PNG drawn by the UI,
-/// or Scout's own icon back with none. PowerShell does the shortcuts, so it runs off the UI's thread.
-#[tauri::command]
-async fn set_shortcut_icon(png: Option<Vec<u8>>) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || crate::shortcut_icon::apply(png.as_deref())).await.map_err(|e| e.to_string())?
-}
-
 /// The badge in the corner of the taskbar button: `size`×`size` RGBA drawn by the UI, or none.
 #[tauri::command]
 fn set_badge<R: Runtime>(window: tauri::WebviewWindow<R>, rgba: Option<Vec<u8>>, size: u32) -> Result<(), String> {
@@ -1140,6 +1107,22 @@ async fn uncensored_accept(core: Shared<'_>, version: String) -> Result<(), Stri
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.message)?;
+    core.lock().unwrap().wake();
+    Ok(())
+}
+
+/// Admins: deletes a Home model for everyone (`home-delete` on the account API), then takes it off this PC's list.
+/// Off the main thread, as it waits on the network.
+#[tauri::command]
+async fn home_delete(core: Shared<'_>, id: String) -> Result<(), String> {
+    let core = core.inner().clone();
+    let cfg = core.lock().unwrap().scoutcode_cfg();
+    let body = json!({ "action": "home-delete", "id": id });
+    tauri::async_runtime::spawn_blocking(move || crate::api::usage_action(&cfg, &body))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.message)?;
+    crate::api::forget_home_model(&id);
     core.lock().unwrap().wake();
     Ok(())
 }

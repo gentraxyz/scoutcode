@@ -4,7 +4,7 @@
 //! It comes from wherever a provider says it: ScoutCode's free-model headers and `GET /v1/free`, the
 //! `x-ratelimit-*` headers OpenAI-style APIs send (OpenRouter, NVIDIA NIM, Kilo, additional providers), OpenRouter's
 //! `GET /key`, Copilot's quota snapshots, Claude Code's usage call and the limits its adapter passes along with each
-//! answer, Codex's app server, Grok Build's billing call and Devin's user status call. OpenCode only sends token counts
+//! answer, Codex's app server, Grok Build's billing call, Devin's user status call and Muse Code's `muse usage`. OpenCode only sends token counts
 //! over ACP, and Kiro's usage call hasn't been wired up yet.
 
 use crate::session::now_ms;
@@ -79,6 +79,11 @@ pub fn record(provider: &str, account: Option<&str>, tier: Option<String>, meter
 /// Everything heard so far, by provider.
 pub fn all() -> Vec<Snapshot> {
     STORE.lock().unwrap().values().cloned().collect()
+}
+
+/// Whether a provider said its limits in the last `ms` milliseconds.
+pub fn heard_within(provider: &str, ms: u64) -> bool {
+    STORE.lock().unwrap().iter().any(|((p, _), s)| p == provider && now_ms().saturating_sub(s.at) < ms)
 }
 
 /// Forgets a provider, as when its account is signed out.
@@ -206,7 +211,7 @@ pub fn ratelimit_meters(get: &dyn Fn(&str) -> Option<String>) -> Vec<Meter> {
 
 /// Records what a response's headers say, for the provider at `base_url`. `account` names the key when there are several.
 pub fn observe(base_url: &str, account: Option<&str>, status: u16, get: &dyn Fn(&str) -> Option<String>) {
-    // ScoutCode's own answers say so; that also covers a team's providers, which go through its server.
+    // ScoutCode's own answers say so.
     if get("x-scoutcode-free-tier").is_some() || get("x-scoutcode-cost").is_some() {
         let (tier, meters) = scoutcode_meters(get, status);
         record("scoutcode", None, tier, meters);
@@ -432,6 +437,26 @@ pub fn record_devin(v: &Value) {
     record("devin", None, tier, meters);
 }
 
+/// What Muse Code's `muse usage --json` says: the plan, and how much of its five-hour and weekly allowances is used, in
+/// percent. Without a subscription (an API key bills per token) there's no allowance, only the reason why.
+pub fn record_muse(v: &Value) {
+    let a = v.get("allowance").filter(|a| a.is_object());
+    let tier = a.and_then(|a| a.get("tier")).and_then(Value::as_str).map(String::from);
+    let mut meters = vec![];
+    for (key, label) in [("window", "5-hour limit"), ("weekly", "Weekly limit")] {
+        let Some(w) = a.and_then(|a| a.get(key)) else { continue };
+        if let Some(used) = w.get("usedPercent").and_then(Value::as_f64) {
+            meters.push(used_percent(label, used, w.get("resetsAtMs").and_then(unix_ms)));
+        }
+    }
+    if meters.is_empty() {
+        if let Some(why) = ["hint", "reason"].iter().find_map(|k| v.get(*k).and_then(Value::as_str).filter(|s| !s.is_empty())) {
+            meters.push(Meter { note: Some(why.into()), ..Meter::new("Plan limits", None, None, "%", None) });
+        }
+    }
+    record("muse", None, tier, meters);
+}
+
 fn money(usd: f64) -> String {
     format!("${usd:.2}")
 }
@@ -645,7 +670,7 @@ mod tests {
     #[test]
     #[ignore]
     fn live_limits() {
-        for (name, f) in [("claude", crate::claude::fetch_limits as fn() -> Result<(), String>), ("codex", crate::codex::fetch_limits), ("grok", crate::grok::fetch_limits), ("devin", crate::devin::fetch_limits)] {
+        for (name, f) in [("claude", crate::claude::fetch_limits as fn() -> Result<(), String>), ("codex", crate::codex::fetch_limits), ("grok", crate::grok::fetch_limits), ("devin", crate::devin::fetch_limits), ("muse", crate::muse::fetch_limits)] {
             println!("{name}: {:?}", f());
         }
         for s in all() {
@@ -687,5 +712,23 @@ mod tests {
         assert_eq!(s.tier.as_deref(), Some("SuperGrok"));
         let m = meter("grok", "Credit this week");
         assert_eq!((m.left, m.resets_at), (Some(71.0), parse_iso("2026-11-09T23:44:11.434Z")));
+    }
+
+    /// As `muse usage --json` answers on Everyday Usage.
+    #[test]
+    fn reads_muses_usage() {
+        record_muse(&json!({"schemaVersion": 1, "allowance": {
+            "tier": "Muse Code Everyday Usage",
+            "window": {"usedPercent": 68, "resetsAtMs": 1796698222000u64},
+            "weekly": {"usedPercent": 22, "resetsAtMs": 1797206400000u64},
+            "asOfMs": 1796690658641u64, "source": "mint",
+        }, "reason": null, "hint": null}));
+        let s = all().into_iter().find(|s| s.provider == "muse").unwrap();
+        assert_eq!(s.tier.as_deref(), Some("Muse Code Everyday Usage"));
+        let m = meter("muse", "5-hour limit");
+        assert_eq!((m.left, m.resets_at), (Some(32.0), Some(1_796_698_222_000)));
+        assert_eq!(meter("muse", "Weekly limit").left, Some(78.0));
+        record_muse(&json!({"schemaVersion": 1, "allowance": null, "reason": "no_subscription", "hint": "This account has no Muse Code subscription."}));
+        assert_eq!(meter("muse", "Plan limits").note.as_deref(), Some("This account has no Muse Code subscription."));
     }
 }

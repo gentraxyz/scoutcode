@@ -1,21 +1,21 @@
 import { useSyncExternalStore } from 'react';
 
 /** The API-key providers built in (`ADDITIONAL` in config.rs). Each is a provider on the rail like any other. */
-const API_TABS = ['ovh', 'google', 'deepseek', 'cohere', 'experiential', 'cloudflare', 'zai'] as const;
+const API_TABS = ['ovh', 'google', 'deepseek', 'cohere', 'experiential', 'cloudflare', 'zai', 'agnes'] as const;
 /** The API-key providers: the built-in ones, and the user's own (`new_custom_id` in config.rs). */
 export type ApiTab = (typeof API_TABS)[number] | `custom-${string}`;
 
 /** The model menu's rail: the providers (and pages) it shows down its left side, in the order the user put them. */
-export type Tab = 'home' | 'scoutcode' | 'claude' | 'codex' | 'grok' | 'openrouter' | 'nvidia' | 'opencode' | 'kilo' | 'copilot' | 'devin' | 'kiro' | 'antigravity' | 'vibe' | 'codebuddy' | 'minimax' | 'hermes' | 'local' | 'chatbots' | ApiTab;
+export type Tab = 'home' | 'scoutcode' | 'claude' | 'codex' | 'grok' | 'openrouter' | 'nvidia' | 'opencode' | 'kilo' | 'copilot' | 'devin' | 'kiro' | 'antigravity' | 'vibe' | 'codebuddy' | 'minimax' | 'muse' | 'freebuff' | 'hermes' | 'local' | 'chatbots' | ApiTab;
 
 // Claude and Grok are also chatbots: their pages hold both the chatbot and its models.
 // Home holds the models admins set, run on the user's linked providers, and the user's custom agents.
 export const TABS: [Tab, string][] = [
   ['home', 'Home'], ['codex', 'Codex'], ['claude', 'Claude'], ['grok', 'Grok'], ['chatbots', 'Other chatbots'],
   ['scoutcode', 'ScoutCode'], ['openrouter', 'OpenRouter'], ['nvidia', 'NVIDIA NIM'], ['opencode', 'OpenCode'], ['kilo', 'Kilo Code'],
-  ['copilot', 'GitHub Copilot'], ['devin', 'Devin'], ['kiro', 'Kiro'], ['antigravity', 'Antigravity'], ['vibe', 'Mistral Vibe'], ['codebuddy', 'CodeBuddy'], ['minimax', 'MiniMax Code'], ['hermes', 'Hermes'], ['local', 'Local models'],
+  ['copilot', 'GitHub Copilot'], ['devin', 'Devin'], ['kiro', 'Kiro'], ['antigravity', 'Antigravity'], ['vibe', 'Mistral Vibe'], ['codebuddy', 'CodeBuddy'], ['minimax', 'MiniMax Code'], ['muse', 'Muse Code'], ['freebuff', 'Freebuff'], ['hermes', 'Hermes'], ['local', 'Local models'],
   ['ovh', 'OVH Cloud'], ['google', 'Google AI Studio'], ['deepseek', 'DeepSeek API'], ['cohere', 'Cohere'], ['experiential', 'Experiential Labs'],
-  ['cloudflare', 'Cloudflare Workers AI'], ['zai', 'Z.ai API'],
+  ['cloudflare', 'Cloudflare Workers AI'], ['zai', 'Z.ai API'], ['agnes', 'Agnes AI'],
 ];
 
 /** The user's own providers, which are tabs too. The store sets them whenever the settings change. */

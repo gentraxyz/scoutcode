@@ -3,7 +3,7 @@ import { act, openExternal } from './api';
 import { useTranslation } from './i18n';
 import { ui, useCore, useView } from './store';
 import { Icon, MenuItem, Popover } from './widgets';
-import { resetText, tierName, useUsageShare } from './Quota';
+import { linkedProviders, PartsBar, resetText, tierName, useUsageShare } from './Quota';
 
 const SLASH_V1 = new RegExp('/v1$');
 
@@ -34,26 +34,38 @@ function useAccountName() {
 export function AccountMenu({ placement = 'top' }: { placement?: 'top' | 'in-side' }) {
   const { t } = useTranslation();
   const cfg = useView('cfg');
+  const model = useView('model');
+  const { additionalProviders } = useCore((s) => s.statics);
   const name = useAccountName();
-  const { frac, low, tip, resetsAt, tier } = useUsageShare();
+  const { frac, low, tip, resetsAt, tier, parts } = useUsageShare();
   const reset = resetText(resetsAt ?? null, Date.now());
-  const sub = reset ? reset.charAt(0).toUpperCase() + reset.slice(1) : tip;
+  const resetCap = reset ? reset.charAt(0).toUpperCase() + reset.slice(1) : null;
+  // The left of the usage line names what the meter belongs to: the picked agent on a route (its
+  // providers are the line's `tip`), otherwise the provider the running turn is on.
+  const effective = model.via ?? model.provider;
+  const providerName = parts
+    ? (tip || model.short)
+    : (linkedProviders(cfg, additionalProviders).find((p) => p.id === effective)?.name ?? (effective === 'home' || effective === 'router' ? model.short : effective));
+  const detail = resetCap ?? (tip && tip !== providerName ? tip : null);
+  const sub = detail ? `${providerName} · ${detail}` : providerName;
   const pct = Math.round(Math.max(0, Math.min(1, frac)) * 100);
   const season = useView('usage').info?.season;
   return (
-    <Popover align={placement === 'in-side' ? 'start' : 'end'} side={placement === 'in-side' ? 'top' : 'auto'} width={264} className="account-popover" anchorClassName={placement === 'in-side' ? 'account-anchor' : ''} trigger={(open, toggle) => (
+    <Popover align={placement === 'in-side' ? 'start' : 'end'} side={placement === 'in-side' ? 'top' : 'auto'} width={264} className={`account-popover${placement === 'in-side' ? ' in-side' : ''}`} anchorClassName={placement === 'in-side' ? 'account-anchor' : ''} trigger={(open, toggle) => (
       <button type="button" className={`account-btn ${placement} ${open ? 'open' : ''}`} title={name} aria-label={t('AccountMenu.aria_label')} aria-expanded={open} onClick={toggle}>
         <span className="avatar">{name.charAt(0).toUpperCase()}</span>
       </button>
     )}>
       {(close) => (
         <div className="account-menu">
-          <button type="button" className="account-head" onClick={() => { close(); ui.set({ usageOpen: true }); }} title={tip ? t('AccountMenu.used_tip', { tip, pct }) : t('AccountMenu.used_pct', { pct })}>
-            <div className="account-title">
-              <span className="grow ellipsis">{name}</span>
-              {tier && <span className="account-badge">{tierName(tier, t)}</span>}
-            </div>
-            <div className="quota-bar"><span className={low ? 'low' : ''} style={{ width: `${pct}%` }} /></div>
+          <button type="button" className="account-head" onClick={() => { close(); ui.set({ usageOpen: true }); }} title={t('AccountMenu.used_tip', { tip: sub, pct })}>
+            {placement !== 'in-side' && (
+              <div className="account-title">
+                <span className="grow ellipsis">{name}</span>
+                {tier && <span className="account-badge">{tierName(tier, t)}</span>}
+              </div>
+            )}
+            {parts ? <PartsBar parts={parts} /> : <div className="quota-bar"><span className={low ? 'low' : ''} style={{ width: `${pct}%` }} /></div>}
             <div className="account-sub">
               <span className="grow ellipsis">{sub}</span>
               <span className={low ? 'usage-low' : 'account-pct'}>{t('AccountMenu.used_pct', { pct })}</span>

@@ -1,5 +1,5 @@
 // The Scout Season: Scout Points and the season's tiers, a popup like Usage. Admins set the seasons here too.
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { act, num, shortDate, usd, type AdminSeason, type AdminSeasons, type PointSource, type SeasonInfo, type SeasonReward, type SeasonTier, type SeasonTierState } from './api';
 import { ui, useUi, useView } from './store';
 import { ErrorBoundary } from './ErrorBoundary';
@@ -20,94 +20,103 @@ function daysLeft(endsAt: string): string {
   return d <= 1 ? t('Season.ends_today') : t('Season.days_left', { n: d });
 }
 
-/** One reward on a tier: what it is, and claiming it. */
+/** One reward on a tier, as a chip: what it is and where it stands. A reward that's ready is a button that claims it. */
 function Reward({ reward, track, tier, at, pass, busy }: { reward: SeasonReward | null; track: 'free' | 'pass'; tier: SeasonTierState; at: number; pass: boolean; busy: boolean }) {
   const { t } = useTranslation();
-  if (!reward) return <div className={`season-reward none ${track}`}><span className="tiny faint">{t('Season.no_reward')}</span></div>;
+  if (!reward) return <span className="season-reward none" role="img" aria-label={t('Season.no_reward')} />;
   const claimed = track === 'free' ? tier.claimed : tier.claimedPass;
   const locked = !tier.unlocked || (track === 'pass' && !pass);
   const balance = reward.kind === 'balance';
-  return (
-    <div className={`season-reward ${track} ${claimed ? 'claimed' : locked ? 'locked' : 'ready'}`} title={rewardText(reward)}>
-      <span className="season-reward-icon"><Icon name={balance ? 'credit' : 'star'} size={14} /></span>
+  const what = rewardText(reward);
+  const body = (
+    <>
+      <Icon name={balance ? 'credit' : 'star'} size={13} />
       <span className="season-reward-value">{balance ? usd(reward.amount) : t(reward.days === 1 ? 'Season.days_one' : 'Season.days_many', { n: reward.days })}</span>
-      <span className="season-reward-kind">{balance ? t('Season.balance') : 'ScoutPass'}</span>
-      <span className="season-reward-state">
-        {claimed ? (
-          <span className="row green"><Icon name="check" size={12} />{t('Season.claimed')}</span>
-        ) : locked ? (
-          <span className="row faint"><Icon name="lock" size={11} />{tier.unlocked ? 'ScoutPass' : t('Season.locked')}</span>
-        ) : (
-          <button type="button" className="button season-claim" disabled={busy} onClick={() => act('usageChange', { body: { action: 'season-claim', tier: at, track }, said: t('Season.said_claimed_tier', { reward: rewardText(reward), tier: at + 1 }) })}>
-            {t('Season.claim')}
-          </button>
-        )}
-      </span>
-    </div>
+    </>
+  );
+  if (!claimed && !locked) {
+    const label = `${t('Season.claim')}: ${what}`;
+    return (
+      <button type="button" className={`season-reward ${track} ready`} disabled={busy} title={label} aria-label={label}
+        onClick={() => act('usageChange', { body: { action: 'season-claim', tier: at, track }, said: t('Season.said_claimed_tier', { reward: what, tier: at + 1 }) })}>
+        {body}<Icon name="gift" size={13} />
+      </button>
+    );
+  }
+  const state = claimed ? t('Season.claimed') : tier.unlocked ? t('Season.no_pass') : t('Season.locked');
+  return (
+    <span className={`season-reward ${track} ${claimed ? 'claimed' : 'locked'}`} title={`${what} · ${state}`}>
+      {body}<span className="season-reward-state" role="img" aria-label={state}><Icon name={claimed ? 'check' : 'lock'} size={12} /></span>
+    </span>
   );
 }
 
-/** The season's tiers left to right, scrolled to where the user is. The mouse wheel scrolls it sideways. */
-function Track({ s, frac, pass, busy }: { s: NonNullable<SeasonInfo['season']>; frac: number; pass: boolean; busy: boolean }) {
+/** Every tier of the season in a grid that wraps, so the whole season is on the page. Each tier: how far along it is,
+ *  the free reward, then the ScoutPass reward. */
+function Tiers({ s, frac, pass, busy }: { s: NonNullable<SeasonInfo['season']>; frac: number; pass: boolean; busy: boolean }) {
   const { t } = useTranslation();
-  const strip = useRef<HTMLDivElement>(null);
+  const grid = useRef<HTMLOListElement>(null);
   useEffect(() => {
-    const box = strip.current;
-    const el = box?.querySelector<HTMLElement>('.season-tier.current') ?? box?.querySelector<HTMLElement>('.season-tier:last-child');
-    if (box && el) box.scrollLeft = el.offsetLeft - box.clientWidth / 2 + el.clientWidth / 2;
+    grid.current?.querySelector('.season-tier.current')?.scrollIntoView({ block: 'nearest' });
   }, [s.id]);
-  useEffect(() => {
-    const box = strip.current;
-    if (!box) return;
-    // Sideways only while there's further to go, so the page still scrolls past the ends.
-    const wheel = (e: WheelEvent) => {
-      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
-      const max = box.scrollWidth - box.clientWidth;
-      if ((e.deltaY < 0 && box.scrollLeft <= 0) || (e.deltaY > 0 && box.scrollLeft >= max - 1)) return;
-      e.preventDefault();
-      box.scrollLeft += e.deltaY;
-    };
-    box.addEventListener('wheel', wheel, { passive: false });
-    return () => box.removeEventListener('wheel', wheel);
-  }, []);
   const current = s.tiers.findIndex((x) => !x.unlocked);
   return (
-    <div className="season-track-wrap">
-      <div className="season-track-labels">
-        <span className="season-track-label"><Icon name="gift" size={13} />{t('Season.free')}</span>
-        <span className="season-track-label pass"><Icon name="star" size={13} />ScoutPass</span>
-      </div>
-      <div className="season-track" ref={strip}>
-        {s.tiers.map((tier, i) => (
-          <div key={i} className={`season-tier ${tier.unlocked ? 'unlocked' : ''} ${i === current ? 'current' : ''}`}>
-            <div className="season-tier-head">
-              <span className="season-tier-line" style={{ '--f': tier.unlocked ? 1 : i === current ? frac : 0 } as CSSProperties}><span /></span>
-              <span className="season-tier-num">{i + 1}</span>
-              <span className="tiny dim">{t('Season.pts', { n: num(tier.points).toLocaleString() })}</span>
-            </div>
-            <Reward reward={tier.free} track="free" tier={tier} at={i} pass={pass} busy={busy} />
-            <Reward reward={tier.pass} track="pass" tier={tier} at={i} pass={pass} busy={busy} />
+    <ol className="season-tiers" ref={grid}>
+      {s.tiers.map((tier, i) => (
+        <li key={i} className={`season-tier ${tier.unlocked ? 'unlocked' : ''} ${i === current ? 'current' : ''}`} aria-current={i === current ? 'step' : undefined}>
+          <span className="season-tier-bar" style={{ '--f': tier.unlocked ? 1 : i === current ? frac : 0 } as CSSProperties}><span /></span>
+          <div className="season-tier-head">
+            <b className="season-tier-num ellipsis">{t('Season.tier_n', { n: i + 1 })}</b>
+            <span className="season-tier-pts">{t('Season.pts', { n: num(tier.points).toLocaleString() })}</span>
           </div>
-        ))}
-      </div>
-    </div>
+          <Reward reward={tier.free} track="free" tier={tier} at={i} pass={pass} busy={busy} />
+          <Reward reward={tier.pass} track="pass" tier={tier} at={i} pass={pass} busy={busy} />
+        </li>
+      ))}
+    </ol>
   );
 }
 
 function PassStatus({ info }: { info: SeasonInfo }) {
   const { t } = useTranslation();
-  if (info.scoutPassForever) return <span className="season-chip pass"><Icon name="star" size={12} />ScoutPass</span>;
-  if (info.scoutPass) return <span className="season-chip pass"><Icon name="star" size={12} />{t('Season.pass_until', { date: day(info.scoutPassUntil) })}</span>;
-  return (
-    <span className="row min0 season-nopass">
-      <span className="season-chip"><Icon name="lock" size={11} />{t('Season.no_pass')}</span>
-      <span className="tiny dim ellipsis">{t('Season.gold_note')}</span>
-    </span>
-  );
+  if (info.scoutPass) return <span className="season-chip pass"><Icon name="star" size={12} />{info.scoutPassForever ? 'ScoutPass' : t('Season.pass_until', { date: day(info.scoutPassUntil) })}</span>;
+  return <span className="season-chip"><Icon name="lock" size={11} />{t('Season.no_pass')}</span>;
 }
 
-function Stat({ value, label }: { value: ReactNode; label: string }) {
-  return <div className="season-stat"><b>{value}</b><span className="tiny dim">{label}</span></div>;
+/** Ways to earn points, and the latest points earned. */
+function Points({ info }: { info: SeasonInfo }) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <section className="season-section">
+        <h3>{t('Season.earn')}</h3>
+        <ul className="season-list">
+          {info.earn.map((e) => (
+            <li key={e.id} className="season-list-row">
+              <span className="grow small">{e.label}</span>
+              <b className="season-plus">+{num(e.points).toLocaleString()}</b>
+            </li>
+          ))}
+        </ul>
+      </section>
+      {info.recent.length > 0 && (
+        <section className="season-section">
+          <h3>{t('Season.recent')}</h3>
+          <ul className="season-list">
+            {info.recent.map((r, i) => (
+              <li key={i} className="season-list-row">
+                <span className="grow min0">
+                  <span className="small ellipsis season-list-what">{r.label}{r.note ? <span className="dim"> · {r.note}</span> : null}</span>
+                  <span className="tiny dim">{day(r.at)}</span>
+                </span>
+                <b className={`season-plus ${r.points < 0 ? 'minus' : ''}`}>{r.points < 0 ? '' : '+'}{num(r.points).toLocaleString()}</b>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </>
+  );
 }
 
 function SeasonBody() {
@@ -125,82 +134,64 @@ function SeasonBody() {
   return (
     <div className="stack season">
       {s ? (
-        <section className="season-hero">
-          <div className="season-hero-head">
+        <header className="season-top">
+          <div className="season-top-row">
             <div className="min0">
-              <div className="season-eyebrow">{t('Season.eyebrow', { start: day(s.startsAt), end: day(s.endsAt) })}</div>
-              <h2 className="season-name ellipsis">{s.name}</h2>
+              <h2 className="season-name">{s.name}</h2>
+              <div className="season-meta small">
+                <span>{day(s.startsAt)} – {day(s.endsAt)}</span>
+                <span className="season-chip"><Icon name="clock" size={12} />{daysLeft(s.endsAt)}</span>
+                <PassStatus info={info} />
+              </div>
             </div>
-            <span className="season-chip"><Icon name="clock" size={12} />{daysLeft(s.endsAt)}</span>
-          </div>
-          <div className="season-stats">
-            <Stat value={<>{s.tier}<span className="season-stat-of"> / {s.tiers.length}</span></>} label={t('Season.tier')} />
-            <Stat value={num(info.points).toLocaleString()} label={t('Season.season_points')} />
-            <Stat value={num(info.total).toLocaleString()} label={t('Season.all_time_points')} />
-          </div>
-          <div className="season-progress">
-            <div className="season-bar" style={{ '--f': frac } as CSSProperties}><span /></div>
-            <div className="season-between tiny">
-              <span className="dim">{s.nextPoints === null ? t('Season.all_unlocked', { n: s.tiers.length }) : t('Season.tier_n', { n: s.tier })}</span>
-              {s.nextPoints !== null && <span className="muted"><b className="strong">{points(s.nextPoints - info.points)}</b> {t('Season.to_tier', { n: s.tier + 1 })}</span>}
-            </div>
-          </div>
-          <div className="season-hero-foot">
-            <PassStatus info={info} />
             {info.claimable > 0 && (
-              <button type="button" className="button season-claim-all" disabled={busy} onClick={() => act('usageChange', { body: { action: 'season-claim' }, said: t(info.claimable === 1 ? 'Season.said_claimed_one' : 'Season.said_claimed_many', { n: info.claimable }) })}>
+              <button type="button" className="button primary season-claim-all" disabled={busy} onClick={() => act('usageChange', { body: { action: 'season-claim' }, said: t(info.claimable === 1 ? 'Season.said_claimed_one' : 'Season.said_claimed_many', { n: info.claimable }) })}>
                 <Icon name="gift" size={14} />{info.claimable === 1 ? t('Season.claim_reward') : t('Season.claim_all', { n: info.claimable })}
               </button>
             )}
           </div>
-        </section>
+          <div className="season-progress">
+            <div className="season-between">
+              <span className="season-now"><b>{t('Season.tier_n', { n: s.tier })}</b> / {s.tiers.length}</span>
+              <span className="small muted">
+                {s.nextPoints === null ? t('Season.all_unlocked', { n: s.tiers.length }) : <><b className="strong">{points(s.nextPoints - info.points)}</b> {t('Season.to_tier', { n: s.tier + 1 })}</>}
+              </span>
+            </div>
+            <div className="season-bar" style={{ '--f': frac } as CSSProperties} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(frac * 100)} aria-label={s.nextPoints === null ? t('Season.all_unlocked', { n: s.tiers.length }) : `${points(s.nextPoints - info.points)} ${t('Season.to_tier', { n: s.tier + 1 })}`}><span /></div>
+            <div className="season-totals small muted">
+              <span>{t('Season.season_points')} <b className="strong">{num(info.points).toLocaleString()}</b></span>
+              <span>{t('Season.all_time_points')} <b className="strong">{num(info.total).toLocaleString()}</b></span>
+            </div>
+          </div>
+        </header>
       ) : (
-        <section className="season-hero">
-          <div className="season-eyebrow">{t('Season.title')}</div>
+        <header className="season-top">
           <h2 className="season-name">{t('Season.none_now')}</h2>
-          <p className="small dim season-hero-note">
+          <p className="small muted season-top-note">
             {info.next ? t('Season.next_starts', { name: info.next.name, date: day(info.next.startsAt) }) : t('Season.next_unannounced')}
             {t('Season.points_until', { points: points(info.total) })}
           </p>
-        </section>
+        </header>
       )}
-      {message && <div className={`season-message small ${message[0] ? 'ok' : 'bad'}`}>{message[1]}</div>}
+      {message && <div className={`season-message small ${message[0] ? 'ok' : 'bad'}`} role="status">{message[1]}</div>}
 
-      {s && (
-        <section className="season-section">
-          <div className="season-section-head">
-            <h3>{t('Season.rewards')}</h3>
-            <span className="tiny dim">{t('Season.rewards_note')}</span>
-          </div>
-          <Track s={s} frac={frac} pass={info.scoutPass} busy={busy} />
-        </section>
-      )}
-
-      <section className="season-section">
-        <div className="season-section-head"><h3>{t('Season.earn')}</h3></div>
-        <div className="season-earn">
-          {info.earn.map((e) => (
-            <div key={e.id} className="season-earn-item">
-              <span className="grow small">{e.label}</span>
-              <b className="season-plus">+{num(e.points).toLocaleString()}</b>
+      {s ? (
+        <div className="season-cols">
+          <section className="season-section">
+            <div className="season-section-head">
+              <h3>{t('Season.rewards')}</h3>
+              <span className="season-key small">
+                <span><i className="season-swatch" />{t('Season.free')}</span>
+                <span><i className="season-swatch pass" />ScoutPass</span>
+              </span>
             </div>
-          ))}
+            <Tiers s={s} frac={frac} pass={info.scoutPass} busy={busy} />
+            <p className="small muted season-note">{t('Season.rewards_note')}{!info.scoutPass && <> {t('Season.gold_note')}</>}</p>
+          </section>
+          <aside className="season-side"><Points info={info} /></aside>
         </div>
-      </section>
-
-      {info.recent.length > 0 && (
-        <section className="season-section">
-          <div className="season-section-head"><h3>{t('Season.recent')}</h3></div>
-          <div className="season-list">
-            {info.recent.map((r, i) => (
-              <div key={i} className="season-list-row">
-                <span className="grow small ellipsis">{r.label}{r.note ? <span className="dim"> · {r.note}</span> : null}</span>
-                <span className="tiny dim season-date">{day(r.at)}</span>
-                <b className={`season-plus ${r.points < 0 ? 'minus' : ''}`}>{r.points < 0 ? '' : '+'}{num(r.points).toLocaleString()}</b>
-              </div>
-            ))}
-          </div>
-        </section>
+      ) : (
+        <div className="season-side split"><Points info={info} /></div>
       )}
       {usage.admin && usage.seasons && <ErrorBoundary what={t('Season.admin_what')}><SeasonAdmin seasons={usage.seasons} busy={busy} /></ErrorBoundary>}
     </div>
@@ -291,7 +282,7 @@ function SeasonEditor({ draft, setDraft, sources, busy, onDone }: { draft: Draft
         <div className="season-points-edit">
           {sources.map((p) => (
             <label key={p.id} className="season-points-row small">
-              <span className="grow ellipsis">{p.label}</span>
+              <span className="grow">{p.label}</span>
               <input className="input field-70" value={draft.points[p.id] ?? ''} onChange={(e) => setDraft({ ...draft, points: { ...draft.points, [p.id as PointSource]: e.target.value } })} />
             </label>
           ))}

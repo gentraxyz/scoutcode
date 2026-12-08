@@ -1,6 +1,6 @@
 // The Code Agents panel, on the right of the Code agent. A plain list: the open ones sorted by what they need from you
 // (asking or stuck first, then working, then idle), each a one-line title with a status dot that only shows while it's
-// working, asking, stuck or unread. Open / Done and search sit in a pill at the top, with a New button under it. The Code agent manages this list too
+// working, asking, stuck or unread. The title and search sit in a pill at the top, with a New button under it. The Code agent manages this list too
 // (code_tool in core.rs); a row's menu can hand one to it.
 import { memo, useEffect, useRef, useState } from 'react';
 import { act, type View } from '../api';
@@ -12,10 +12,17 @@ import { openCodeAgent } from './CodeAgent';
 import './agent.css';
 
 export type S = View['sessions'][number];
-type State = 'asking' | 'working' | 'error' | 'ready' | 'idle' | 'done';
+type State = 'asking' | 'working' | 'error' | 'ready' | 'idle';
 
-export const stateOf = (s: S): State => (s.waiting ? 'asking' : s.running ? 'working' : s.errored ? 'error' : s.done ? 'done' : s.unread ? 'ready' : 'idle');
-export const rank: Record<State, number> = { asking: 0, error: 0, working: 1, ready: 2, idle: 2, done: 3 };
+export const stateOf = (s: S): State => (s.waiting ? 'asking' : s.running ? 'working' : s.errored ? 'error' : s.unread ? 'ready' : 'idle');
+export const rank: Record<State, number> = { asking: 0, working: 1, error: 2, ready: 2, idle: 2 };
+/** Open chats by what they need from you. Asking and working ones go newest started first (ids start with the start
+ *  time): every save mid-turn bumps `updated`, so by recency two running chats kept swapping places. The rest keep
+ *  the recency order they came in (the sort is stable). */
+export const byNeed = (a: S, b: S) => {
+  const ra = rank[stateOf(a)];
+  return ra - rank[stateOf(b)] || (ra < 2 ? (a.id < b.id ? 1 : a.id > b.id ? -1 : 0) : 0);
+};
 
 const PILL: Record<State, TranslationKey> = {
   asking: 'CodeAgents.pill_asking',
@@ -23,42 +30,25 @@ const PILL: Record<State, TranslationKey> = {
   error: 'CodeAgents.pill_error',
   ready: 'CodeAgents.pill_ready',
   idle: 'CodeAgents.pill_idle',
-  done: 'CodeAgents.pill_done',
 };
-
-/** Kept while the panel is closed. */
-let lastTab: 'open' | 'done' = 'open';
 
 export function CodeAgentsPanel() {
   const { t } = useTranslation();
   const sessions = useView('sessions');
   const chat = useView('chat');
   const projectName = useProjectName();
-  const [tab, setTabState] = useState(lastTab);
-  const setTab = (v: 'open' | 'done') => { lastTab = v; setTabState(v); };
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
 
   const q = query.trim().toLowerCase();
   const match = (s: S) => !q || s.title.toLowerCase().includes(q) || (s.preview ?? '').toLowerCase().includes(q) || projectName(s.cwd).toLowerCase().includes(q);
-  const open = sessions.filter((s) => !s.done);
-  const done = sessions.filter((s) => s.done);
-  const shown = (tab === 'open' ? open : done).filter(match);
-  // Stable sort: keeps the recency order within each state.
-  const rows = tab === 'open' ? [...shown].sort((a, b) => rank[stateOf(a)] - rank[stateOf(b)]) : shown;
+  const rows = sessions.filter(match).sort(byNeed);
 
   return (
     <div className="cap">
       <div className="cap-head">
         <div className="cap-pill">
-          <div className="cap-tabs" role="tablist">
-            <button type="button" role="tab" aria-selected={tab === 'open'} className={tab === 'open' ? 'on' : ''} onClick={() => setTab('open')}>
-              {t('CodeAgents.tab_open')}{open.length > 0 && <span>{open.length}</span>}
-            </button>
-            <button type="button" role="tab" aria-selected={tab === 'done'} className={tab === 'done' ? 'on' : ''} onClick={() => setTab('done')}>
-              {t('CodeAgents.tab_done')}{done.length > 0 && <span>{done.length}</span>}
-            </button>
-          </div>
+          <span className="cap-title">{t('CodeAgents.title')}{sessions.length > 0 && <span>{sessions.length}</span>}</span>
           <IconButton icon="search" tip={t('CodeAgents.search')} size={28} active={searching} onClick={() => { setSearching(!searching); setQuery(''); }} />
         </div>
       </div>
@@ -76,7 +66,7 @@ export function CodeAgentsPanel() {
       <div className="cap-scroll">
         {rows.map((s) => <Row key={s.id} s={s} current={s.id === chat.id} project={projectName(s.cwd)} />)}
         {rows.length === 0 && (
-          <div className="cap-empty">{q ? t('CodeAgents.no_match') : tab === 'open' ? t('CodeAgents.empty_open') : t('CodeAgents.empty_done')}</div>
+          <div className="cap-empty">{q ? t('CodeAgents.no_match') : t('CodeAgents.empty_open')}</div>
         )}
       </div>
     </div>
@@ -90,7 +80,7 @@ const sameRow = (a: RowProps, b: RowProps) => {
   return keys.length === Object.keys(a.s).length && keys.every((k) => k === 'todos' ? String(a.s.todos) === String(b.s.todos) : a.s[k] === b.s[k]);
 };
 
-export const Row = memo(function Row({ s, current, project }: RowProps) {
+export const Row = memo(function Row({ s, current }: RowProps) {
   const { t } = useTranslation();
   const state = stateOf(s);
   const [renaming, setRenaming] = useState(false);
@@ -102,16 +92,14 @@ export const Row = memo(function Row({ s, current, project }: RowProps) {
     const next = title.trim();
     if (next && next !== s.title) act('renameChat', { id: s.id, title: next });
   };
-  const busy = s.running || s.waiting;
-  const tip = [s.title, t(PILL[state]), project, s.model, s.cwd].filter(Boolean).join('\n');
   return (
-    <div className={`cap-row ${state} ${current ? 'current' : ''}`} title={tip}>
+    <div className={`cap-row ${state} ${current ? 'current' : ''}`}>
       {renaming ? (
         <input ref={input} className="cap-rename" value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} onBlur={commit}
           onKeyDown={(e) => { if (e.key === 'Enter') commit(); if (e.key === 'Escape') { e.stopPropagation(); setTitle(s.title); setRenaming(false); } }} />
       ) : (
         <button type="button" className="cap-open" onClick={() => openCodeAgent(s.id)} onDoubleClick={() => { setTitle(s.title); setRenaming(true); }}>
-          <span className="cap-dot-slot">{state !== 'idle' && state !== 'done' && <span className={`cap-dot ${state}`} aria-label={t(PILL[state])} />}</span>
+          <span className="cap-dot-slot">{state !== 'idle' && <span className={`cap-dot ${state}`} aria-label={t(PILL[state])} />}</span>
           <span className="cap-name ellipsis">{s.title}</span>
         </button>
       )}
@@ -120,9 +108,6 @@ export const Row = memo(function Row({ s, current, project }: RowProps) {
         <Popover width={170} trigger={(open, toggle) => <IconButton icon="more" tip={t('CodeAgents.more')} size={22} active={open} onClick={toggle} />}>
           {(close) => (
             <>
-              {s.done
-                ? <MenuItem icon="back" onClick={() => { close(); act('setDone', { id: s.id, done: false }); }}>{t('CodeAgents.reopen')}</MenuItem>
-                : <MenuItem icon="check" disabled={busy} onClick={() => { close(); act('setDone', { id: s.id, done: true }); }}>{t('CodeAgents.mark_done')}</MenuItem>}
               <MenuItem icon="pencil" onClick={() => { close(); setTitle(s.title); setRenaming(true); }}>{t('CodeAgents.rename')}</MenuItem>
               <MenuItem icon="sparkle" onClick={() => { close(); act('codeSend', { text: t('CodeAgents.prompt_check', { id: s.id, title: s.title }) }); }}>{t('CodeAgents.ask_code')}</MenuItem>
               <MenuItem icon="trash" disabled={s.running} onClick={() => { close(); ui.set({ deleting: { id: s.id, title: s.title } }); }}>{t('CodeAgents.delete')}</MenuItem>

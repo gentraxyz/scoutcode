@@ -111,6 +111,9 @@ button.mc-status-item:hover { background: var(--hover); color: var(--strong); }
 .mc-agent .transcript { padding: 8px 14px 16px; }
 .mc-agent .composer { padding: 4px 10px 10px; }
 .mc-agent .column, .mc-agent .composer-column { max-width: none; }
+.mc-agent .input-box { align-items: center; border-radius: 22px; padding: 10px 7px 7px; row-gap: 6px; }
+.mc-agent .input-box .prompt { order: -1; flex-basis: 100%; min-height: 20px; padding: 0 8px; }
+.mc-agent .input-box .composer-gap { display: block; flex: 1; }
 .mc-agent .user-bubble { max-width: 92%; }
 .mc-act.on-quiet { color: var(--strong); }
 

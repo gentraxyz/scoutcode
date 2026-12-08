@@ -371,6 +371,10 @@ pub struct ModelInfo {
     pub codebuddy_id: Option<String>,
     /// The id MiniMax Code knows it by. Its entries are their own too, under "minimax/…", for the same reason.
     pub minimax_id: Option<String>,
+    /// The id Muse Code knows it by. Its entries are their own too, under "muse/…", for the same reason.
+    pub muse_id: Option<String>,
+    /// The id Freebuff knows it by. Its entries are their own too, under "freebuff/…", for the same reason.
+    pub freebuff_id: Option<String>,
     /// The id Codex knows it by. Its entries are their own too, under "codex/…": its models depend on the ChatGPT plan.
     pub codex_id: Option<String>,
     /// The id Claude Code knows it by. Its entries are their own too, under "claude/…": its models depend on the Claude plan.
@@ -447,6 +451,8 @@ impl ModelInfo {
             vibe_id: None,
             codebuddy_id: None,
             minimax_id: None,
+            muse_id: None,
+            freebuff_id: None,
             codex_id: None,
             claude_id: None,
             grok_id: None,
@@ -494,6 +500,12 @@ impl ModelInfo {
             return id;
         }
         if let ("minimax", Some(id)) = (provider, &self.minimax_id) {
+            return id;
+        }
+        if let ("muse", Some(id)) = (provider, &self.muse_id) {
+            return id;
+        }
+        if let ("freebuff", Some(id)) = (provider, &self.freebuff_id) {
             return id;
         }
         if let ("codex", Some(id)) = (provider, &self.codex_id) {
@@ -607,7 +619,7 @@ pub fn apply_intelligence(models: &mut [ModelInfo]) {
     }
     for m in models.iter_mut() {
         let mut ids: Vec<&str> = vec![&m.id];
-        ids.extend([&m.openrouter_id, &m.nvidia_id, &m.opencode_id, &m.kilo_id, &m.copilot_id, &m.devin_id, &m.kiro_id, &m.antigravity_id, &m.vibe_id, &m.codebuddy_id, &m.minimax_id, &m.codex_id, &m.claude_id, &m.grok_id, &m.hermes_id].into_iter().flatten().map(String::as_str));
+        ids.extend([&m.openrouter_id, &m.nvidia_id, &m.opencode_id, &m.kilo_id, &m.copilot_id, &m.devin_id, &m.kiro_id, &m.antigravity_id, &m.vibe_id, &m.codebuddy_id, &m.minimax_id, &m.muse_id, &m.freebuff_id, &m.codex_id, &m.claude_id, &m.grok_id, &m.hermes_id].into_iter().flatten().map(String::as_str));
         if let Some((_, id)) = &m.additional {
             ids.push(id);
         }
@@ -639,6 +651,9 @@ pub struct HomeModel {
     /// Picking its ScoutCode route's model in the ScoutCode tab runs through this routing too.
     #[serde(default)]
     pub scout: bool,
+    /// The maker icon admins picked (`makers.ts` in the UI), "none" when they took it off, or None to suggest one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
     pub routes: Vec<HomeRoute>,
 }
 
@@ -669,6 +684,11 @@ fn set_home_models(list: Vec<HomeModel>) {
     }
 }
 
+/// Takes a Home model off this PC's copy of the list, after an admin deleted it on the server.
+pub fn forget_home_model(id: &str) {
+    set_home_models(home_models().into_iter().filter(|h| h.id != id).collect());
+}
+
 impl ModelInfo {
     /// Whether `provider` lists this model, under an id of its own.
     pub fn served_by(&self, provider: &str) -> bool {
@@ -685,6 +705,8 @@ impl ModelInfo {
             "vibe" => self.vibe_id.is_some(),
             "codebuddy" => self.codebuddy_id.is_some(),
             "minimax" => self.minimax_id.is_some(),
+            "muse" => self.muse_id.is_some(),
+            "freebuff" => self.freebuff_id.is_some(),
             "codex" => self.codex_id.is_some(),
             "claude" => self.claude_id.is_some(),
             "grok" => self.grok_id.is_some(),
@@ -716,7 +738,7 @@ impl ModelInfo {
             "cost": self.cost, "providers": self.providers, "routesTo": self.routes_to, "available": self.available,
             "editTool": if self.edit_tool == crate::tools::EditTool::ApplyPatch { "apply_patch" } else { "str_replace" },
             "openrouterId": self.openrouter_id, "nvidiaId": self.nvidia_id, "opencodeId": self.opencode_id, "kiloId": self.kilo_id,
-            "kiloFree": self.kilo_free, "kiloTier": self.kilo_tier, "copilotId": self.copilot_id, "devinId": self.devin_id, "kiroId": self.kiro_id, "antigravityId": self.antigravity_id, "vibeId": self.vibe_id, "codebuddyId": self.codebuddy_id, "minimaxId": self.minimax_id,
+            "kiloFree": self.kilo_free, "kiloTier": self.kilo_tier, "copilotId": self.copilot_id, "devinId": self.devin_id, "kiroId": self.kiro_id, "antigravityId": self.antigravity_id, "vibeId": self.vibe_id, "codebuddyId": self.codebuddy_id, "minimaxId": self.minimax_id, "museId": self.muse_id, "freebuffId": self.freebuff_id,
             "codexId": self.codex_id, "claudeId": self.claude_id, "grokId": self.grok_id, "hermesId": self.hermes_id, "additional": self.additional, "hosted": self.hosted, "free": self.free,
             "tier": self.tier, "openrouterTier": self.openrouter_tier, "openrouterFree": self.openrouter_free, "intelligence": self.intelligence,
             "uncensored": self.uncensored,
@@ -761,6 +783,8 @@ impl ModelInfo {
             vibe_id: s("vibeId"),
             codebuddy_id: s("codebuddyId"),
             minimax_id: s("minimaxId"),
+            muse_id: s("museId"),
+            freebuff_id: s("freebuffId"),
             codex_id: s("codexId"),
             claude_id: s("claudeId"),
             grok_id: s("grokId"),
@@ -936,6 +960,8 @@ pub fn list_additional(cfg: &Config, a: &crate::config::AdditionalProvider) -> R
         cloudflare_listing(&body)
     } else if zai {
         zai_listing(Some(&body))
+    } else if a.id == "agnes" {
+        agnes_listing(&body)
     } else if anthropic {
         anthropic_listing(&body)
     } else if a.id == "experiential" {
@@ -1135,6 +1161,42 @@ fn zai_listing(body: Option<&Value>) -> Value {
             Some(m)
         })
         .collect();
+    json!({ "data": data })
+}
+
+/// Agnes AI's published text prices in USD per million tokens, in and out, at the default plan's trial price, and the
+/// context size where it's published. The same table as `AGNES_MODELS` in Gentra. The ones at 0 are free.
+const AGNES_PRICES: [(&str, f64, f64, Option<u64>); 5] = [
+    ("agnes-3.0-flash", 0.0, 0.0, Some(524_288)),
+    ("agnes-2.5-flash", 0.0, 0.0, None),
+    ("agnes-3.0-pro", 0.45, 0.9, None),
+    ("agnes-2.5-pro", 0.45, 0.9, None),
+    ("agnes-2.5-pro-beta", 0.1, 0.3, None),
+];
+
+/// Agnes AI's model list, which has only ids, with the prices it publishes. Every text model takes tools and images;
+/// its video models are left out. A model that isn't in the table shows no price, and is never taken for free.
+fn agnes_listing(body: &Value) -> Value {
+    let data: Vec<Value> = body
+        .get("data")
+        .and_then(Value::as_array)
+        .map(|list| {
+            list.iter()
+                .filter_map(|m| {
+                    let id = m.get("id")?.as_str()?;
+                    if id.to_lowercase().contains("video") {
+                        return None;
+                    }
+                    let mut out = json!({ "id": id, "tools": true, "vision": true });
+                    if let Some((_, i, o, context)) = AGNES_PRICES.iter().find(|p| p.0 == id) {
+                        out["pricing"] = json!({ "prompt": i / 1e6, "completion": o / 1e6 });
+                        out["context_length"] = json!(context);
+                    }
+                    Some(out)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
     json!({ "data": data })
 }
 
@@ -1390,6 +1452,28 @@ mod tests {
         let published = additional_models(zai, true, &zai_listing(None));
         assert_eq!(published.len(), ZAI_PRICES.len());
         assert!(published.iter().any(|m| m.request_id("zai") == zai.default_model && m.free));
+    }
+
+    #[test]
+    fn agnes_lists_text_models_with_their_prices_and_free_ones() {
+        let agnes = crate::config::additional_provider("agnes").unwrap();
+        let data: Vec<Value> = ["agnes-3.0-flash", "agnes-3.0-pro", "agnes-4.0-preview", "agnes-video-1", "agnes-image-2"].map(|id| json!({ "id": id, "object": "model" })).into();
+        let listed = additional_models(agnes, true, &agnes_listing(&json!({ "data": data })));
+        assert_eq!(listed.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["agnes/agnes-3.0-flash", "agnes/agnes-3.0-pro", "agnes/agnes-4.0-preview"]);
+        assert_eq!((listed[0].cost.as_deref(), listed[0].free, listed[0].context, listed[0].tools, listed[0].vision), (Some("Free"), true, Some(524_288), Some(true), Some(true)));
+        assert_eq!(listed[0].request_id("agnes"), agnes.default_model);
+        assert_eq!((listed[1].cost.as_deref(), listed[1].free), (Some("$0.45 in · $0.9 out / M tokens"), false));
+        assert_eq!((listed[2].cost.clone(), listed[2].free), (None, false), "a model with no known price is never taken for free");
+    }
+
+    #[test]
+    fn agnes_requests_leave_out_what_it_refuses() {
+        let mut body = json!({ "parallel_tool_calls": true });
+        agnes_body(&mut body, "agnes-3.0-flash", Some("none"));
+        assert_eq!(body, json!({ "chat_template_kwargs": { "enable_thinking": false } }));
+        let mut body = json!({});
+        agnes_body(&mut body, "agnes-3.0-pro", Some("high"));
+        assert_eq!(body, json!({}), "the Pro models always reason");
     }
 
     /// Cloudflare's own API says what went wrong in `errors`, not `error`.
@@ -1711,20 +1795,6 @@ fn usage_reply(res: ureq::http::Response<ureq::Body>) -> Result<UsageInfo, ApiEr
     }
 }
 
-/// The Scout Enterprise team the signed-in account is in, if any. A server from before teams has none.
-pub fn team_policy(cfg: &Config) -> Result<Option<crate::config::Team>, ApiError> {
-    let url = format!("{}/api/account/team", cfg.base_url.trim_end_matches("/v1"));
-    let res = http().get(&url).header("Authorization", &format!("Bearer {}", key(cfg)?)).call().map_err(transport)?;
-    match res.status().as_u16() {
-        200 => {
-            let body: Value = res.into_body().read_json().map_err(transport)?;
-            Ok(body.get("policy").filter(|p| !p.is_null()).and_then(|p| serde_json::from_value(p.clone()).ok()))
-        }
-        404 => Ok(None),
-        _ => Err(error_from(res)),
-    }
-}
-
 /// The signed-in account's limits this month.
 pub fn usage_info(cfg: &Config) -> Result<UsageInfo, ApiError> {
     let res = http().get(&usage_url(cfg)).header("Authorization", &format!("Bearer {}", key(cfg)?)).call().map_err(transport)?;
@@ -2031,6 +2101,17 @@ fn canonical_call(mut c: ToolCall) -> ToolCall {
     c
 }
 
+/// Agnes AI takes neither `parallel_tool_calls` nor `reasoning_effort` (Gentra strips both). Its Flash models think only
+/// when asked, through `chat_template_kwargs`; the Pro models always reason.
+fn agnes_body(body: &mut Value, model: &str, effort: Option<&str>) {
+    if let Some(b) = body.as_object_mut() {
+        b.remove("parallel_tool_calls");
+    }
+    if let Some(e) = effort.filter(|_| model.to_lowercase().contains("flash")) {
+        body["chat_template_kwargs"] = json!({ "enable_thinking": e != "none" });
+    }
+}
+
 /// Streams one chat completion, collecting text, reasoning and tool calls as they arrive. Checks `cancel` between chunks.
 pub fn stream_chat(cfg: &Config, req: ChatRequest, on: &mut dyn FnMut(Delta), cancel: &Arc<AtomicBool>) -> Result<StreamResult, ApiError> {
     let api_messages: Vec<Value> = req.messages.iter().map(|m| match m {
@@ -2074,7 +2155,9 @@ pub fn stream_chat(cfg: &Config, req: ChatRequest, on: &mut dyn FnMut(Delta), ca
         }
     }
     // Cohere takes only "none" and "high", and refuses it on models that don't reason, so it's left to the model there.
-    if let Some(e) = req.effort.filter(|_| cfg.base_url != crate::config::COHERE_URL) {
+    if cfg.base_url == crate::config::AGNES_URL {
+        agnes_body(&mut body, req.model, req.effort);
+    } else if let Some(e) = req.effort.filter(|_| cfg.base_url != crate::config::COHERE_URL) {
         body["reasoning_effort"] = json!(e);
     }
     // Waiting for the headers can take a long while for a reasoning model, so a stop doesn't wait for them.

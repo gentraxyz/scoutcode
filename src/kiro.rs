@@ -31,6 +31,8 @@ pub enum Update {
     Progress { done: u64, total: u64 },
     /// The CLI is there, and the browser should be open.
     Waiting,
+    /// The code to confirm on the page the browser should be open on. Muse Code only.
+    Code { code: String, url: String },
     Done,
     Failed(String),
 }

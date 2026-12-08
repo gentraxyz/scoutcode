@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 /// The relays, tried in order. More Epsilon nodes go here (RELAY.md, "More than one node").
 const RELAYS: &[&str] = &["https://epsilon.scoutcode.dev/relay/v1"];
-/// Only ScoutCode's own API goes through a relay; teams' routes (/v1/team/…) and other providers don't.
+/// Only ScoutCode's own API goes through a relay; other providers don.t.
 const SCOUTCODE: &str = "https://scoutcode.dev/v1";
 /// How long a relay that couldn't take a request is skipped.
 const DOWN_FOR: Duration = Duration::from_secs(120);
@@ -36,7 +36,7 @@ fn down() -> &'static Mutex<HashMap<&'static str, Instant>> {
     DOWN.get_or_init(Default::default)
 }
 
-/// Whether `base_url` is ScoutCode's own API on the site (not a relay, a team's route or another provider).
+/// Whether `base_url` is ScoutCode's own API on the site (not a relay or another provider).
 pub fn is_scoutcode(base_url: &str) -> bool {
     base_url.trim_end_matches('/') == SCOUTCODE
 }
@@ -74,7 +74,6 @@ mod tests {
 
     #[test]
     fn only_scoutcodes_own_api_goes_through_a_relay() {
-        assert_eq!(pick("https://scoutcode.dev/v1/team/openrouter"), None);
         assert_eq!(pick("https://openrouter.ai/api/v1"), None);
         if std::env::var("SCOUT_RELAY").is_err() {
             assert_eq!(pick("https://scoutcode.dev/v1"), Some(RELAYS[0]));

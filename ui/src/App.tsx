@@ -27,7 +27,6 @@ const Settings = named(() => import('./Settings'), 'Settings');
 const UsagePopup = named(() => import('./Settings'), 'UsagePopup');
 const SeasonPopup = named(() => import('./Season'), 'SeasonPopup');
 const MissionControl = named(() => import('./MissionControl'), 'MissionControl');
-const SocialPage = named(() => import('./Social'), 'SocialPage');
 const FloatingGame = named(() => import('./Games'), 'FloatingGame');
 const FloatingMusic = named(() => import('./Music'), 'FloatingMusic');
 // Agent is the home page, so it's in the first bundle.
@@ -45,10 +44,11 @@ import { ErrorBoundary } from './ErrorBoundary';
 import { FolderPicker } from './FolderPicker';
 import { UsageAlert } from './UsageAlert';
 import { VerifyAlert } from './VerifyAlert';
+import { DiscordAlert } from './DiscordAlert';
+import { FoundLogins } from './FoundLogins';
 import { TpmPrompt } from './TpmPrompt';
-import { PrimaryPrompt, usePrimaryIcon } from './agent/primary';
 import { dropToAgent } from './agent/drop';
-import { Icon, IconButton, MenuItem, Modal, Popover, Spinner } from './widgets';
+import { Icon, IconButton, Modal, Spinner } from './widgets';
 import { useTranslation, type TranslationKey } from './i18n';
 
 const appWindow = getCurrentWindow();
@@ -101,16 +101,6 @@ function PanelButton() {
       <IconButton icon="panel" tip={dockOpen ? t('App.close_panel') : t('App.open_panel')} active={dockOpen} onClick={togglePanel} />
       {running && !dockOpen && <span className="panel-button-dot" title={t('App.sub_agent_working')} />}
     </span>
-  );
-}
-
-/** The ⋯ menu right of the panel button, for the chat's less used actions. */
-function MoreButton() {
-  const { t } = useTranslation();
-  return (
-    <Popover align="end" width={180} trigger={(open, toggle) => <IconButton icon="more" tip={t('Sidebar.more')} active={open} onClick={toggle} />}>
-      {(close) => <MenuItem icon="mission" onClick={() => { close(); ui.set({ page: 'mission' }); }}>{t('App.switch_ide')}</MenuItem>}
-    </Popover>
   );
 }
 
@@ -213,25 +203,6 @@ function WhatsNew() {
   );
 }
 
-/** Marks the open chat Done, which files it under Done in the sidebar until it gets new activity. */
-function DoneButton() {
-  const { t } = useTranslation();
-  const chat = useView('chat');
-  const s = useView('sessions').find((x) => x.id === chat.id);
-  // A new chat isn't saved until its first message, so there's nothing to mark yet.
-  if (!s) return null;
-  const busy = s.running || s.waiting;
-  return s.done ? (
-    <button type="button" className="chip top-done on" title={t('App.done_back')} onClick={() => act('setDone', { id: s.id, done: false })}>
-      <Icon name="check" size={14} />{t('App.done')}
-    </button>
-  ) : (
-    <button type="button" className="chip top-done" disabled={busy} title={busy ? t('App.still_working') : t('App.mark_done')} onClick={() => act('setDone', { id: s.id, done: true })}>
-      <Icon name="check" size={14} />{t('App.done')}
-    </button>
-  );
-}
-
 function TopBar() {
   const { t } = useTranslation();
   const chat = useView('chat');
@@ -241,22 +212,7 @@ function TopBar() {
       <header className="top-bar" data-tauri-drag-region>
         <span className="grow" data-tauri-drag-region />
         <UpdatePill />
-        <WindowButtons />
-      </header>
-    );
-  }
-  // Social has no chats sidebar, so Back returns to the page it was opened from.
-  if (page === 'social') {
-    return (
-      <header className="top-bar" data-tauri-drag-region>
-        <button type="button" className="button compact back-to-code" title={t('App.back')} onClick={() => ui.set({ page: ui.get().socialFrom })}>
-          <Icon name="back" size={13} />{t('App.back')}
-        </button>
-        <Icon name="social" size={15} />
-        <b className="chat-title inbox-title" data-tauri-drag-region>{t('App.page_social')}</b>
-        <span className="grow" data-tauri-drag-region />
-        <AccountMenu />
-        <UpdatePill />
+        {page === 'home' && <Hideable id="top.panel"><PanelButton /></Hideable>}
         <WindowButtons />
       </header>
     );
@@ -277,16 +233,10 @@ function TopBar() {
   }
   return (
     <header className="top-bar" data-tauri-drag-region>
-      {/* A Code Agent's chat: back to Home's Code box. */}
-      <button type="button" className="button compact back-to-code" title={t('App.page_home')} onClick={() => ui.set({ page: 'home' })}>
-        <Icon name="back" size={13} />{t('App.code')}
-      </button>
       <b className="chat-title ellipsis" data-tauri-drag-region>{chat.title}</b>
       <span className="grow" data-tauri-drag-region />
-      <DoneButton />
       <UpdatePill />
       <Hideable id="top.panel"><PanelButton /></Hideable>
-      <MoreButton />
       <WindowButtons />
     </header>
   );
@@ -458,7 +408,6 @@ const PAGE_NAMES: Record<string, TranslationKey> = {
   code: 'App.page_code' as TranslationKey,
   chat: 'App.page_chat' as TranslationKey,
   mission: 'App.page_ide' as TranslationKey,
-  social: 'App.page_social' as TranslationKey,
 };
 
 /** The window's own shortcuts. The terminal and the editor want most keys for themselves. */
@@ -516,7 +465,7 @@ function useShortcuts() {
 
 export function App() {
   const { t } = useTranslation();
-  const { loginNeeded, team } = useView('cfg');
+  const { loginNeeded } = useView('cfg');
   const page = useUi((u) => u.page);
   const dropping = useUi((u) => u.dropping);
   // With no chat open yet, the box sits in the middle under the greeting; it moves down once there's a transcript.
@@ -550,7 +499,6 @@ export function App() {
     return () => clearTimeout(t);
   }, []);
   useAgentSync();
-  usePrimaryIcon();
   useAutoTaskTabs();
   useEffect(() => {
     const offs = [
@@ -578,17 +526,13 @@ export function App() {
     };
   }, []);
 
-  // Once it's shown, the first-run screen stays up while the user links more providers, until they press Continue. A
-  // Scout Enterprise team's member skips it as soon as they've signed in: the team has set their providers up.
+  // Once it's shown, the first-run screen stays up while the user links more providers, until they press Continue.
   // It can also be reopened on purpose ("Run setup again"), which keeps the providers already linked.
   const onboarding = useUi((u) => u.onboarding);
   useEffect(() => {
     if (loginNeeded) ui.set({ onboarding: true });
   }, [loginNeeded]);
-  useEffect(() => {
-    if (team) ui.set({ onboarding: false });
-  }, [!!team]);
-  if (!team && (loginNeeded || onboarding)) return <Login onDone={() => ui.set({ onboarding: false, onboardingMode: 'full' })} />;
+  if (loginNeeded || onboarding) return <Login onDone={() => ui.set({ onboarding: false, onboardingMode: 'full' })} />;
   return (
     <div className="app">
       {(page === 'home' || page === 'chat' || page === 'agent' || page === 'code') && <ErrorBoundary what={t('App.what_chats')}><AgentSidebar /></ErrorBoundary>}
@@ -598,21 +542,30 @@ export function App() {
         {(missionUsed || page === 'mission') && <div className="main-body" style={{ display: page === 'mission' ? undefined : 'none' }}><ErrorBoundary what="Mission Control"><Suspense fallback={<PageLoading />}><MissionControl /></Suspense></ErrorBoundary></div>}
         {/* Each page has its own boundary (keyed by page), so one that breaks shows its error and the rest of the
             window keeps working: the rail still gets you to another page. */}
-        <ErrorBoundary key={page} what={t(PAGE_NAMES[page] ?? ('App.what_page' as TranslationKey))}>
-          <Suspense fallback={<PageLoading />}>
-          {page === 'mission' ? null : page === 'social' ? <SocialPage /> : page === 'home' ? <HomePage /> : page === 'agent' ? <AgentPage /> : page === 'code' ? <CodeAgentPage /> : (
-            <div className="main-body">
-              <div className={`chat ${fresh ? 'fresh' : ''}`}>
-                {fresh && <AsciiBackdrop />}
-                <CodeSetupPrompt />
-                <ErrorBoundary what={t('App.what_chat')}><Transcript /></ErrorBoundary>
-                <ErrorBoundary what={t('App.what_message_box')}><Composer /></ErrorBoundary>
-              </div>
-              {(dockUsed || dockOpen) && <ErrorBoundary what={t('App.what_panel')}><Suspense fallback={null}><Dock /></Suspense></ErrorBoundary>}
-            </div>
-          )}
-          </Suspense>
-        </ErrorBoundary>
+        {page === 'home' || page === 'chat' ? (
+          // The panel sits beside Home's box and the chat alike, and stays open (and mounted) going between them.
+          <div className="main-body">
+            <ErrorBoundary key={page} what={t(PAGE_NAMES[page])}>
+              <Suspense fallback={<PageLoading />}>
+              {page === 'home' ? <HomePage /> : (
+                <div className={`chat ${fresh ? 'fresh' : ''}`}>
+                  {fresh && <AsciiBackdrop />}
+                  <CodeSetupPrompt />
+                  <ErrorBoundary what={t('App.what_chat')}><Transcript /></ErrorBoundary>
+                  <ErrorBoundary what={t('App.what_message_box')}><Composer /></ErrorBoundary>
+                </div>
+              )}
+              </Suspense>
+            </ErrorBoundary>
+            {(dockUsed || dockOpen) && <ErrorBoundary what={t('App.what_panel')}><Suspense fallback={null}><Dock /></Suspense></ErrorBoundary>}
+          </div>
+        ) : (
+          <ErrorBoundary key={page} what={t(PAGE_NAMES[page] ?? ('App.what_page' as TranslationKey))}>
+            <Suspense fallback={<PageLoading />}>
+            {page === 'mission' ? null : page === 'agent' ? <AgentPage /> : <CodeAgentPage />}
+            </Suspense>
+          </ErrorBoundary>
+        )}
       </div>
       {(gameUsed || gameOpen) && <ErrorBoundary what={t('App.what_game')}><Suspense fallback={null}><FloatingGame /></Suspense></ErrorBoundary>}
       {(musicUsed || musicOpen) && <ErrorBoundary what={t('App.what_music')}><Suspense fallback={null}><FloatingMusic /></Suspense></ErrorBoundary>}
@@ -627,9 +580,8 @@ export function App() {
       <McpApproval />
       <WhatsNew />
       <TpmPrompt />
-      <PrimaryPrompt />
       <UpdateCard />
-      <div className="corner-alerts"><UsageAlert /><VerifyAlert /></div>
+      <div className="corner-alerts"><UsageAlert /><VerifyAlert /><FoundLogins /><DiscordAlert /></div>
       {dropping && <div className="drop-overlay"><div><Icon name="paperclip" /> {t('App.drop_files')}</div></div>}
     </div>
   );

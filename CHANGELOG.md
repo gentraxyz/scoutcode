@@ -4,6 +4,20 @@ Each release has a `## <version>` section, newest first, matching `version` in `
 heading is the one-line summary shown beside "Restart to update"; everything after it is the changelog shown in
 Settings > Updates and in "What's new". A release can't be published without its section.
 
+## 0.4.0
+Muse Code, Freebuff and Agnes AI, logins found on this PC, and a smarter model search.
+
+- New providers: sign in with your own Meta account for Muse Code, log in to Freebuff (free, paid for by ads), or add an Agnes AI key. Agnes AI's Flash models are marked free.
+- Already signed in to Codex, Claude Code, Grok Build, OpenCode, MiniMax Code, Freebuff, Kiro, Muse Code or Mistral Vibe on this PC? Scout offers to use that login, so you don't sign in twice.
+- Model search ranks exact and word-start matches first, then the providers you use most. Models of providers you haven't signed in to show up locked; click one to sign in.
+- On a Home model or custom agent, the usage ring and its popover show each provider of the route in its own colour.
+- When a request fails or is rate limited, the chat shows a card with the countdown and the try number while Scout retries.
+- Home models and custom agents get icons and a right-click menu (use, edit, change or reset the order).
+- Settings > MCP servers has a search box for apps.
+- The Scout Season page shows every tier in one grid, with nothing to scroll sideways.
+- "Invite friends" can be hidden from the sidebar, and a card invites you to the Scout Discord.
+- Removed: marking chats and Code Agents done, Scout Enterprise teams, and the primary agent's face as the app icon.
+
 ## 0.3.7
 Supabase in Scout, image previews in the editor, and agents that name their own chats.
 

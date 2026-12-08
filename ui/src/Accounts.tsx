@@ -13,6 +13,8 @@ export const ANTIGRAVITY_NOTE: TranslationKey = 'Accounts.antigravity_note';
 export const VIBE_NOTE: TranslationKey = 'Accounts.vibe_note';
 export const CODEBUDDY_NOTE: TranslationKey = 'Accounts.codebuddy_note';
 export const MINIMAX_NOTE: TranslationKey = 'Accounts.minimax_note';
+export const MUSE_NOTE: TranslationKey = 'Accounts.muse_note';
+export const FREEBUFF_NOTE: TranslationKey = 'Accounts.freebuff_note';
 export const CLAUDE_NOTE: TranslationKey = 'Accounts.claude_note';
 export const CODEX_NOTE: TranslationKey = 'Accounts.codex_note';
 export const OPENCODE_WARNING: TranslationKey = 'Accounts.opencode_warning';
@@ -143,6 +145,8 @@ const SIGN_INS: Record<SignInWhich, { name: string; button: TranslationKey }> = 
   vibe: { name: 'Mistral Vibe', button: 'Accounts.sign_in_mistral' },
   codebuddy: { name: 'CodeBuddy', button: 'Accounts.sign_in_codebuddy' },
   minimax: { name: 'MiniMax Code', button: 'Accounts.sign_in_minimax' },
+  muse: { name: 'Muse Code', button: 'Accounts.sign_in_muse' },
+  freebuff: { name: 'Freebuff', button: 'Accounts.sign_in_freebuff' },
   codex: { name: 'Codex', button: 'Accounts.sign_in_chatgpt' },
   claude: { name: 'Claude Code', button: 'Accounts.sign_in_claude' },
   opencode: { name: 'OpenCode', button: 'Accounts.sign_in_opencode' },
@@ -150,7 +154,10 @@ const SIGN_INS: Record<SignInWhich, { name: string; button: TranslationKey }> = 
   hermes: { name: 'Hermes', button: 'Accounts.sign_in_nous' },
 };
 
-export type SignInWhich = 'copilot' | 'devin' | 'kiro' | 'antigravity' | 'vibe' | 'codebuddy' | 'minimax' | 'codex' | 'claude' | 'opencode' | 'grok' | 'hermes';
+export type SignInWhich = 'copilot' | 'devin' | 'kiro' | 'antigravity' | 'vibe' | 'codebuddy' | 'minimax' | 'muse' | 'freebuff' | 'codex' | 'claude' | 'opencode' | 'grok' | 'hermes';
+
+export const isSignInWhich = (id: string): id is SignInWhich => id in SIGN_INS;
+export const signInName = (which: SignInWhich) => SIGN_INS[which].name;
 
 /** The sign-in button, or the code and the download's progress while it's going on. */
 export function SignInEntry({ which, compact = false }: { which: SignInWhich; compact?: boolean }) {
@@ -160,14 +167,16 @@ export function SignInEntry({ which, compact = false }: { which: SignInWhich; co
   const error = login[`${which}Error`];
   const { name, button } = SIGN_INS[which];
   if (!s) {
+    const found = login.found.includes(which);
     return (
       <div className="stack">
+        {found && <button type="button" className={compact ? 'button compact primary' : 'button primary wide'} onClick={() => act('useFoundLogin', { which })}>{t('Accounts.use_pc_login')}</button>}
         <button type="button" className={compact ? 'button compact' : 'button wide'} onClick={() => act('signIn', { which })}>{t(button)}</button>
         {error && <div className="red small">{error}</div>}
       </div>
     );
   }
-  const line = (which === 'opencode' || which === 'grok' || which === 'hermes') && s.code ? t('Accounts.approve_code')
+  const line = (which === 'opencode' || which === 'grok' || which === 'hermes' || which === 'muse') && s.code ? t('Accounts.approve_code')
     : which === 'hermes' ? t('Accounts.contacting_nous')
     : s.installed ? t('Accounts.name_installed', { name })
     : s.waiting ? t('Accounts.finish_browser_sign_in')
@@ -178,7 +187,7 @@ export function SignInEntry({ which, compact = false }: { which: SignInWhich; co
       {s.code ? (
         <>
           <div className="sign-in-code">{s.code}</div>
-          <div className="small dim">{t('Accounts.enter_code', { site: which === 'opencode' ? 'OpenCode' : which === 'grok' ? 'xAI' : which === 'hermes' ? 'Nous Portal' : 'GitHub' })}</div>
+          <div className="small dim">{t('Accounts.enter_code', { site: which === 'opencode' ? 'OpenCode' : which === 'grok' ? 'xAI' : which === 'hermes' ? 'Nous Portal' : which === 'muse' ? 'Meta' : 'GitHub' })}</div>
           {s.url && <Link href={s.url} className="small">{t('Accounts.open_page_again')}</Link>}
         </>
       ) : <Spinner />}
@@ -196,7 +205,9 @@ export function SetupSquares({ which }: { which: SignInWhich }) {
   if (login[which]) return <SignInEntry which={which} />;
   const d = login.downloads[which];
   const error = login.downloadErrors[which] ?? login[`${which}Error`];
-  const download = which !== 'hermes' && !login.installed.includes(which);
+  const found = login.found.includes(which);
+  // Using the PC's login downloads the CLI too.
+  const download = which !== 'hermes' && !found && !login.installed.includes(which);
   return (
     <div className="stack">
       <div className="setup-squares">
@@ -205,7 +216,8 @@ export function SetupSquares({ which }: { which: SignInWhich }) {
             <span className="square-progress"><Spinner size={18} />{d.total > 0 ? `${Math.floor((d.done * 100) / d.total)}%` : ''}</span>
           </button>
         ) : download && <button type="button" className="button square" onClick={() => act('download', { which })}><Icon name="download" size={36} />{t('Accounts.download')}</button>}
-        <button type="button" className="button square primary" onClick={() => act('signIn', { which })}><Icon name="user" size={36} />{t('Accounts.login')}</button>
+        {found && <button type="button" className="button square primary" onClick={() => act('useFoundLogin', { which })}><Icon name="desktop" size={36} />{t('Accounts.use_pc_login')}</button>}
+        <button type="button" className={found ? 'button square' : 'button square primary'} onClick={() => act('signIn', { which })}><Icon name="user" size={36} />{t('Accounts.login')}</button>
       </div>
       {error && <div className="red small">{error}</div>}
     </div>
@@ -320,7 +332,7 @@ export function letterIcon(name: string): string {
 /** Whether an unlinked provider is Free or Paid. */
 export function providerStatus(id: string): 'Free' | 'Paid' | 'Your own' {
   if (id === CUSTOM_NEW) return 'Your own';
-  return ['claude', 'devin', 'grok', 'deepseek'].includes(id) ? 'Paid' : 'Free';
+  return ['claude', 'devin', 'grok', 'deepseek', 'muse'].includes(id) ? 'Paid' : 'Free';
 }
 
 /** The text shown for a providerStatus() value (which is compared in English in the logic). */
@@ -507,7 +519,7 @@ export function AdditionalEntry({ id, keyFirst = false }: { id: string; keyFirst
         : <button type="button" className="button wide" onClick={() => act('linkAdditional', { id: a.id, key: null })}>{t('Accounts.use_for_free', { name: a.name })}</button>}
       {keyFirst && a.needsKey && note}
       {!keyFirst && <KeyNote id={a.id} />}
-      <div className="small dim">{t(AGENT_ONLY_NOTE)}</div>
+      {a.needsKey && <div className="small dim">{t(AGENT_ONLY_NOTE)}</div>}
     </>
   );
 }

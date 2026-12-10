@@ -4,7 +4,7 @@
 //! runs while they install.
 
 use crate::tools::{kill_tree, no_window};
-use std::io::{BufRead, BufReader, Read};
+use std::io::Read;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -196,13 +196,6 @@ impl Agent {
     }
 }
 
-/// The first web address in a line of a login's output.
-fn url_in(line: &str) -> Option<String> {
-    let start = line.find("https://")?;
-    let url: String = line[start..].chars().take_while(|c| !c.is_whitespace() && !matches!(c, '"' | '\'' | ')' | '>' | '<')).collect();
-    Some(url.trim_end_matches(['.', ',']).to_string())
-}
-
 /// Installs an agent, then runs its login, which opens the browser, unless it's signed in already. The page it opens is
 /// passed on too, in case the browser didn't open.
 pub fn sign_in(name: &'static str, ensure: fn(&mut dyn FnMut(u64, u64)) -> Result<(), String>, signed_in: fn() -> bool, login: fn() -> Command, cancel: Arc<AtomicBool>, send: impl Fn(Update) + Clone + Send + 'static) {
@@ -222,23 +215,14 @@ pub fn sign_in(name: &'static str, ensure: fn(&mut dyn FnMut(u64, u64)) -> Resul
             no_window(&mut c);
             let mut child = c.spawn().map_err(|e| format!("Couldn't start {name}: {e}"))?;
             let _input = child.stdin.take();
-            let found = Arc::new(AtomicBool::new(false));
-            let readers: Vec<Box<dyn Read + Send>> = [child.stdout.take().map(|o| Box::new(o) as Box<dyn Read + Send>), child.stderr.take().map(|e| Box::new(e) as Box<dyn Read + Send>)].into_iter().flatten().collect();
-            for out in readers {
-                let (told, found) = (send.clone(), found.clone());
-                std::thread::spawn(move || {
-                    for line in BufReader::new(out).lines() {
-                        let Ok(line) = line else { break };
-                        if let Some(url) = url_in(&line) {
-                            if !found.swap(true, Ordering::Relaxed) {
-                                told(Update::Waiting(Some(url)));
-                            }
-                        }
-                    }
-                });
+            let page: crate::acp::Page = Default::default();
+            for out in [child.stdout.take().map(|o| Box::new(o) as Box<dyn Read + Send>), child.stderr.take().map(|e| Box::new(e) as Box<dyn Read + Send>)].into_iter().flatten() {
+                crate::acp::watch_pages(out, page.clone());
             }
+            let mut told = None;
             let deadline = Instant::now() + Duration::from_secs(600);
             let result = loop {
+                crate::acp::tell_page(&page, &mut told, &|url| send(Update::Waiting(Some(url))));
                 if cancel.load(Ordering::Relaxed) {
                     break Err(String::new());
                 }
@@ -299,6 +283,8 @@ mod tests {
 
     #[test]
     fn the_login_page_is_found() {
+        use crate::acp::url_in;
+        assert_eq!(url_in("Open this URL: \u{1b}[1mhttps://view.awsapps.com/start/#/device?user_code=AB-CD\u{1b}[0m").as_deref(), Some("https://view.awsapps.com/start/#/device?user_code=AB-CD"));
         assert_eq!(url_in("If your browser did not open, navigate to this URL to authenticate: https://auth.openai.com/oauth/authorize?a=1&b=2").as_deref(), Some("https://auth.openai.com/oauth/authorize?a=1&b=2"));
         assert_eq!(url_in("Browser didn't open? Use the url below to sign in (c to copy)\n").as_deref(), None);
         assert_eq!(url_in("  https://claude.ai/oauth/authorize?code=true.").as_deref(), Some("https://claude.ai/oauth/authorize?code=true"));

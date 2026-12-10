@@ -42,12 +42,63 @@ function HomePrompt() {
   return (
     <section className="home-prompt">
       <div className="home-prompt-head">
-        <p className="home-greeting">{t(greeting)}{username && <>, <em>{username}</em></>}</p>
+        <GreetingLine greeting={t(greeting)} username={username} />
       </div>
       <div className="home-prompt-box">
         <CodePrompt />
       </div>
     </section>
+  );
+}
+
+/** The name Home greets with, picked by clicking it. Only Home's greeting uses it: the account's username stays as is. */
+const NAME_KEY = 'scout.displayName';
+
+function readName(): string | null {
+  try { return localStorage.getItem(NAME_KEY) || null; } catch { return null; }
+}
+
+/** "Howdy, name". Clicking the name turns it into a box: Enter or leaving it saves, Escape cancels, and an empty box
+ *  goes back to the account's username. */
+function GreetingLine({ greeting, username }: { greeting: string; username: string | null }) {
+  const { t } = useTranslation();
+  const [custom, setCustom] = useState(readName);
+  const [draft, setDraft] = useState<string | null>(null);
+  const name = custom ?? username;
+  if (!name) return <p className="home-greeting">{greeting}</p>;
+  const save = () => {
+    if (draft === null) return;
+    const next = draft.trim().slice(0, 40);
+    const own = next && next !== username ? next : null;
+    try { own ? localStorage.setItem(NAME_KEY, own) : localStorage.removeItem(NAME_KEY); } catch { /* not saved */ }
+    setCustom(own);
+    setDraft(null);
+  };
+  return (
+    <p className="home-greeting">
+      {greeting},{' '}
+      {draft === null ? (
+        <button type="button" className="home-name" title={t('Home.change_name')} onClick={() => setDraft(name)}>
+          <em>{name}</em>
+        </button>
+      ) : (
+        <input
+          className="home-name-input"
+          aria-label={t('Home.change_name')}
+          autoFocus
+          onFocus={(e) => e.currentTarget.select()}
+          value={draft}
+          maxLength={40}
+          size={Math.max(draft.length, 3)}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={save}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.currentTarget.blur();
+            else if (e.key === 'Escape') setDraft(null);
+          }}
+        />
+      )}
+    </p>
   );
 }
 

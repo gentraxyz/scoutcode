@@ -3,17 +3,20 @@ import { accountLabel, act, invoke, money, restartBlocker, num, openExternal, pa
 import { closeGame } from './Games';
 import { closeMusic } from './Music';
 import { AgentRouterPanel, ModelList } from './ModelMenu';
-import { ProviderQuotas } from './Quota';
+import { ProviderQuotas, SessionForecast } from './Quota';
 import { AdditionalKey, KeyNote, statusLabel, CUSTOM_NEW, CUSTOM_NOTE, CustomProviderDetails, CustomProviderForm, BrowserEntry, CLAUDE_NOTE, CODEX_NOTE, COPILOT_NOTE, DEVIN_NOTE, GROK_NOTE, GUEST_NOTE, GrokEntry, GuestEntry, GrokKeyEntry, HERMES_NOTE, HermesEntry, HermesKeyEntry, KIRO_NOTE, ANTIGRAVITY_NOTE, VIBE_NOTE, CODEBUDDY_NOTE, MINIMAX_NOTE, MUSE_NOTE, FREEBUFF_NOTE, KeyField, NvidiaEntry, logo, OPENCODE_NOTE, OpencodeEntry, providerStatus, SignInEntry } from './Accounts';
 import { ui, useCore, useUi, useView, type SettingsTab } from './store';
 import { themeName, themeNote, BACKGROUNDS, ELEMENTS, MATERIALS, getMaterialError, setTheme, useTheme } from './theme';
 import { LOGOS, logoName, ScoutLogo, logoSvg } from './logo';
 import { ClaudeSetup } from './ClaudeSetup';
+import { openCli } from './DockTabs';
+import { setHideFreebuffAds, useHideFreebuffAds } from './FreebuffAds';
 import { AgentSettings } from './agent/Agent';
 import { AppIcon } from './agent/ConnectApps';
 import { LocalSetup, localStatus } from './Local';
 import { HIDEABLE, HIDEABLE_NAME, hideableWhere, showAllUi, showUi, useHidden } from './Hideable';
 import { isFull, setUiLanguage, useUiLanguage, useTranslation, t, SUPPORTED_LANGUAGES, type TranslationKey } from './i18n';
+import { ErrorText } from './Offline';
 import { CodeBlock, CopyButton, Icon, Link, SectionLabel, Select, Spinner, Toggle } from './widgets';
 import { ErrorBoundary } from './ErrorBoundary';
 import { useTpm, verifyWithTpm } from './TpmPrompt';
@@ -22,7 +25,7 @@ const TABS: { id: SettingsTab; title: TranslationKey; icon: string; group: strin
   { id: 'appearance', title: 'Settings.tab_appearance' as TranslationKey, icon: 'palette', group: 'General', keywords: 'appearance theme themes colors colours background dark black midnight forest mocha plum buttons look style language interface translation logo material glass mica hidden games game 2048 chess flappy bird scout dash runner play fun waiting music mp3 soundcloud audio song player' },
   { id: 'preferences', title: 'Settings.tab_preferences' as TranslationKey, icon: 'sliders', group: 'General', keywords: 'preferences notifications alerts taskbar flash toast windows attention discord rich presence profile status share activity explore explorer sub-agent subagent search research free qwen save plan tokens limits cheaper scoutmote remote control browser web phone away online computer pc privacy analytics telemetry usage data tracking posthog statistics opt out close closing quit exit confirm ask language reply replies responses russian english' },
   { id: 'agents', title: 'Settings.tab_agents' as TranslationKey, icon: 'chat', group: 'General', keywords: 'agents agent local access commands pc computer auto accept approve ask browser openrouter key memory epsilon' },
-  { id: 'providers', title: 'Settings.tab_providers' as TranslationKey, icon: 'layers', group: 'Models', keywords: 'providers link unlink connect sign in sign out key claude code codex chatgpt anthropic openai copilot github openrouter nvidia opencode grok xai hermes nous devin kiro antigravity google gemini mistral vibe devstral codebuddy tencent minimax mcode muse meta spark freebuff codebuff kilo models local llama llama.cpp gguf gpu offload offline ollama tools small model chatbots chatbot web connector link mcp claude.ai cursor claude desktop' },
+  { id: 'providers', title: 'Settings.tab_providers' as TranslationKey, icon: 'layers', group: 'Models', keywords: 'providers link unlink connect sign in sign out key claude code codex chatgpt anthropic openai copilot github openrouter nvidia opencode grok xai hermes nous devin kiro antigravity google gemini mistral vibe devstral codebuddy tencent minimax mcode muse meta spark freebuff codebuff command code commandcode cmd langbase kilo models local llama llama.cpp gguf gpu offload offline ollama tools small model chatbots chatbot web connector link mcp claude.ai cursor claude desktop' },
   { id: 'router', title: 'Settings.tab_router' as TranslationKey, icon: 'route', group: 'Models', keywords: 'custom agents agent router routing route fallback fallbacks backup fails failed error retry jev rate limit 429 provider models intelligence tier' },
   { id: 'skills', title: 'Settings.tab_skills' as TranslationKey, icon: 'file', group: 'Tools', keywords: 'skills upload directory skills.sh install instructions @ mention' },
   { id: 'mcp', title: 'Settings.tab_mcp' as TranslationKey, icon: 'terminal', group: 'Tools', keywords: 'mcp servers custom tools connect add command url http stdio integrations roblox studio blender luau 3d obsidian vault notes markdown meshy 3d models figma design sfxmint sound effects sfx audio supabase database postgres sql connector' },
@@ -745,6 +748,7 @@ function Usage() {
     <>
       <Heading title={t('Settings.usage')} sub={t('Settings.usage_sub')} />
       <UsageLimits />
+      <SessionForecast />
       <ProviderQuotas />
       {log && (
         <div className="stack usage-log">
@@ -863,7 +867,17 @@ function OpenRouterKeys() {
   );
 }
 
-type OwnWhich = 'copilot' | 'devin' | 'kiro' | 'antigravity' | 'vibe' | 'codebuddy' | 'minimax' | 'muse' | 'freebuff' | 'codex' | 'claude';
+function HideFreebuffAds() {
+  const { t } = useTranslation();
+  const on = useHideFreebuffAds();
+  return (
+    <SettingRow title={t('Accounts.hide_cli_ads')} sub={t('Accounts.hide_cli_ads_sub')}>
+      <Toggle label={t('Accounts.hide_cli_ads')} on={on} onChange={setHideFreebuffAds} />
+    </SettingRow>
+  );
+}
+
+type OwnWhich = 'copilot' | 'devin' | 'kiro' | 'antigravity' | 'vibe' | 'codebuddy' | 'minimax' | 'muse' | 'codex' | 'claude';
 
 function OwnAccount({ which, title, note, who, planText, planUrl }: { which: OwnWhich; title: string; note: string; who: string | null; planText: string; planUrl: string }) {
   const { t } = useTranslation();
@@ -1061,7 +1075,18 @@ function Providers() {
     own('codebuddy', 'CodeBuddy', t(CODEBUDDY_NOTE), cfg.codebuddy, t('Settings.see_codebuddy_plans')),
     own('minimax', 'MiniMax Code', t(MINIMAX_NOTE), cfg.minimax, t('Settings.see_minimax_plans')),
     own('muse', 'Muse Code', t(MUSE_NOTE), cfg.muse, t('Settings.see_muse_plans')),
-    own('freebuff', 'Freebuff', t(FREEBUFF_NOTE), cfg.freebuff, t('Settings.see_freebuff_plans')),
+    {
+      id: 'freebuff', name: 'Freebuff', linked: false, status: statusLabel(providerStatus('freebuff')),
+      body: (
+        <>
+          <p className="small dim">{t(FREEBUFF_NOTE)}</p>
+          <SettingRow title={t('Accounts.use_via_cli')} sub={t('Accounts.use_via_cli_sub', { name: 'Freebuff' })}>
+            <button type="button" className="button" onClick={() => { ui.set({ settings: null }); openCli('freebuff'); }}>{t('Accounts.open_cli')}</button>
+          </SettingRow>
+          <HideFreebuffAds />
+        </>
+      ),
+    },
     ...additionalProviders.map((a): ProviderEntry => {
       const l = cfg.additional.find((x) => x.id === a.id);
       if (a.custom) {
@@ -1215,13 +1240,13 @@ function Step({ n, children }: { n: number; children: ReactNode }) {
 
 type AppId = McpIntegration['id'];
 /** What Settings says about each app. `full`: its first button does everything Scout can, unlike only adding the server.
- *  `site`: where its icon comes from. */
-const MCP_APPS: Record<AppId, { about: TranslationKey; site: string; missing?: TranslationKey; unsupported?: TranslationKey; autoNote?: TranslationKey; full: boolean }> = {
+ *  `site`: where its icon comes from. `paid`: it only works on a paid plan of the app. */
+const MCP_APPS: Record<AppId, { about: TranslationKey; site: string; missing?: TranslationKey; unsupported?: TranslationKey; autoNote?: TranslationKey; full: boolean; paid?: boolean }> = {
   roblox: { about: 'Settings.mcpi_roblox_about', site: 'https://create.roblox.com', missing: 'Settings.mcpi_roblox_missing', unsupported: 'Settings.mcpi_unsupported', full: false },
   blender: { about: 'Settings.mcpi_blender_about', site: 'https://www.blender.org', autoNote: 'Settings.mcpi_blender_auto_note', full: true },
   obsidian: { about: 'Settings.mcpi_obsidian_about', site: 'https://obsidian.md', missing: 'Settings.mcpi_obsidian_missing', autoNote: 'Settings.mcpi_obsidian_auto_note', full: true },
   meshy: { about: 'Settings.mcpi_meshy_about', site: 'https://www.meshy.ai', full: false },
-  figma: { about: 'Settings.mcpi_figma_about', site: 'https://www.figma.com', missing: 'Settings.mcpi_figma_missing', unsupported: 'Settings.mcpi_figma_unsupported', full: false },
+  figma: { about: 'Settings.mcpi_figma_about', site: 'https://www.figma.com', missing: 'Settings.mcpi_figma_missing', unsupported: 'Settings.mcpi_figma_unsupported', full: false, paid: true },
   sfxmint: { about: 'Settings.mcpi_sfxmint_about', site: 'https://sfxmint.com', full: false },
   supabase: { about: 'Settings.mcpi_supabase_about', site: 'https://supabase.com', full: false },
 };
@@ -1344,7 +1369,7 @@ function McpApps({ servers }: { servers: McpServer[] }) {
               <div className="mcp-tile-head">
                 <AppIcon id={a.id} name={name} site={app.site} size={36} />
                 <div className="grow min0">
-                  <div className="setting-title">{name}</div>
+                  <div className="setting-title">{name}{app.paid && <> <span className="badge paid">{t('Accounts.status_paid')}</span></>}</div>
                   <div className={`tiny ${server?.state === 'ready' ? 'green' : server?.state === 'failed' ? 'red' : 'dim'}`}>{busy === a.id ? t('Settings.mcpi_working') : state(a)}</div>
                 </div>
               </div>
@@ -1421,13 +1446,13 @@ function Mcp() {
               <button type="button" className="button primary" onClick={() => invoke('mcp_save', { form }).then(() => setForm(null), (e) => setFormError(String(e)))}>{t('Settings.save_connect')}</button>
               <button type="button" className="button ghost" onClick={() => setForm(null)}>{t('Settings.cancel')}</button>
             </div>
-            {formError && <div className="small red">{formError}</div>}
+            {formError && <ErrorText text={formError} />}
           </div>
         )}
       </section>
       <McpApps servers={servers} />
       <Part title={t('Settings.mcpi_other')} sub="" icon="terminal" />
-      {error && <div className="small red">{error}</div>}
+      {error && <ErrorText text={error} />}
       {servers.length === 0 && <p className="small dim">{t('Settings.none_yet')}</p>}
       {servers.map((s) => (
         <div key={s.name} className="stack">

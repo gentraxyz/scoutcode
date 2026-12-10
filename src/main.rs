@@ -31,11 +31,12 @@ mod vibe;
 mod codebuddy;
 mod minimax;
 mod muse;
+mod commandcode;
 mod freebuff;
-mod freebuff_acp;
 mod local;
 mod logs;
 mod diff;
+mod efforts;
 mod title;
 mod dock;
 mod folders;
@@ -60,7 +61,6 @@ mod prompt;
 mod remote;
 mod scout_pages;
 mod session;
-mod shortcut_icon;
 mod single_instance;
 mod skills;
 mod tools;
@@ -111,11 +111,6 @@ fn main() {
         explore::serve_stdio(&args[1..]);
         return;
     }
-    // Freebuff's terminal UI, driven as an ACP server (see freebuff_acp.rs).
-    if args.first().is_some_and(|a| a == "freebuff-acp") {
-        freebuff_acp::serve(&args[1..]);
-        return;
-    }
     // The elevated half of verifying with the TPM (see tpm.rs).
     if args.first().is_some_and(|a| a == "tpm-helper") {
         if let Some(dir) = args.get(1) {
@@ -148,7 +143,6 @@ fn main() {
             let core = Arc::new(Mutex::new(core::Core::new(app.handle().clone(), tx, waker::Waker::new(wake_tx))));
             app.manage(core.clone());
             std::thread::Builder::new().name("scout-pump".into()).spawn(move || core::pump(core, rx, wake_rx))?;
-            std::thread::spawn(shortcut_icon::restore);
             WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
                 .title("Scout")
                 .inner_size(1180.0, 780.0)

@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from 'react';
 import { accountLabel, act, invoke, tokens, type AgentRouteStep, type AgentRouter, type HomeModel, type Model, type ModelRef } from './api';
-import { AdditionalEntry, KeyNote, statusLabel, AGENT_ONLY_NOTE, BrowserEntry, GrokEntry, GUEST_NOTE, GuestEntry, HERMES_WARNING, HermesKeyEntry, KeyField, logo, NvidiaEntry, OPENCODE_WARNING, providerStatus, SetupSquares, SignInEntry } from './Accounts';
+import { AdditionalEntry, KeyNote, statusLabel, AGENT_ONLY_NOTE, BrowserEntry, FREEBUFF_NOTE, GrokEntry, GUEST_NOTE, GuestEntry, HERMES_WARNING, HermesKeyEntry, KeyField, logo, NvidiaEntry, OPENCODE_WARNING, providerStatus, SetupSquares, SignInEntry } from './Accounts';
 import { ChatbotPage, CHATBOT_ONLY_PAGES, isBotPage } from './Chatbots';
+import { openCli } from './DockTabs';
+import { setHideFreebuffAds, useHideFreebuffAds } from './FreebuffAds';
 import { LocalSetup } from './Local';
 import { homeIcon, makerLogo, makerOf, MAKERS, NO_ICON, suggestIcons, type Maker } from './makers';
 import { createPortal } from 'react-dom';
@@ -11,6 +13,7 @@ import { core, ui, useCore, useView } from './store';
 import { Icon, IconButton, Link, Popover, Select, Switch } from './widgets';
 import scoutLogo from '../../assets/icon.png';
 import { t, useTranslation, type TranslationKey } from './i18n';
+import { ErrorText } from './Offline';
 
 /** One row per model and place it runs. A model both serve is listed under each, under the id that provider knows it by. */
 type ModelRow = { key: string; provider: string; name: string; star: string; model: Model };
@@ -39,7 +42,6 @@ export function allRows(models: Model[]): ModelRow[] {
   add((m) => (m.codebuddyId ? 'codebuddy' : null), (m) => m.id);
   add((m) => (m.minimaxId ? 'minimax' : null), (m) => m.id);
   add((m) => (m.museId ? 'muse' : null), (m) => m.id);
-  add((m) => (m.freebuffId ? 'freebuff' : null), (m) => m.id);
   add((m) => (m.grokId ? 'grok' : null), (m) => m.id);
   add((m) => (m.hermesId ? 'hermes' : null), (m) => m.id);
   add((m) => (m.id.startsWith('local/') ? 'local' : null), (m) => m.id);
@@ -235,7 +237,7 @@ export function useTabAccess(picking = false) {
   // Home's models and custom agents can't be handed to a picker: they're run here, through several providers.
   // A provider of the user's own that they removed may still be on a saved rail.
   const shownTab = (t: Tab) => (!picking || (t !== 'home' && !CHATBOT_ONLY_PAGES.includes(t))) && (!isApiTab(t) || additionalProviders.some((a) => a.id === t));
-  const signedIn = (t: Tab): boolean => isApiTab(t) ? apiLinked(t) : { scoutcode: cfg.hasKey || cfg.guest, openrouter: cfg.openrouterKeys.length > 0, nvidia: cfg.nvidiaKey !== null, opencode: cfg.opencode, copilot: cfg.copilot, devin: cfg.devin, kiro: cfg.kiro, antigravity: cfg.antigravity, vibe: cfg.vibe, codebuddy: cfg.codebuddy, minimax: cfg.minimax, muse: cfg.muse, freebuff: cfg.freebuff, codex: cfg.codex, claude: cfg.claude, grok: cfg.grokSignedIn || cfg.grokKey !== null, hermes: cfg.hermesSignedIn || cfg.hermesKey !== null, local: cfg.local.models.length > 0, home: true, kilo: true, chatbots: link.on }[t];
+  const signedIn = (t: Tab): boolean => isApiTab(t) ? apiLinked(t) : { scoutcode: cfg.hasKey || cfg.guest, openrouter: cfg.openrouterKeys.length > 0, nvidia: cfg.nvidiaKey !== null, opencode: cfg.opencode, copilot: cfg.copilot, devin: cfg.devin, kiro: cfg.kiro, antigravity: cfg.antigravity, vibe: cfg.vibe, codebuddy: cfg.codebuddy, minimax: cfg.minimax, muse: cfg.muse, freebuff: true, codex: cfg.codex, claude: cfg.claude, grok: cfg.grokSignedIn || cfg.grokKey !== null, hermes: cfg.hermesSignedIn || cfg.hermesKey !== null, local: cfg.local.models.length > 0, home: true, kilo: true, chatbots: link.on }[t];
   return { shownTab, signedIn };
 }
 
@@ -246,9 +248,23 @@ const EFFORT_KEYS: Record<string, TranslationKey> = {
   low: 'ModelMenu.effort_low',
   medium: 'ModelMenu.effort_medium',
   high: 'ModelMenu.effort_high',
+  minimal: 'ModelMenu.effort_minimal',
+  xhigh: 'ModelMenu.effort_xhigh',
+  max: 'ModelMenu.effort_max',
 };
-/** An effort level's name in the interface language. Any other level is just capitalised. */
-const effortLabel = (e: string, tr: (key: TranslationKey) => string) => (EFFORT_KEYS[e] ? tr(EFFORT_KEYS[e]) : capital(e));
+/** An effort level's name in the interface language; one Scout doesn't know goes by the name its CLI gave, else capitalised. */
+const effortLabel = (e: string, tr: (key: TranslationKey) => string, named = '') => (EFFORT_KEYS[e] ? tr(EFFORT_KEYS[e]) : named || capital(e));
+
+/** The chosen model's effort levels, the one the user's pick comes to there, and its name. `name` is null when the
+ *  model takes no effort at all, so there's nothing to show. */
+function useEffort() {
+  const { t } = useTranslation();
+  const levels = useView('effortLevels') ?? [];
+  const now = useView('effortNow');
+  const level = levels.find((l) => l.value === now);
+  const name = !levels.length ? null : now ? effortLabel(now, t, level?.name) : t('ModelMenu.effort_default');
+  return { levels, now, name };
+}
 
 /** What the details panel is about: the model row, Home model or Agent Router under the pointer, else the one in use. */
 type Hover = { row?: ModelRow; router?: AgentRouter; home?: HomeModel };
@@ -270,31 +286,48 @@ function costTiles(r: ModelRow): [string, string, string][] | null {
   return cost ? [[t('ModelMenu.price'), cost, '']] : m.tier ? [[t('ModelMenu.price'), '$'.repeat(m.tier), '']] : null;
 }
 
-/** The reasoning effort, as a slider along the bottom of the menu with a stop for each level. */
+/** The reasoning effort, as a slider along the bottom of the menu with a stop for each level the chosen model has (each
+ *  provider and model has its own). Left out for a model that takes none. Picking a level is the user's wish for every
+ *  model: another runs on the nearest it has (see gui/src/efforts.rs). */
 function EffortSlider() {
   const { t } = useTranslation();
-  const effort = useView('effort');
-  const efforts = useCore((s) => s.statics.efforts);
-  const at = Math.max(0, efforts.indexOf(effort));
-  const last = Math.max(1, efforts.length - 1);
+  const { levels, now, name } = useEffort();
+  if (!name) return null;
+  // Left to its own default (a level it doesn't have, such as None on a model that can't turn it off): nothing lit.
+  const at = levels.findIndex((l) => l.value === now);
+  const last = Math.max(1, levels.length - 1);
+  if (levels.length === 1) {
+    return (
+      <div className="effort-slider">
+        <div className="row">
+          <span className="small grow">{t('ModelMenu.reasoning_effort')}</span>
+          <span className="small strong">{effortLabel(levels[0].value, t, levels[0].name)}</span>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="effort-slider">
       <div className="row">
         <span className="small grow">{t('ModelMenu.reasoning_effort')}</span>
-        <span className="small strong">{effortLabel(effort, t)}</span>
+        <span className="small strong">{name}</span>
       </div>
-      <div className="effort-track" style={{ '--at': at / last } as CSSProperties}>
-        <span className="effort-fill" />
-        {efforts.map((e, i) => <span key={e} className={`effort-stop ${i <= at ? 'on' : ''}`} style={{ '--i': i / last } as CSSProperties} />)}
+      <div className="effort-track" style={{ '--at': Math.max(0, at) / last } as CSSProperties}>
+        {at >= 0 && <span className="effort-fill" />}
+        {levels.map((l, i) => (
+          <span key={l.value} className={`effort-stop ${at >= 0 && i <= at ? 'on' : ''}`} style={{ '--i': i / last } as CSSProperties} title={effortLabel(l.value, t, l.name)} />
+        ))}
         <input
           type="range"
           min={0}
-          max={efforts.length - 1}
+          max={levels.length - 1}
           step={1}
-          value={at}
+          value={Math.max(0, at)}
           aria-label={t('ModelMenu.reasoning_effort')}
-          aria-valuetext={effortLabel(effort, t)}
-          onChange={(e) => act('setEffort', { effort: efforts[Number(e.target.value)] })}
+          aria-valuetext={name}
+          onChange={(e) => act('setEffort', { effort: levels[Number(e.target.value)].value })}
+          // At its default nothing is picked, so a click on the first stop (no change) still picks it.
+          onPointerUp={(e) => at < 0 && act('setEffort', { effort: levels[Number(e.currentTarget.value)].value })}
         />
       </div>
     </div>
@@ -304,10 +337,10 @@ function EffortSlider() {
 /** The details of the row under the pointer, in a hover card beside the menu: the pin and the model's details are in it. */
 function ModelCard({ hover, pinned, picking, onOrder }: { hover: Hover; pinned: boolean; picking: boolean; onOrder?: (id: string) => void }) {
   const { t } = useTranslation();
-  const effort = useView('effort');
+  const { name: effort } = useEffort();
   const models = useCore((s) => s.models);
   const frame = { className: 'model-info' };
-  const effortName = !picking && <span className="chip-effort"> {effortLabel(effort, t)}</span>;
+  const effortName = !picking && effort && <span className="chip-effort"> {effort}</span>;
   if (hover.router) {
     return (
       <div {...frame}>
@@ -398,7 +431,6 @@ function ModelCard({ hover, pinned, picking, onOrder }: { hover: Hover; pinned: 
         </>
       )}
       {stats.filter(([, v]) => v).map(([k, v]) => <div key={k} className="stat-row"><span className="small dim">{k}</span><span className="small">{v}</span></div>)}
-      {m.available === false && <div className="small red">{t('ModelMenu.unavailable')}</div>}
     </div>
   );
 }
@@ -415,16 +447,10 @@ function AccountSwitch({ label, options, at, onPick }: { label: string; options:
   );
 }
 
-/**
- * Whether a provider's models only run inside a custom agent: OpenRouter's and each additional provider's that runs on
- * the user's key. A free tier linked with no key (OVH Cloud) lists its models to pick like any other.
- */
-export function isAgentOnly(provider: string, additionalProviders: { id: string; needsKey: boolean }[], linked: { id: string; masked: string | null }[]): boolean {
-  const freeTier = additionalProviders.some((a) => a.id === provider && !a.needsKey) && linked.some((l) => l.id === provider && !l.masked);
-  return provider === 'openrouter' || (additionalProviders.some((a) => a.id === provider) && !freeTier);
-}
+/** Whether a provider's models only run inside a custom agent: OpenRouter's. API-key providers list theirs to pick. */
+export const isAgentOnly = (provider: string): boolean => provider === 'openrouter';
 
-/** What a linked OpenRouter or additional provider page shows instead of its models: they go in a custom agent. */
+/** What a linked OpenRouter page shows instead of its models: they go in a custom agent. */
 function AgentOnlyNote({ tab, onOpen }: { tab: Tab; onOpen?: () => void }) {
   const { t } = useTranslation();
   const name = tabName(tab);
@@ -435,6 +461,27 @@ function AgentOnlyNote({ tab, onOpen }: { tab: Tab; onOpen?: () => void }) {
         {t('ModelMenu.models_of', { name })} {t('ModelMenu.agent_only_body')} {name} {t('ModelMenu.under')} <b>{t('ModelMenu.add_to_route')}</b>.
       </div>
       {onOpen && <div><button type="button" className="button compact primary" onClick={onOpen}>{t('ModelMenu.open_custom_agents')}</button></div>}
+    </div>
+  );
+}
+
+/** Freebuff's page: Scout runs no models on it, it only opens Freebuff's own terminal app in the panel. */
+function FreebuffPage({ close }: { close: () => void }) {
+  const { t } = useTranslation();
+  const hideAds = useHideFreebuffAds();
+  return (
+    <div className="card-note stack">
+      <div className="small dim">{t(FREEBUFF_NOTE)}</div>
+      <button type="button" className="button primary wide" onClick={() => { close(); openCli('freebuff'); }}>
+        <Icon name="terminal" size={14} />{t('Accounts.open_freebuff')}
+      </button>
+      <div className="row">
+        <div className="grow min0">
+          <div className="small strong">{t('Accounts.hide_cli_ads')}</div>
+          <div className="tiny dim">{t('Accounts.hide_cli_ads_sub')}</div>
+        </div>
+        <Switch label={t('Accounts.hide_cli_ads')} on={hideAds} onChange={setHideFreebuffAds} />
+      </div>
     </div>
   );
 }
@@ -484,7 +531,7 @@ function SignedOut({ tab, bare = false, asked }: { tab: Tab; bare?: boolean; /**
         </>
       )}
       {isApiTab(tab) && <AdditionalEntry id={tab} keyFirst={bare} />}
-      {(['opencode', 'codex', 'copilot', 'devin', 'kiro', 'antigravity', 'vibe', 'codebuddy', 'minimax', 'muse', 'freebuff', 'hermes'] as const).map((w) => tab === w && <SetupSquares key={w} which={w} />)}
+      {(['opencode', 'codex', 'copilot', 'devin', 'kiro', 'antigravity', 'vibe', 'codebuddy', 'minimax', 'muse', 'hermes'] as const).map((w) => tab === w && <SetupSquares key={w} which={w} />)}
       {tab === 'opencode' && !login.opencode && <button type="button" className="button wide" onClick={() => act('setOpencode', { on: true, uninstall: false })}>{t('Accounts.use_opencode_free')}</button>}
       {tab === 'hermes' && !login.hermes && <HermesKeyEntry />}
       </div>
@@ -541,6 +588,26 @@ function LockedModels({ tab, onAsk }: { tab: Tab; onAsk: (model: string) => void
   );
 }
 
+/** The rail's + page: each provider not on the rail; picking one puts it on the rail and opens it. */
+function AddProviders({ tabs, search, signedIn, onAdd }: { tabs: Tab[]; search: string; signedIn: (t: Tab) => boolean; onAdd: (t: Tab) => void }) {
+  const { t: tx } = useTranslation();
+  const shown = tabs.filter((t) => !search || tabName(t).toLowerCase().includes(search));
+  return (
+    <div className="model-list">
+      <b className="strong add-providers-head">{tx('ModelMenu.add_provider_title')}</b>
+      {shown.length === 0 && <div className="small dim pad">{tx('ModelMenu.no_providers_match')}</div>}
+      {shown.map((t) => (
+        <button key={t} type="button" className="model-row" onClick={() => onAdd(t)}>
+          <RailIcon tab={t} size={17} />
+          <span className="grow ellipsis">{tabName(t)}</span>
+          {isProviderTab(t) && !signedIn(t) && <span className="tiny dim">{statusLabel(providerStatus(t))}</span>}
+          <Icon name="plus" size={13} />
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function Menu({ close, startTab, onPick, preview = false, tab: shownAs, onTab }: {
   close: () => void;
   startTab: Tab;
@@ -566,7 +633,6 @@ function Menu({ close, startTab, onPick, preview = false, tab: shownAs, onTab }:
   const codebuddyError = useView('codebuddyModelsError');
   const minimaxError = useView('minimaxModelsError');
   const museError = useView('museModelsError');
-  const freebuffError = useView('freebuffModelsError');
   const codexError = useView('codexModelsError');
   const claudeError = useView('claudeModelsError');
   const opencodeError = useView('opencodeModelsError');
@@ -582,8 +648,10 @@ function Menu({ close, startTab, onPick, preview = false, tab: shownAs, onTab }:
   const setSort = (s: Sort) => { setSortState(s); localStorage.setItem(SORT_KEY, s); };
   const setFreeOnly = (on: boolean) => { setFreeOnlyState(on); localStorage.setItem(FREE_KEY, on ? '1' : '0'); };
   const [adding, setAdding] = useState(false);
+  // The rail's + page: the providers not on the rail, to add one.
+  const [addPage, setAddPage] = useState(false);
   const rail = useRail();
-  // A provider's right-click menu, or with no tab the list of ones not on the rail, or a Home model's; placed inside the menu.
+  // A provider's right-click menu, or a Home model's (no tab); placed inside the menu.
   const [ctx, setCtx] = useState<{ tab: Tab | null; home?: HomeModel; x: number; y: number } | null>(null);
   const [tip, setTip] = useState(() => !preview && localStorage.getItem(TIP_KEY) !== '1');
   const dismissTip = () => setTip(false);
@@ -627,10 +695,11 @@ function Menu({ close, startTab, onPick, preview = false, tab: shownAs, onTab }:
       if (next) setTab(next);
     }
   };
-  const q = search.trim().toLowerCase();
-  // Signed-out providers on the rail whose models a search lists locked. OpenRouter's and keyed API providers' would
-  // only run in a custom agent once set up, so they're left out; ScoutCode's are in the list already.
-  const lockable = onRail.filter((t) => isProviderTab(t) && !CHATBOT_ONLY_PAGES.includes(t) && t !== 'scoutcode' && t !== 'local' && !signedIn(t) && !isAgentOnly(t, additionalProviders, [{ id: t, masked: null }]));
+  // On the + page the search box filters providers, not models.
+  const q = addPage ? '' : search.trim().toLowerCase();
+  // Signed-out providers on the rail whose models a search lists locked. OpenRouter's would only run in a custom agent
+  // once set up, so they're left out; ScoutCode's are in the list already.
+  const lockable = onRail.filter((t) => isProviderTab(t) && !CHATBOT_ONLY_PAGES.includes(t) && t !== 'scoutcode' && t !== 'local' && !signedIn(t) && !isAgentOnly(t));
   const lockKey = lockable.join(' ');
   const [previewed, setPreviewed] = useState<Record<string, Model[]>>(() => Object.fromEntries(previews));
   useEffect(() => {
@@ -642,7 +711,7 @@ function Menu({ close, startTab, onPick, preview = false, tab: shownAs, onTab }:
     const pos = (r: ModelRow) => { const i = starred.indexOf(r.star); return i < 0 ? Infinity : i; };
     const free = (r: ModelRow) => !freeOnly || r.key === 'auto' || rowFree(r);
     if (!q) {
-      const list = isAgentOnly(tab, additionalProviders, cfg.additional) ? [] : all.filter((r) => r.provider === tab && (tab !== 'scoutcode' || signedIn('scoutcode') || r.model.free) && free(r));
+      const list = isAgentOnly(tab) ? [] : all.filter((r) => r.provider === tab && (tab !== 'scoutcode' || signedIn('scoutcode') || r.model.free) && free(r));
       // Starred first, in the order they were starred; then the sort picked. Ties keep their order.
       return { rows: list.sort((a, b) => (pos(a) !== pos(b) ? pos(a) - pos(b) : compare(sort, a, b))), locked: [] };
     }
@@ -651,8 +720,8 @@ function Menu({ close, startTab, onPick, preview = false, tab: shownAs, onTab }:
     const score = new Map<ModelRow, number>();
     const matching = (list: ModelRow[]) => list.filter((r) => { const s = matchScore(r, q); score.set(r, s); return s >= 0 && free(r); });
     const order = (a: ModelRow, b: ModelRow) => pos(a) - pos(b) || score.get(b)! - score.get(a)! || (uses[b.provider] ?? 0) - (uses[a.provider] ?? 0) || compare(sort, a, b);
-    // OpenRouter's and the additional providers' models only run inside a custom agent, so they're never listed to pick.
-    const usable = all.filter((r) => rail.includes(r.provider as Tab) && !isAgentOnly(r.provider, additionalProviders, cfg.additional));
+    // OpenRouter's models only run inside a custom agent, so they're never listed to pick.
+    const usable = all.filter((r) => rail.includes(r.provider as Tab) && !isAgentOnly(r.provider));
     const scoutLocked = (r: ModelRow) => r.provider === 'scoutcode' && !signedIn('scoutcode') && !r.model.free;
     const seen = new Set(usable.map((r) => `${r.provider}:${r.key}`));
     const previewRows = lockable.flatMap((t) => (previewed[t] ?? []).map((m): ModelRow => ({ key: m.id, provider: t, name: m.label, star: m.id, model: m }))).filter((r) => !seen.has(`${r.provider}:${r.key}`));
@@ -673,10 +742,11 @@ function Menu({ close, startTab, onPick, preview = false, tab: shownAs, onTab }:
   // The Home model whose provider order is being changed, from its card's button.
   const [ordering, setOrdering] = useState<string | null>(null);
   // Whether the model list shows: not for the sign-in, the router, or a chatbot-only page.
-  const agentOnlyTab = !q && !bare && !signIn && isAgentOnly(tab, additionalProviders, cfg.additional);
-  const listed = !bare && !homeTab && !signIn && !chatbotOnly && !agentOnlyTab && !(botPage && !signedIn(tab));
+  const agentOnlyTab = !q && !bare && !signIn && isAgentOnly(tab);
+  const freebuffTab = !q && !bare && tab === 'freebuff';
+  const listed = !bare && !homeTab && !signIn && !chatbotOnly && !agentOnlyTab && !freebuffTab && !(botPage && !signedIn(tab));
   const empty = loading > 0 ? tx('ModelMenu.loading_models') : q ? tx('ModelMenu.no_models_match') : tx('ModelMenu.no_models_yet');
-  const openTab = (t: Tab) => { setTab(t); setSearch(''); setAdding(false); setOrdering(null); setAsked(null); };
+  const openTab = (t: Tab) => { setTab(t); setSearch(''); setAdding(false); setAddPage(false); setOrdering(null); setAsked(null); };
   const menuItem = (t: Tab) => (t === 'opencode' ? tx('ModelMenu.set_up_opencode') : t === 'local' ? tx('ModelMenu.set_up_local') : t === 'chatbots' ? tx('ModelMenu.connect_chatbot') : tx('ModelMenu.sign_in_to', { name: tabName(t) }));
   return (
     <div className={`model-menu ${preview ? 'preview' : ''}`} ref={menuRef}>
@@ -694,7 +764,7 @@ function Menu({ close, startTab, onPick, preview = false, tab: shownAs, onTab }:
                 title={label}
                 aria-label={label}
                 tabIndex={leaving ? -1 : undefined}
-                className={`rail-tab ${tab === t && !q ? 'on' : ''} ${ready ? '' : 'off'}`}
+                className={`rail-tab ${tab === t && !q && !addPage ? 'on' : ''} ${ready ? '' : 'off'}`}
                 onClick={() => openTab(t)}
                 onContextMenu={(e) => {
                   e.preventDefault();
@@ -716,17 +786,17 @@ function Menu({ close, startTab, onPick, preview = false, tab: shownAs, onTab }:
         }}
       >
         {!preview && offRail.length > 0 && (
-          <button type="button" className="rail-tab rail-add" title={tx('ModelMenu.add_to_rail', { n: offRail.length })} aria-label={tx('ModelMenu.add_to_rail', { n: offRail.length })} onClick={(e) => {
-            const box = menuRef.current!.getBoundingClientRect();
-            const b = e.currentTarget.getBoundingClientRect();
-            setCtx({ tab: null, x: b.right - box.left + 4, y: b.top - box.top });
+          <button type="button" className={`rail-tab rail-add ${addPage ? 'on' : ''}`} title={tx('ModelMenu.add_to_rail', { n: offRail.length })} aria-label={tx('ModelMenu.add_to_rail', { n: offRail.length })} aria-pressed={addPage} onClick={() => {
+            setAddPage(true);
+            setSearch('');
+            setHover(null);
           }}>
             <Icon name="plus" size={18} />
           </button>
         )}
       </SortableRail>
       {ctx && (
-        <div className="rail-menu" style={{ left: Math.min(ctx.x, (menuRef.current?.clientWidth ?? 400) - 200), top: Math.max(0, Math.min(ctx.y, (menuRef.current?.clientHeight ?? 470) - 48 - (ctx.home ? 4 : ctx.tab === null ? offRail.length : 2) * 32)) }}>
+        <div className="rail-menu" style={{ left: Math.min(ctx.x, (menuRef.current?.clientWidth ?? 400) - 200), top: Math.max(0, Math.min(ctx.y, (menuRef.current?.clientHeight ?? 470) - 48 - (ctx.home ? 4 : 2) * 32)) }}>
           {ctx.home ? (
             <HomeRowMenu
               key={ctx.home.id}
@@ -735,12 +805,7 @@ function Menu({ close, startTab, onPick, preview = false, tab: shownAs, onTab }:
               onOrder={() => { setCtx(null); setHover(null); setOrdering(ctx.home!.id); }}
               done={() => setCtx(null)}
             />
-          ) : ctx.tab === null ? offRail.map((t) => (
-            <button key={t} type="button" className="menu-item" onClick={() => { setRail([...rail, t]); setCtx(null); }}>
-              <RailIcon tab={t} /><span className="grow ellipsis">{tabName(t)}</span>
-              {isProviderTab(t) && !signedIn(t) && <span className="tiny dim">{statusLabel(providerStatus(t))}</span>}
-            </button>
-          )) : (() => {
+          ) : ctx.tab && (() => {
             const t = ctx.tab;
             return (
               <>
@@ -762,9 +827,12 @@ function Menu({ close, startTab, onPick, preview = false, tab: shownAs, onTab }:
         <div className="model-search-row">
           <label className="model-search">
             <Icon name="search" size={17} />
-            <input autoFocus={!preview} placeholder={tx('ModelMenu.search_models')} value={search} onChange={(e) => setSearch(e.target.value)} />
+            <input key={addPage ? 'providers' : 'models'} autoFocus={!preview} placeholder={tx(addPage ? 'ModelMenu.search_providers' : 'ModelMenu.search_models')} value={search} onChange={(e) => setSearch(e.target.value)} />
           </label>
         </div>
+        {addPage ? (
+          <AddProviders tabs={offRail} search={search.trim().toLowerCase()} signedIn={signedIn} onAdd={(t) => { setRail([...rail, t]); openTab(t); }} />
+        ) : (<>
         {listed && (
           <div className="model-sorts" role="radiogroup" aria-label={tx('ModelMenu.sort_models')}>
             <Icon name="filter" size={14} />
@@ -795,26 +863,25 @@ function Menu({ close, startTab, onPick, preview = false, tab: shownAs, onTab }:
           </div>
         )}
         {tab === 'scoutcode' && cfg.guest && <div className="tiny dim">{tx(GUEST_NOTE)} {tx('ModelMenu.sign_in_settings')}</div>}
-        {tab === 'kiro' && cfg.kiro && kiroError && <div className="tiny red">{kiroError}</div>}
-        {tab === 'antigravity' && cfg.antigravity && antigravityError && <div className="tiny red">{antigravityError}</div>}
-        {tab === 'vibe' && cfg.vibe && vibeError && <div className="tiny red">{vibeError}</div>}
-        {tab === 'codebuddy' && cfg.codebuddy && codebuddyError && <div className="tiny red">{codebuddyError}</div>}
-        {tab === 'minimax' && cfg.minimax && minimaxError && <div className="tiny red">{minimaxError}</div>}
-        {tab === 'muse' && cfg.muse && museError && <div className="tiny red">{museError}</div>}
-        {tab === 'freebuff' && cfg.freebuff && freebuffError && <div className="tiny red">{freebuffError}</div>}
-        {tab === 'codex' && cfg.codex && codexError && <div className="tiny red">{codexError}</div>}
-        {tab === 'claude' && cfg.claude && claudeError && <div className="tiny red">{claudeError}</div>}
-        {tab === 'grok' && signedIn('grok') && grokError && <div className="tiny red">{grokError}</div>}
+        {tab === 'kiro' && cfg.kiro && kiroError && <ErrorText className="tiny red" text={kiroError} />}
+        {tab === 'antigravity' && cfg.antigravity && antigravityError && <ErrorText className="tiny red" text={antigravityError} />}
+        {tab === 'vibe' && cfg.vibe && vibeError && <ErrorText className="tiny red" text={vibeError} />}
+        {tab === 'codebuddy' && cfg.codebuddy && codebuddyError && <ErrorText className="tiny red" text={codebuddyError} />}
+        {tab === 'minimax' && cfg.minimax && minimaxError && <ErrorText className="tiny red" text={minimaxError} />}
+        {tab === 'muse' && cfg.muse && museError && <ErrorText className="tiny red" text={museError} />}
+        {tab === 'codex' && cfg.codex && codexError && <ErrorText className="tiny red" text={codexError} />}
+        {tab === 'claude' && cfg.claude && claudeError && <ErrorText className="tiny red" text={claudeError} />}
+        {tab === 'grok' && signedIn('grok') && grokError && <ErrorText className="tiny red" text={grokError} />}
         {tab === 'hermes' && signedIn('hermes') && (
           <>
             <div className="tiny dim">{tx(HERMES_WARNING)}</div>
-            {hermesError && <div className="tiny red">{hermesError}</div>}
+            {hermesError && <ErrorText className="tiny red" text={hermesError} />}
           </>
         )}
         {tab === 'opencode' && cfg.opencode && (
           <>
             <div className="tiny dim">{tx(OPENCODE_WARNING)}</div>
-            {opencodeError && <div className="tiny red">{opencodeError}</div>}
+            {opencodeError && <ErrorText className="tiny red" text={opencodeError} />}
             {!cfg.opencodeSignedIn && <SignInEntry which="opencode" />}
           </>
         )}
@@ -841,6 +908,7 @@ function Menu({ close, startTab, onPick, preview = false, tab: shownAs, onTab }:
           {botPage && <ChatbotPage key={tab} tab={tab} close={close} />}
           {!q && !bare && !signIn && isApiTab(tab) && cfg.additional.some((l) => l.id === tab && !l.masked) && <KeyNote id={tab} />}
           {agentOnlyTab && <AgentOnlyNote tab={tab} onOpen={shownTab('home') ? () => openTab('home') : undefined} />}
+          {freebuffTab && <FreebuffPage close={close} />}
           {homeTab ? (
             <HomePanel
               close={close}
@@ -917,6 +985,7 @@ function Menu({ close, startTab, onPick, preview = false, tab: shownAs, onTab }:
             </div>
           )}
         </div>
+        </>)}
         {!onPick && !preview && <EffortSlider />}
       </div>
       {detail && (
@@ -1300,7 +1369,6 @@ function AgentRouterEditor({ compact, router, active, onSave, onDelete, onUse, o
       { id: 'codebuddy', name: 'CodeBuddy' },
       { id: 'minimax', name: 'MiniMax Code' },
       { id: 'muse', name: 'Muse Code' },
-      { id: 'freebuff', name: 'Freebuff' },
       { id: 'grok', name: 'Grok Build' },
       { id: 'hermes', name: 'Hermes' },
     ];
@@ -1565,7 +1633,6 @@ function AgentRouteStepRow({
       x.codebuddyId === step.key ||
       x.minimaxId === step.key ||
       x.museId === step.key ||
-      x.freebuffId === step.key ||
       x.codexId === step.key ||
       x.claudeId === step.key ||
       x.grokId === step.key ||
@@ -1653,7 +1720,7 @@ export function ModelChip({ code = false }: { code?: boolean }) {
   const chipMaker = homeModel ? homeMaker(homeModel) : router ? routerMaker(router, models) : undefined;
   const label = isRouter ? current.short || t('ModelMenu.custom_agent') : isHome ? current.short : models.find((m) => m.id === current.key)?.label ?? current.short;
   const shown = label.length > 26 ? `${label.slice(0, 25)}…` : label;
-  const effort = useView('effort');
+  const { name: effort } = useEffort();
   const hint = isRouter
     ? t('ModelMenu.hint_agent', { short: current.short })
     : isHome
@@ -1663,10 +1730,10 @@ export function ModelChip({ code = false }: { code?: boolean }) {
   const [key, setKey] = useState(0);
   return (
     <Popover align="end" side="top" className="model-popover" onOpen={() => setKey(key + 1)} trigger={(open, toggle) => (
-      <button type="button" className={`chip model-chip ${open ? 'open' : ''}`} title={code ? hint : t('ModelMenu.reasoning_effort_title', { hint, effort: effortLabel(effort, t) })} onClick={toggle}>
+      <button type="button" className={`chip model-chip ${open ? 'open' : ''}`} title={code || !effort ? hint : t('ModelMenu.reasoning_effort_title', { hint, effort })} onClick={toggle}>
         <MakerIcon id={current.key} name={label} provider={current.provider} size={14} maker={chipMaker} />
         <span className="ellipsis">{shown}</span>
-        {!code && <span className="chip-effort">{effortLabel(effort, t)}</span>}
+        {!code && effort && <span className="chip-effort">{effort}</span>}
         <Icon name="chevronDown" size={12} />
       </button>
     )}>
@@ -1700,7 +1767,6 @@ export function useModelName(m?: Partial<ModelRef> | null): string {
       x.codebuddyId === key ||
       x.minimaxId === key ||
       x.museId === key ||
-      x.freebuffId === key ||
       x.codexId === key ||
       x.claudeId === key ||
       x.grokId === key ||

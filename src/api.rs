@@ -373,8 +373,6 @@ pub struct ModelInfo {
     pub minimax_id: Option<String>,
     /// The id Muse Code knows it by. Its entries are their own too, under "muse/…", for the same reason.
     pub muse_id: Option<String>,
-    /// The id Freebuff knows it by. Its entries are their own too, under "freebuff/…", for the same reason.
-    pub freebuff_id: Option<String>,
     /// The id Codex knows it by. Its entries are their own too, under "codex/…": its models depend on the ChatGPT plan.
     pub codex_id: Option<String>,
     /// The id Claude Code knows it by. Its entries are their own too, under "claude/…": its models depend on the Claude plan.
@@ -452,7 +450,6 @@ impl ModelInfo {
             codebuddy_id: None,
             minimax_id: None,
             muse_id: None,
-            freebuff_id: None,
             codex_id: None,
             claude_id: None,
             grok_id: None,
@@ -503,9 +500,6 @@ impl ModelInfo {
             return id;
         }
         if let ("muse", Some(id)) = (provider, &self.muse_id) {
-            return id;
-        }
-        if let ("freebuff", Some(id)) = (provider, &self.freebuff_id) {
             return id;
         }
         if let ("codex", Some(id)) = (provider, &self.codex_id) {
@@ -619,7 +613,7 @@ pub fn apply_intelligence(models: &mut [ModelInfo]) {
     }
     for m in models.iter_mut() {
         let mut ids: Vec<&str> = vec![&m.id];
-        ids.extend([&m.openrouter_id, &m.nvidia_id, &m.opencode_id, &m.kilo_id, &m.copilot_id, &m.devin_id, &m.kiro_id, &m.antigravity_id, &m.vibe_id, &m.codebuddy_id, &m.minimax_id, &m.muse_id, &m.freebuff_id, &m.codex_id, &m.claude_id, &m.grok_id, &m.hermes_id].into_iter().flatten().map(String::as_str));
+        ids.extend([&m.openrouter_id, &m.nvidia_id, &m.opencode_id, &m.kilo_id, &m.copilot_id, &m.devin_id, &m.kiro_id, &m.antigravity_id, &m.vibe_id, &m.codebuddy_id, &m.minimax_id, &m.muse_id, &m.codex_id, &m.claude_id, &m.grok_id, &m.hermes_id].into_iter().flatten().map(String::as_str));
         if let Some((_, id)) = &m.additional {
             ids.push(id);
         }
@@ -706,7 +700,6 @@ impl ModelInfo {
             "codebuddy" => self.codebuddy_id.is_some(),
             "minimax" => self.minimax_id.is_some(),
             "muse" => self.muse_id.is_some(),
-            "freebuff" => self.freebuff_id.is_some(),
             "codex" => self.codex_id.is_some(),
             "claude" => self.claude_id.is_some(),
             "grok" => self.grok_id.is_some(),
@@ -729,6 +722,24 @@ pub fn home_key_by_name(models: &[ModelInfo], provider: &str, name: &str) -> Opt
     models.iter().find(|m| m.served_by(provider) && !want.is_empty() && match_key(m) == want).map(|m| m.id.clone())
 }
 
+/// The list key of model `m` on `provider`: the same entry when `provider` serves it, else `provider`'s own entry with
+/// the same name ("Kimi K2" on ScoutCode and on OpenCode).
+pub fn same_model_on(models: &[ModelInfo], m: &ModelInfo, provider: &str) -> Option<String> {
+    if m.served_by(provider) {
+        return Some(m.id.clone());
+    }
+    let want = match_key(m);
+    models.iter().find(|x| x.served_by(provider) && !want.is_empty() && match_key(x) == want).map(|x| x.id.clone())
+}
+
+/// The error says the PC has no connection (no Wi-Fi, or a name that can't be looked up), so no provider would answer.
+pub fn is_offline(e: &str) -> bool {
+    let e = e.to_ascii_lowercase();
+    ["no such host is known", "os error 11001", "os error 11004", "os error 10051", "os error 10065", "dns error", "failed to lookup address", "name or service not known", "temporary failure in name resolution", "nodename nor servname", "network is unreachable", "getaddrinfo", "enotfound", "eai_again"]
+        .iter()
+        .any(|s| e.contains(s))
+}
+
 // ---------- the saved lists ----------
 
 impl ModelInfo {
@@ -738,7 +749,7 @@ impl ModelInfo {
             "cost": self.cost, "providers": self.providers, "routesTo": self.routes_to, "available": self.available,
             "editTool": if self.edit_tool == crate::tools::EditTool::ApplyPatch { "apply_patch" } else { "str_replace" },
             "openrouterId": self.openrouter_id, "nvidiaId": self.nvidia_id, "opencodeId": self.opencode_id, "kiloId": self.kilo_id,
-            "kiloFree": self.kilo_free, "kiloTier": self.kilo_tier, "copilotId": self.copilot_id, "devinId": self.devin_id, "kiroId": self.kiro_id, "antigravityId": self.antigravity_id, "vibeId": self.vibe_id, "codebuddyId": self.codebuddy_id, "minimaxId": self.minimax_id, "museId": self.muse_id, "freebuffId": self.freebuff_id,
+            "kiloFree": self.kilo_free, "kiloTier": self.kilo_tier, "copilotId": self.copilot_id, "devinId": self.devin_id, "kiroId": self.kiro_id, "antigravityId": self.antigravity_id, "vibeId": self.vibe_id, "codebuddyId": self.codebuddy_id, "minimaxId": self.minimax_id, "museId": self.muse_id,
             "codexId": self.codex_id, "claudeId": self.claude_id, "grokId": self.grok_id, "hermesId": self.hermes_id, "additional": self.additional, "hosted": self.hosted, "free": self.free,
             "tier": self.tier, "openrouterTier": self.openrouter_tier, "openrouterFree": self.openrouter_free, "intelligence": self.intelligence,
             "uncensored": self.uncensored,
@@ -784,7 +795,6 @@ impl ModelInfo {
             codebuddy_id: s("codebuddyId"),
             minimax_id: s("minimaxId"),
             muse_id: s("museId"),
-            freebuff_id: s("freebuffId"),
             codex_id: s("codexId"),
             claude_id: s("claudeId"),
             grok_id: s("grokId"),
@@ -903,7 +913,8 @@ fn anthropic_listing(body: &Value) -> Value {
 /// The entries of an additional provider's model list that can run Scout. With no key on a free tier, they all cost nothing.
 fn additional_models(a: &crate::config::AdditionalProvider, keyed: bool, body: &Value) -> Vec<ModelInfo> {
     let free = !a.needs_key && !keyed;
-    let chat = if a.custom { custom_chat_model } else { additional_chat_model };
+    // Vercel's and Command Code's lists say what each model is, so their listings have already left out the rest.
+    let chat: fn(&str) -> bool = if a.custom { custom_chat_model } else if matches!(a.id, "vercel" | "commandcode") { |_| true } else { additional_chat_model };
     body.get("data")
         .and_then(Value::as_array)
         .map(|list| {
@@ -944,7 +955,15 @@ pub fn list_additional(cfg: &Config, a: &crate::config::AdditionalProvider) -> R
     } else {
         format!("{}/models", c.base_url)
     };
-    let res = auth(http().get(&url), &c)?.call().map_err(transport)?;
+    let vercel = a.id == "vercel";
+    if vercel && c.api_key.is_some() {
+        let res = auth(http().get(&format!("{}/credits", c.base_url)), &c)?.call().map_err(transport)?;
+        if !res.status().is_success() {
+            return Err(error_from(res));
+        }
+    }
+    // Command Code's list is public too, and doesn't check the key.
+    let res = if vercel || a.id == "commandcode" { http().get(&url) } else { auth(http().get(&url), &c)? }.call().map_err(transport)?;
     // Gentra found Z.ai deployments with no model list, so there the models are the ones Z.ai publishes. A key Z.ai
     // refuses is still an error.
     if zai && matches!(res.status().as_u16(), 404 | 405) {
@@ -962,10 +981,18 @@ pub fn list_additional(cfg: &Config, a: &crate::config::AdditionalProvider) -> R
         zai_listing(Some(&body))
     } else if a.id == "agnes" {
         agnes_listing(&body)
+    } else if vercel {
+        vercel_listing(&body, crate::session::now_ms())
     } else if anthropic {
         anthropic_listing(&body)
     } else if a.id == "experiential" {
         experiential_listing(&body, &experiential_catalog(&c)?)
+    } else if a.id == "commandcode" {
+        let res = http().get(crate::commandcode::CATALOG_URL).call().map_err(transport)?;
+        if !res.status().is_success() {
+            return Err(error_from(res));
+        }
+        crate::commandcode::listing(&body, &res.into_body().read_json().map_err(transport)?)
     } else {
         body
     };
@@ -1200,6 +1227,35 @@ fn agnes_listing(body: &Value) -> Value {
     json!({ "data": data })
 }
 
+/// Vercel AI Gateway's model list in the shape the others have. It also has embedding, image, video and speech models
+/// (`type`), language models that answer with images, "-batch" ones only its batch API serves, and models past their
+/// `deprecated_at` (ms). Only text chat models with tools can run Scout. Prices are USD per token, as strings.
+fn vercel_listing(body: &Value, now_ms: u64) -> Value {
+    let data: Vec<Value> = body
+        .get("data")
+        .and_then(Value::as_array)
+        .map(|list| {
+            list.iter()
+                .filter_map(|m| {
+                    let id = m.get("id")?.as_str()?;
+                    let has = |p: &str, v: &str| m.pointer(p).and_then(Value::as_array).is_some_and(|a| a.iter().any(|x| x.as_str() == Some(v)));
+                    let text_only = m.pointer("/modalities/output").and_then(Value::as_array).is_none_or(|a| a.len() == 1 && a[0].as_str() == Some("text"));
+                    let gone = m.get("deprecated_at").and_then(Value::as_u64).is_some_and(|t| t <= now_ms);
+                    if m.get("type").and_then(Value::as_str) != Some("language") || id.ends_with("-batch") || !text_only || gone || !has("/supported_parameters", "tools") {
+                        return None;
+                    }
+                    let mut out = json!({ "id": id, "name": m.get("name"), "description": m.get("description"), "context_length": m.get("context_window"), "tools": true, "vision": has("/modalities/input", "image") });
+                    if let (Some(i), Some(o)) = (m.pointer("/pricing/input"), m.pointer("/pricing/output")) {
+                        out["pricing"] = json!({ "prompt": i, "completion": o });
+                    }
+                    Some(out)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    json!({ "data": data })
+}
+
 /// The entries of Nous Portal's catalog that can run Scout, with the free ones first.
 fn hermes_models(body: &Value) -> Vec<ModelInfo> {
     let mut models: Vec<ModelInfo> = body
@@ -1257,6 +1313,20 @@ mod tests {
         assert_eq!(home_key(&models, "opencode", "deepseek/deepseek-v4.1-flash"), None);
         assert_eq!(home_key(&models, "copilot", "deepseek-v4.1-flash-1017"), None);
         assert!(is_key_provider("openrouter") && is_key_provider("nvidia") && !is_key_provider("opencode") && !is_key_provider("scoutcode"));
+    }
+
+    #[test]
+    fn a_failed_model_is_found_on_the_other_providers_that_serve_it() {
+        let scout = ModelInfo { id: "moonshotai/kimi-k2".into(), name: Some("Kimi K2".into()), hosted: true, ..Default::default() };
+        let opencode = ModelInfo { id: "opencode/kimi-k2".into(), name: Some("Kimi K2".into()), opencode_id: Some("kimi-k2".into()), ..Default::default() };
+        let devin = ModelInfo { id: "devin/kimi-k2-thinking".into(), name: Some("Kimi K2 Thinking".into()), devin_id: Some("kimi-k2-thinking".into()), ..Default::default() };
+        let models = vec![scout.clone(), opencode.clone(), devin];
+        assert_eq!(same_model_on(&models, &scout, "opencode").as_deref(), Some("opencode/kimi-k2"));
+        assert_eq!(same_model_on(&models, &opencode, "scoutcode").as_deref(), Some("moonshotai/kimi-k2"));
+        // Another build under a longer name isn't the same model.
+        assert_eq!(same_model_on(&models, &scout, "devin"), None);
+        assert!(is_offline("io: No such host is known. (os error 11001)"));
+        assert!(!is_offline("429 Too Many Requests"));
     }
 
     #[test]
@@ -1474,6 +1544,55 @@ mod tests {
         let mut body = json!({});
         agnes_body(&mut body, "agnes-3.0-pro", Some("high"));
         assert_eq!(body, json!({}), "the Pro models always reason");
+    }
+
+    #[test]
+    fn vercel_lists_text_chat_models_with_tools() {
+        let vercel = crate::config::additional_provider("vercel").unwrap();
+        let chat = |id: &str, price: (&str, &str)| json!({ "id": id, "name": id, "type": "language", "context_window": 200_000, "modalities": { "input": ["text", "image"], "output": ["text"] }, "supported_parameters": ["tools", "max_tokens"], "pricing": { "input": price.0, "output": price.1 } });
+        let mut no_tools = chat("perplexity/sonar", ("0.000001", "0.000001"));
+        no_tools["supported_parameters"] = json!(["max_tokens"]);
+        let mut images = chat("google/gemini-3-pro-image", ("0.000002", "0.00001"));
+        images["modalities"]["output"] = json!(["text", "image"]);
+        let mut retired = chat("inception/mercury-3", ("0.000001", "0.000001"));
+        retired["deprecated_at"] = json!(1_000);
+        let data = json!({ "data": [
+            chat("anthropic/claude-sonnet-5.5", ("0.000003", "0.000015")),
+            chat("meta/muse-ember-1.1", ("0", "0")),
+            chat("anthropic/claude-sonnet-5.5-batch", ("0.0000015", "0.0000075")),
+            no_tools, images, retired,
+            { "id": "openai/text-embedding-3-small", "type": "embedding", "pricing": { "input": "0.00000002" } },
+        ] });
+        let listed = additional_models(vercel, true, &vercel_listing(&data, 2_000));
+        assert_eq!(listed.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["vercel/anthropic/claude-sonnet-5.5", "vercel/meta/muse-ember-1.1"]);
+        assert_eq!(listed[0].request_id("vercel"), vercel.default_model);
+        assert_eq!((listed[0].cost.as_deref(), listed[0].free, listed[0].context, listed[0].tools, listed[0].vision), (Some("$3 in · $15 out / M tokens"), false, Some(200_000), Some(true), Some(true)));
+        assert_eq!((listed[1].cost.as_deref(), listed[1].free), (Some("Free"), true));
+    }
+
+    #[test]
+    #[ignore = "reads Vercel AI Gateway's public model list"]
+    fn live_vercel_catalog() {
+        let vercel = crate::config::additional_provider("vercel").unwrap();
+        let mut cfg = crate::config::load_config();
+        cfg.additional.clear();
+        let models = list_additional(&cfg, vercel).unwrap();
+        println!("{} models", models.len());
+        assert!(models.iter().any(|m| m.request_id("vercel") == vercel.default_model), "the default model is gone");
+    }
+
+    #[test]
+    #[ignore = "reads Command Code's public model list"]
+    fn live_commandcode_catalog() {
+        let cc = crate::config::additional_provider("commandcode").unwrap();
+        let mut cfg = crate::config::load_config();
+        cfg.additional.clear();
+        let models = list_additional(&cfg, cc).unwrap();
+        for m in &models {
+            println!("{} | {:?} | {:?}", m.request_id("commandcode"), m.cost, m.description);
+        }
+        assert!(models.iter().any(|m| m.request_id("commandcode") == cc.default_model), "the default model is gone");
+        assert!(!models.iter().any(|m| m.request_id("commandcode").starts_with("claude-")), "Claude only takes /messages");
     }
 
     /// Cloudflare's own API says what went wrong in `errors`, not `error`.

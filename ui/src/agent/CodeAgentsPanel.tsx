@@ -4,6 +4,7 @@
 // (code_tool in core.rs); a row's menu can hand one to it.
 import { memo, useEffect, useRef, useState } from 'react';
 import { act, type View } from '../api';
+import { logo } from '../Accounts';
 import { useProjectName } from '../Sidebar';
 import { useTranslation, type TranslationKey } from '../i18n';
 import { ui, useView } from '../store';
@@ -99,7 +100,7 @@ export const Row = memo(function Row({ s, current }: RowProps) {
           onKeyDown={(e) => { if (e.key === 'Enter') commit(); if (e.key === 'Escape') { e.stopPropagation(); setTitle(s.title); setRenaming(false); } }} />
       ) : (
         <button type="button" className="cap-open" onClick={() => openCodeAgent(s.id)} onDoubleClick={() => { setTitle(s.title); setRenaming(true); }}>
-          <span className="cap-dot-slot">{state !== 'idle' && <span className={`cap-dot ${state}`} aria-label={t(PILL[state])} />}</span>
+          <span className="cap-dot-slot">{state !== 'idle' ? <span className={`cap-dot ${state}`} aria-label={t(PILL[state])} /> : s.app && <img className="cap-app" src={logo(s.app)} alt="" />}</span>
           <span className="cap-name ellipsis">{s.title}</span>
         </button>
       )}
@@ -109,7 +110,7 @@ export const Row = memo(function Row({ s, current }: RowProps) {
           {(close) => (
             <>
               <MenuItem icon="pencil" onClick={() => { close(); setTitle(s.title); setRenaming(true); }}>{t('CodeAgents.rename')}</MenuItem>
-              <MenuItem icon="sparkle" onClick={() => { close(); act('codeSend', { text: t('CodeAgents.prompt_check', { id: s.id, title: s.title }) }); }}>{t('CodeAgents.ask_code')}</MenuItem>
+              {!s.app && <MenuItem icon="sparkle" onClick={() => { close(); act('codeSend', { text: t('CodeAgents.prompt_check', { id: s.id, title: s.title }) }); }}>{t('CodeAgents.ask_code')}</MenuItem>}
               <MenuItem icon="trash" disabled={s.running} onClick={() => { close(); ui.set({ deleting: { id: s.id, title: s.title } }); }}>{t('CodeAgents.delete')}</MenuItem>
             </>
           )}

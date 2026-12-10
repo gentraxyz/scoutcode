@@ -26,7 +26,6 @@ pub struct Spots {
     grok: PathBuf,
     opencode: PathBuf,
     minimax: PathBuf,
-    freebuff: PathBuf,
     kiro: PathBuf,
     muse: PathBuf,
     vibe: PathBuf,
@@ -53,7 +52,6 @@ impl Spots {
             // OpenCode uses these folders on Windows too.
             opencode: var("XDG_DATA_HOME").unwrap_or_else(|| home.join(".local").join("share")).join("opencode"),
             minimax: var("MINIMAX_DATA_DIR").unwrap_or_else(|| home.join(".minimax")),
-            freebuff: var("FREEBUFF_CONFIG_DIR").unwrap_or_else(|| home.join(".config").join("manicode")),
             kiro: kiro.join("kiro-cli"),
             muse: home.join(".config").join("muse"),
             vibe: home.join(".vibe"),
@@ -138,10 +136,6 @@ fn minimax(s: &Spots) -> Option<Value> {
     Some(v)
 }
 
-fn freebuff(s: &Spots) -> Option<Value> {
-    crate::freebuff_acp::signed_in(&s.freebuff).then(|| read_json(&s.freebuff.join("credentials.json"))).flatten()
-}
-
 /// Kiro CLI's sign-in token in its database. Opened read-only.
 fn kiro(s: &Spots) -> bool {
     let Ok(db) = Connection::open_with_flags(s.kiro.join("data.sqlite3"), OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX) else { return false };
@@ -167,7 +161,6 @@ pub fn scan(s: &Spots) -> Vec<&'static str> {
         ("grok", grok(s).is_some()),
         ("opencode", opencode),
         ("minimax", minimax(s).is_some()),
-        ("freebuff", freebuff(s).is_some()),
         ("kiro", kiro(s)),
         ("muse", muse(s)),
         ("vibe", vibe(s)),
@@ -228,7 +221,6 @@ pub fn adopt(s: &Spots, provider: &str, progress: &mut dyn FnMut(u64, u64)) -> R
             }
             Ok(())
         }
-        "freebuff" => write_new(&crate::freebuff::home().join("credentials.json"), &freebuff(s).ok_or_else(gone)?),
         "opencode" => adopt_opencode(&s.opencode, progress),
         p if is_shared(p) => Ok(()),
         _ => Err(gone()),
@@ -300,7 +292,6 @@ mod tests {
             grok: root.join(".grok"),
             opencode: root.join("share").join("opencode"),
             minimax: root.join(".minimax"),
-            freebuff: root.join("manicode"),
             kiro: root.join("kiro-cli"),
             muse: root.join("muse"),
             vibe: root.join(".vibe"),
@@ -331,11 +322,10 @@ mod tests {
         put(&s.opencode.join("auth.json"), r#"{"anthropic":{"type":"api","key":"sk-ant"},"opencode":{"type":"api","key":"zen"}}"#);
         put(&s.grok.join("auth.json"), r#"{"https://auth.x.ai::c":{"key":"k","refresh_token":"r","email":"a@b.co"},"https://other::d":{"key":"k2"}}"#);
         put(&s.minimax.join(MINIMAX_LOGIN).join("auth.json"), r#"{"schemaVersion":1,"records":{"com.minimax.mcode.oauth.prod.en x":{"refreshToken":"r"},"other":{"refreshToken":"q"}}}"#);
-        put(&s.freebuff.join("credentials.json"), r#"{"default":{"id":"u1","authToken":"t"}}"#);
         put(&s.muse.join("auth.json"), r#"{"providers":{"meta":{"access_token":"a"}}}"#);
         put(&s.vibe.join(".env"), "MISTRAL_API_KEY='abc'\n");
         put(&s.claude.join(".credentials.json"), r#"{"claudeAiOauth":{"refreshToken":"r"},"mcpOAuth":{"x":{"accessToken":"a"}}}"#);
-        assert_eq!(scan(&s), ["codex", "claude", "grok", "opencode", "minimax", "freebuff", "muse", "vibe"]);
+        assert_eq!(scan(&s), ["codex", "claude", "grok", "opencode", "minimax", "muse", "vibe"]);
 
         assert_eq!(codex(&s).unwrap()["OPENAI_API_KEY"], Value::Null, "Codex's API key stays behind");
         assert!(claude(&s).unwrap().get("mcpOAuth").is_none(), "only the Claude.ai sign-in is taken");

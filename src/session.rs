@@ -1,5 +1,5 @@
 use crate::api::{Content, Message};
-use crate::config::home;
+use crate::config::{home, write_safely};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -36,6 +36,9 @@ pub struct Session {
     /// The permission mode last told to the model in the messages.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<String>,
+    /// The date, branch, listing and memories last told to the model in the messages.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<crate::prompt::Workspace>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider: Option<String>,
     /// The last turn ended in an error, so the sidebar shows it red until the next turn starts.
@@ -44,6 +47,13 @@ pub struct Session {
     /// The CLI's own session that holds this conversation up to message `at`, so the next turn resumes it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cli: Option<CliSession>,
+    /// A chat held by a coding agent's own terminal app (only "freebuff"), which the user types to by hand. Scout
+    /// keeps no messages for it: the chat shows that app in the middle of the window.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
+    /// That app's own conversation in this chat, so reopening the chat continues it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_chat: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -68,7 +78,7 @@ pub fn new_session(cwd: &str, model: &str) -> Session {
     let mut rnd = [0u8; 2];
     let _ = getrandom::fill(&mut rnd);
     let id = format!("{y:04}{mo:02}{d:02}{h:02}{mi:02}{s:02}-{:04x}", u16::from_le_bytes(rnd));
-    Session { id, cwd: cwd.to_string(), created: now_ms(), updated: now_ms(), title: String::new(), model: model.to_string(), messages: vec![], totals: Totals::default(), mode: None, provider: None, errored: false, cli: None }
+    Session { id, cwd: cwd.to_string(), created: now_ms(), updated: now_ms(), title: String::new(), model: model.to_string(), messages: vec![], totals: Totals::default(), mode: None, workspace: None, provider: None, errored: false, cli: None, app: None, app_chat: None }
 }
 
 /// UTC date and time from Unix seconds.
@@ -88,7 +98,7 @@ pub fn civil(secs: u64) -> (i64, u32, u32, u32, u32, u32) {
 }
 
 pub fn save_session(s: &mut Session) {
-    if s.messages.is_empty() {
+    if s.messages.is_empty() && s.app.is_none() {
         return;
     }
     s.updated = now_ms();
@@ -100,13 +110,13 @@ pub fn save_session(s: &mut Session) {
         let t: String = first.unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ").chars().take(80).collect();
         s.title = if t.is_empty() { "untitled".into() } else { t };
     }
-    let _ = std::fs::create_dir_all(dir());
-    let file = dir().join(format!("{}.json", s.id));
-    let tmp = file.with_extension("json.tmp");
+    write_session(s);
+}
+
+/// Writes the chat as it is, without stamping it as just used or titling it.
+pub fn write_session(s: &Session) {
     if let Ok(text) = serde_json::to_vec(s) {
-        if std::fs::write(&tmp, text).is_ok() {
-            let _ = std::fs::rename(&tmp, &file);
-        }
+        let _ = write_safely(&dir().join(format!("{}.json", s.id)), &text);
     }
 }
 
@@ -131,12 +141,8 @@ pub fn save_checkpoints<T: Serialize>(id: &str, cps: &[T]) {
         let _ = std::fs::remove_file(&file);
         return;
     }
-    let _ = std::fs::create_dir_all(file.parent().unwrap());
-    let tmp = file.with_extension("json.tmp");
     if let Ok(text) = serde_json::to_vec(cps) {
-        if std::fs::write(&tmp, text).is_ok() {
-            let _ = std::fs::rename(&tmp, &file);
-        }
+        let _ = write_safely(&file, &text);
     }
 }
 
@@ -210,6 +216,8 @@ pub struct SessionInfo {
     pub title: String,
     pub updated: u64,
     pub errored: bool,
+    /// Set on a chat held by a coding agent's own terminal app (see `Session::app`).
+    pub app: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -222,6 +230,8 @@ struct Head {
     updated: u64,
     #[serde(default)]
     errored: bool,
+    #[serde(default)]
+    app: Option<String>,
 }
 
 pub fn same_dir(a: &str, b: &str) -> bool {
@@ -246,9 +256,8 @@ pub fn generated_titles() -> HashMap<String, String> {
 pub fn save_generated_title(id: &str, title: &str) {
     let mut all = generated_titles();
     all.insert(id.to_string(), title.to_string());
-    let _ = std::fs::create_dir_all(home());
     if let Ok(text) = serde_json::to_vec(&all) {
-        let _ = std::fs::write(titles_file(), text);
+        let _ = write_safely(&titles_file(), &text);
     }
 }
 
@@ -262,6 +271,8 @@ struct Indexed {
     title: String,
     updated: u64,
     errored: bool,
+    #[serde(default)]
+    app: Option<String>,
 }
 
 /// The heads of the chat files, by file name. Kept in memory and in sessions-index.json, so listing the chats (at start,
@@ -299,20 +310,17 @@ fn heads(dir: &Path, index_file: &Path, cache: &mut Option<HashMap<String, Index
             _ => {
                 let Ok(bytes) = std::fs::read(&p) else { continue };
                 let Ok(h) = serde_json::from_slice::<Head>(&bytes) else { continue };
-                Indexed { len, modified, id: h.id, cwd: h.cwd, title: h.title, updated: h.updated, errored: h.errored }
+                Indexed { len, modified, id: h.id, cwd: h.cwd, title: h.title, updated: h.updated, errored: h.errored, app: h.app }
             }
         };
         new.insert(name, h);
     }
     if new != old {
         if let Ok(text) = serde_json::to_vec(&new) {
-            let tmp = index_file.with_extension("json.tmp");
-            if std::fs::write(&tmp, text).is_ok() {
-                let _ = std::fs::rename(&tmp, index_file);
-            }
+            let _ = write_safely(index_file, &text);
         }
     }
-    let mut out: Vec<SessionInfo> = new.values().map(|h| SessionInfo { id: h.id.clone(), cwd: h.cwd.clone(), title: h.title.clone(), updated: h.updated, errored: h.errored }).collect();
+    let mut out: Vec<SessionInfo> = new.values().map(|h| SessionInfo { id: h.id.clone(), cwd: h.cwd.clone(), title: h.title.clone(), updated: h.updated, errored: h.errored, app: h.app.clone() }).collect();
     out.sort_by(|a, b| b.updated.cmp(&a.updated).then_with(|| b.id.cmp(&a.id)));
     *cache = Some(new);
     out
@@ -533,9 +541,12 @@ fn parse_external_file(source: &str, file: &Path) -> Option<Session> {
         messages,
         totals: Totals::default(),
         mode: None,
+        workspace: None,
         provider: if source == "claude" { Some("claude".into()) } else { Some("codex".into()) },
         errored: false,
         cli: None,
+        app: None,
+        app_chat: None,
     })
 }
 

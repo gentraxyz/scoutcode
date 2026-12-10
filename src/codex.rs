@@ -205,8 +205,8 @@ pub fn start(model: &str, cwd: &str, mode: &str, effort: &str, prompt: String, i
                 options = answer;
             }
         }
-        if options_of(&options, "reasoning_effort").iter().any(|o| o.0 == effort) {
-            set("reasoning_effort", effort)?;
+        if let Some((option, level)) = crate::efforts::choose("codex", model, &options, &["reasoning_effort"], effort) {
+            set(option, &level)?;
         }
         // It must not run with more access than Scout's mode gives, so a mode it doesn't offer stops the turn.
         let want = mode_for(mode, quiet);

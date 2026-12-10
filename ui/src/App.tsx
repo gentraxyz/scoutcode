@@ -23,6 +23,7 @@ function named<K extends string, M extends Record<K, ComponentType<any>>>(load: 
   return C;
 }
 const Dock = named(() => import('./Dock'), 'Dock');
+const AppChats = named(() => import('./AppChat'), 'AppChats');
 const Settings = named(() => import('./Settings'), 'Settings');
 const UsagePopup = named(() => import('./Settings'), 'UsagePopup');
 const SeasonPopup = named(() => import('./Season'), 'SeasonPopup');
@@ -45,6 +46,7 @@ import { FolderPicker } from './FolderPicker';
 import { UsageAlert } from './UsageAlert';
 import { VerifyAlert } from './VerifyAlert';
 import { DiscordAlert } from './DiscordAlert';
+import { ErrorText, OfflineAlert } from './Offline';
 import { FoundLogins } from './FoundLogins';
 import { TpmPrompt } from './TpmPrompt';
 import { dropToAgent } from './agent/drop';
@@ -341,7 +343,7 @@ function UncensoredDialog() {
         <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
         <span>{t('App.uncensored_agree')}</span>
       </label>
-      {error && <div className="small red">{error}</div>}
+      {error && <ErrorText text={error} />}
       <div className="row end">
         <button type="button" className="button" onClick={close}>{t('App.cancel')}</button>
         <button type="button" className="button primary" disabled={!agreed || busy} onClick={agree}>{busy ? t('App.saving') : t('App.agree_use')}</button>
@@ -417,7 +419,7 @@ function useShortcuts() {
       // Mission Control has its own keys (see MissionControl.tsx).
       if (ui.get().page === 'mission') return;
       // Ctrl+K searches the chats, which are listed on the Code screen (its own search handles the key there). A terminal keeps it.
-      if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === 'k' && ui.get().page !== 'code' && !document.activeElement?.closest('.dock')) {
+      if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === 'k' && ui.get().page !== 'code' && !document.activeElement?.closest('.dock, .app-chat')) {
         e.preventDefault();
         return openChatSearch();
       }
@@ -438,7 +440,8 @@ function useShortcuts() {
       }
       // The panel's tabs: Ctrl+T, Ctrl+W, Ctrl+Shift+T, Ctrl+Tab, Ctrl+1–9 (see handleDockKeys).
       if (handleDockKeys(e)) return;
-      if (document.activeElement?.closest('.dock')) return;
+      // A terminal in the panel or a Freebuff chat keeps the rest (Ctrl+F, Ctrl+N…) for itself.
+      if (document.activeElement?.closest('.dock, .app-chat')) return;
       if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === 'f') {
         e.preventDefault();
         return ui.set({ findOpen: true, findEpoch: ui.get().findEpoch + 1 });
@@ -470,6 +473,11 @@ export function App() {
   const dropping = useUi((u) => u.dropping);
   // With no chat open yet, the box sits in the middle under the greeting; it moves down once there's a transcript.
   const fresh = useCore((s) => s.items.length === 0);
+  // A Freebuff chat shows Freebuff in place of the transcript and box. Its terminals mount with the first one opened and
+  // stay, so each keeps running while other chats are on screen.
+  const appChat = !!useView('chat').app;
+  const [appUsed, setAppUsed] = useState(false);
+  useEffect(() => { if (appChat) setAppUsed(true); }, [appChat]);
   useShortcuts();
   const [missionUsed, setMissionUsed] = useState(false);
   useEffect(() => { if (page === 'mission') setMissionUsed(true); }, [page]);
@@ -547,7 +555,7 @@ export function App() {
           <div className="main-body">
             <ErrorBoundary key={page} what={t(PAGE_NAMES[page])}>
               <Suspense fallback={<PageLoading />}>
-              {page === 'home' ? <HomePage /> : (
+              {page === 'home' ? <HomePage /> : appChat ? null : (
                 <div className={`chat ${fresh ? 'fresh' : ''}`}>
                   {fresh && <AsciiBackdrop />}
                   <CodeSetupPrompt />
@@ -557,6 +565,7 @@ export function App() {
               )}
               </Suspense>
             </ErrorBoundary>
+            {(appUsed || appChat) && <ErrorBoundary what={t('App.what_chat')}><Suspense fallback={null}><AppChats shown={page === 'chat'} /></Suspense></ErrorBoundary>}
             {(dockUsed || dockOpen) && <ErrorBoundary what={t('App.what_panel')}><Suspense fallback={null}><Dock /></Suspense></ErrorBoundary>}
           </div>
         ) : (
@@ -581,7 +590,7 @@ export function App() {
       <WhatsNew />
       <TpmPrompt />
       <UpdateCard />
-      <div className="corner-alerts"><UsageAlert /><VerifyAlert /><FoundLogins /><DiscordAlert /></div>
+      <div className="corner-alerts"><OfflineAlert /><UsageAlert /><VerifyAlert /><FoundLogins /><DiscordAlert /></div>
       {dropping && <div className="drop-overlay"><div><Icon name="paperclip" /> {t('App.drop_files')}</div></div>}
     </div>
   );

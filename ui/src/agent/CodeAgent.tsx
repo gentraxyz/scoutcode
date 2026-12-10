@@ -11,6 +11,7 @@ import { WorkingOn } from '../WorkingOn';
 import { useTranslation } from '../i18n';
 import { ui, useView } from '../store';
 import { Icon, IconButton } from '../widgets';
+import { ErrorText, isNetworkError } from '../Offline';
 import { Avatar } from './Avatar';
 import { CodeAgentCard } from './CodeAgentCard';
 import { CodeAgentsPanel } from './CodeAgentsPanel';
@@ -129,6 +130,7 @@ const CodeMsg = memo(function CodeMsg({ m, first }: { m: CodeAgentMsg; first: bo
   }
   if (m.role === 'confirm' && m.launch) return <ConfirmWidget m={m} />;
   if (m.role === 'started' && m.chat) return <StartedWidget m={m} />;
+  if (m.role === 'error' && isNetworkError(m.text)) return <ErrorText text={m.text} />;
   if (m.role === 'error' || m.role === 'notice') {
     return (
       <div className={`agent-activity ${m.role === 'error' ? 'code-agent-error' : ''}`}>

@@ -141,7 +141,7 @@ pub fn specs(only: Option<&[&str]>, edit: EditTool) -> Vec<Value> {
             json!({"type":"object","properties":{"plan":{"type":"string"}},"required":["plan"]})),
         ("ask_questions", "Ask the user one to four questions and wait for their answers. Use it when a decision or a detail only the user can give would otherwise be a guess. Give each question 2-4 short options; the user can always type their own answer instead. Ask only what you need.",
             json!({"type":"object","properties":{"questions":{"type":"array","maxItems":4,"items":{"type":"object","properties":{"question":{"type":"string","description":"The full question, ending in a question mark"},"header":{"type":"string","description":"A very short label, 16 characters or fewer"},"options":{"type":"array","maxItems":6,"items":{"type":"object","properties":{"label":{"type":"string","description":"1-5 words"},"description":{"type":"string","description":"What picking it means"}},"required":["label"]}},"multiSelect":{"type":"boolean","description":"Whether the user may pick several options"}},"required":["question","options"]}}},"required":["questions"]})),
-        ("update_memory", "Change a memory that carries over between chats (its text is in the system prompt). add puts text at the end of a section, creating it if needed. replace and remove need old_text, copied exactly. Keep entries short and specific.",
+        ("update_memory", "Change a memory that carries over between chats (its text is in the workspace notes). add puts text at the end of a section, creating it if needed. replace and remove need old_text, copied exactly. Keep entries short and specific.",
             json!({"type":"object","properties":{"memory":{"type":"string","enum":["project","user"],"description":"project: facts about this repo, nothing personal. user: facts about the person."},"action":{"type":"string","enum":["add","replace","remove"]},"section":{"type":"string","description":"For add: the section name, e.g. Pitfalls"},"text":{"type":"string","description":"For add and replace: the new text, usually one bullet"},"old_text":{"type":"string","description":"For replace and remove: the exact text to change"}},"required":["memory","action"]})),
     ];
     all.into_iter()
@@ -526,7 +526,7 @@ pub fn label(name: &str, a: &Value) -> String {
                 n => format!("{first} (+{} more)", n - 1),
             }
         }
-        "claude" | "codex" | "kiro" | "antigravity" | "vibe" | "codebuddy" | "minimax" | "muse" | "freebuff" | "opencode" | "grok" => {
+        "claude" | "codex" | "kiro" | "antigravity" | "vibe" | "codebuddy" | "minimax" | "muse" | "opencode" | "grok" => {
             if let Some(cmd) = a.get("command").and_then(Value::as_str).filter(|s| !s.is_empty()) {
                 cmd.into()
             } else if let Some(path) = a.get("file_path").or_else(|| a.get("path")).and_then(Value::as_str).filter(|s| !s.is_empty()) {
@@ -1387,6 +1387,10 @@ struct Background {
     exit: Option<i32>,
     /// The model has heard that it finished, from shell_output or a note on another tool's result.
     told: bool,
+    /// When it started, for how long it has run.
+    started: Instant,
+    /// The model is holding its turn on it (shell_output with wait_seconds), so the prompt box says what it waits for.
+    waiting: bool,
 }
 
 fn next_shell_id() -> String {
@@ -1444,7 +1448,8 @@ pub fn background_shells(lines: usize) -> Vec<Value> {
                 let all: Vec<&str> = g.lines().collect();
                 strip_ansi(&all[all.len().saturating_sub(lines)..].join("\n"))
             };
-            json!({"id": id, "command": b.command, "running": b.exit.is_none(), "exit": b.exit, "output": tail})
+            json!({"id": id, "command": b.command, "chat": b.chat, "running": b.exit.is_none(), "exit": b.exit, "output": tail,
+                "secs": b.started.elapsed().as_secs(), "waiting": b.waiting && b.exit.is_none()})
         })
         .collect();
     out.sort_by_key(|v| v["id"].as_str().and_then(|s| s.trim_start_matches("sh").parse::<u64>().ok()).unwrap_or(0));
@@ -1496,7 +1501,7 @@ fn bash(a: &Value, ctx: &mut Ctx) -> R {
     if a.get("run_in_background").and_then(Value::as_bool).unwrap_or(false) {
         let id = next_shell_id();
         let pid = child.id();
-        background().lock().unwrap().insert(id.clone(), Background { command, chat: ctx.chat.to_string(), child, output: out, read: 0, exit: None, told: false });
+        background().lock().unwrap().insert(id.clone(), Background { command, chat: ctx.chat.to_string(), child, output: out, read: 0, exit: None, told: false, started: Instant::now(), waiting: false });
         return Ok(ToolResult::ok(
             format!("Started in the background as {id} (pid {pid}). Read its output with shell_output, stop it with kill_shell."),
             format!("background {id}"),
@@ -1521,7 +1526,7 @@ fn bash(a: &Value, ctx: &mut Ctx) -> R {
             let id = next_shell_id();
             let tail = last_lines(&strip_ansi(&out.lock().unwrap()), 50);
             let read = out.lock().unwrap().len();
-            background().lock().unwrap().insert(id.clone(), Background { command, chat: ctx.chat.to_string(), child, output: out, read, exit: None, told: false });
+            background().lock().unwrap().insert(id.clone(), Background { command, chat: ctx.chat.to_string(), child, output: out, read, exit: None, told: false, started, waiting: false });
             return Ok(ToolResult {
                 output: format!(
                     "{}\n\n[still running after {}s, so it moved to the background as {id}. Above are its last 50 lines. Decide what to do: keep waiting with shell_output id={id} wait_seconds=N, read more with shell_output lines=N, stop it with kill_shell to change something, or work on something else and check it later.]",
@@ -1570,6 +1575,19 @@ fn shell_output(a: &Value, ctx: &mut Ctx) -> R {
     if wait > 0.0 {
         let until = Instant::now() + Duration::from_secs_f64(wait);
         let mut last_len = 0;
+        // Shown above the prompt box while the turn waits on it; cleared however the wait ends.
+        struct Waiting<'a>(&'a str);
+        impl Drop for Waiting<'_> {
+            fn drop(&mut self) {
+                if let Some(b) = background().lock().unwrap().get_mut(self.0) {
+                    b.waiting = false;
+                }
+            }
+        }
+        if let Some(b) = background().lock().unwrap().get_mut(&id) {
+            b.waiting = true;
+        }
+        let _waiting = Waiting(&id);
         loop {
             let progress = {
                 let mut bg = background().lock().unwrap();
@@ -1984,5 +2002,35 @@ mod tests {
         assert!(!ids(background_shells(0)).contains(&b));
         // Work that isn't a chat's is never swept up by this.
         kill_chat_shells("");
+    }
+    #[test]
+    fn a_shell_the_turn_waits_on_says_so() {
+        let cwd = std::env::temp_dir().to_string_lossy().to_string();
+        let chat = format!("chat-wait-{}", crate::session::now_ms());
+        let (cancel, mut read) = (AtomicBool::new(false), HashSet::new());
+        let mut noop = |_: &str| {};
+        let mut ctx = Ctx { cwd: &cwd, chat: &chat, cancel: &cancel, read_files: &mut read, on_progress: &mut noop };
+        let out = run("bash", &json!({"command": "sleep 60", "run_in_background": true}), &mut ctx).unwrap().output;
+        let id = out.split("background as ").nth(1).unwrap().split(' ').next().unwrap().to_string();
+        let shell = |id: &str| background_shells(0).into_iter().find(|s| s["id"] == id).unwrap();
+        assert_eq!(shell(&id)["chat"], chat.as_str());
+        assert_eq!(shell(&id)["waiting"], false);
+        let watcher = {
+            let id = id.clone();
+            std::thread::spawn(move || {
+                let until = Instant::now() + Duration::from_secs(5);
+                while Instant::now() < until {
+                    if background_shells(0).iter().any(|s| s["id"] == id.as_str() && s["waiting"] == true) {
+                        return true;
+                    }
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                false
+            })
+        };
+        run("shell_output", &json!({"id": id, "wait_seconds": 1.5}), &mut ctx).unwrap();
+        assert!(watcher.join().unwrap(), "never showed as waited on");
+        assert_eq!(shell(&id)["waiting"], false, "still waited on after the wait ended");
+        kill_chat_shells(&chat);
     }
 }

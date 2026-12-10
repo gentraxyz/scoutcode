@@ -9,7 +9,6 @@ use std::sync::{OnceLock, RwLock};
 pub const MODES: [&str; 4] = ["plan", "acceptEdits", "auto", "yolo"];
 /// The mode a new install, or a config holding a mode that's gone, starts in.
 pub const DEFAULT_MODE: &str = "acceptEdits";
-pub const EFFORTS: [&str; 4] = ["none", "low", "medium", "high"];
 pub const OPENROUTER_URL: &str = "https://openrouter.ai/api/v1";
 pub const NVIDIA_URL: &str = "https://integrate.api.nvidia.com/v1";
 pub const HERMES_URL: &str = "https://inference-api.nousresearch.com/v1";
@@ -121,7 +120,7 @@ pub fn new_custom_id() -> String {
     format!("custom-{}", b.iter().map(|x| format!("{x:02x}")).collect::<String>())
 }
 
-pub static ADDITIONAL: [AdditionalProvider; 8] = [
+pub static ADDITIONAL: [AdditionalProvider; 10] = [
     AdditionalProvider {
         id: "ovh",
         name: "OVH Cloud",
@@ -242,7 +241,40 @@ pub static ADDITIONAL: [AdditionalProvider; 8] = [
         kind: ApiKind::Openai,
         custom: false,
     },
+    AdditionalProvider {
+        id: "vercel",
+        name: "Vercel AI Gateway",
+        url: VERCEL_URL,
+        needs_key: true,
+        note: "One gateway for Claude, GPT, Gemini, Grok, DeepSeek, Qwen and more, with your own key. Models are billed at list price from your AI Gateway Credits; every Vercel team gets a monthly free allowance for some models, at lower rate limits. Saved on this PC.",
+        key_url: "https://vercel.com/d?to=%2F%5Bteam%5D%2F%7E%2Fai-gateway%2Fapi-keys",
+        key_link: "Make a key in Vercel's AI Gateway",
+        key_hint: "AI Gateway API key",
+        account_hint: "",
+        key_note: "",
+        default_model: "anthropic/claude-sonnet-5.5",
+        kind: ApiKind::Openai,
+        custom: false,
+    },
+    AdditionalProvider {
+        id: "commandcode",
+        name: "Command Code",
+        url: crate::commandcode::URL,
+        needs_key: true,
+        note: "Command Code's Provider API, with your own API key (the same key its CLI uses). The GOAT plan ($10 a month) and higher plans pay for requests from the plan's allowance; on the Go plan or without a plan, they're paid from your credits. Claude models aren't listed: Command Code serves them only on Anthropic's API. Saved on this PC.",
+        key_url: "https://commandcode.ai/settings/keys",
+        key_link: "Make a key in Command Code's settings",
+        key_hint: "Command Code API key",
+        account_hint: "",
+        key_note: "",
+        default_model: "deepseek/deepseek-v4.1-flash",
+        kind: ApiKind::Openai,
+        custom: false,
+    },
 ];
+
+/// Vercel AI Gateway's OpenAI-compatible API. Its model list is public, so `/credits` is what checks a key.
+pub const VERCEL_URL: &str = "https://ai-gateway.vercel.sh/v1";
 
 /// Cloudflare Workers AI's OpenAI-compatible API, which names the account in its address. Its model list is the
 /// account's catalog, beside it at `.../ai/models/search`.
@@ -350,8 +382,6 @@ pub struct Config {
     pub minimax_enabled: bool,
     /// The user has signed in to Muse Code here. Its CLI keeps the login; Scout never sees it.
     pub muse_enabled: bool,
-    /// The user has signed in to Freebuff here. Its CLI keeps the login in Scout's own folder for it; Scout never reads it.
-    pub freebuff_enabled: bool,
     /// The user has signed in to Codex here. Its CLI keeps the token; Scout never sees it.
     pub codex_enabled: bool,
     /// The user has signed in to Claude Code here. Its CLI keeps the token; Scout never sees it.
@@ -374,7 +404,7 @@ pub struct Config {
     pub additional: Vec<LinkedProvider>,
     /// The providers the user added themselves. Each is also in `additional`, with its key.
     pub custom_providers: Vec<CustomProvider>,
-    /// Where the chosen model runs: "scoutcode", "openrouter", "nvidia", "kilo", "copilot", "devin", "kiro", "antigravity", "vibe", "codebuddy", "minimax", "muse", "freebuff", "codex", "claude", "opencode", "grok", "hermes" or an additional provider's id. The model is that provider's id for it.
+    /// Where the chosen model runs: "scoutcode", "openrouter", "nvidia", "kilo", "copilot", "devin", "kiro", "antigravity", "vibe", "codebuddy", "minimax", "muse", "codex", "claude", "opencode", "grok", "hermes" or an additional provider's id. The model is that provider's id for it.
     pub provider: String,
     /// Who the key belongs to, for the sidebar. Saved at sign-in and refreshed from the model list.
     pub username: Option<String>,
@@ -661,6 +691,22 @@ fn file() -> PathBuf {
     home().join("config.json")
 }
 
+/// Replaces `path` with `bytes` so a killed process or a power cut leaves the old file or the new one, never a cut-off
+/// one. The data is flushed to disk before the rename, or NTFS can keep the rename and lose the data.
+pub fn write_safely(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = PathBuf::from(tmp);
+    let mut f = std::fs::File::create(&tmp)?;
+    std::io::Write::write_all(&mut f, bytes)?;
+    f.sync_all()?;
+    drop(f);
+    std::fs::rename(&tmp, path)
+}
+
 /// The settings file alone, without the keys kept in Credential Manager.
 fn read_file() -> Map<String, Value> {
     std::fs::read_to_string(file())
@@ -671,9 +717,8 @@ fn read_file() -> Map<String, Value> {
 }
 
 fn write_file(saved: Map<String, Value>) {
-    let _ = std::fs::create_dir_all(home());
     if let Ok(text) = serde_json::to_string_pretty(&Value::Object(saved)) {
-        let _ = std::fs::write(file(), text);
+        let _ = write_safely(&file(), text.as_bytes());
     }
 }
 
@@ -742,6 +787,13 @@ pub fn load_config() -> Config {
     // Before the linked providers are read, so the custom ones among them are known.
     let custom_providers: Vec<CustomProvider> = s.get("customProviders").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
     set_custom(&custom_providers);
+    // Freebuff no longer runs models here, and Command Code moved from its CLI to its API, which needs a key first.
+    let linked = |id: &str| s.get("additionalProviders").and_then(Value::as_array).is_some_and(|a| a.iter().any(|l| l["id"] == id));
+    let moved = match str_("provider", "").as_str() {
+        "freebuff" => true,
+        "commandcode" => !linked("commandcode"),
+        _ => false,
+    };
     let mut cfg = Config {
         custom_providers,
         // Only a browser sign-in: pasted ScoutCode API keys aren't taken any more, so one saved before signs out.
@@ -761,7 +813,6 @@ pub fn load_config() -> Config {
         codebuddy_enabled: s.get("codebuddyEnabled").and_then(Value::as_bool).unwrap_or(false),
         minimax_enabled: s.get("minimaxEnabled").and_then(Value::as_bool).unwrap_or(false),
         muse_enabled: s.get("museEnabled").and_then(Value::as_bool).unwrap_or(false),
-        freebuff_enabled: s.get("freebuffEnabled").and_then(Value::as_bool).unwrap_or(false),
         codex_enabled: s.get("codexEnabled").and_then(Value::as_bool).unwrap_or(false),
         claude_enabled: s.get("claudeEnabled").and_then(Value::as_bool).unwrap_or(false),
         opencode_enabled: s.get("opencodeEnabled").and_then(Value::as_bool).unwrap_or(false),
@@ -778,13 +829,13 @@ pub fn load_config() -> Config {
             .into_iter()
             .filter(|l| additional_provider(&l.id).is_some())
             .collect(),
-        provider: str_("provider", "scoutcode"),
+        provider: if moved { "scoutcode".into() } else { str_("provider", "scoutcode") },
         username: s.get("username").and_then(Value::as_str).filter(|u| !u.is_empty()).map(String::from),
         base_url: str_("baseUrl", "https://scoutcode.dev/v1"),
-        model: str_("model", "auto"),
+        model: if moved { "auto".into() } else { str_("model", "auto") },
         mode: str_("mode", DEFAULT_MODE),
         // A file from before "default" was removed falls back to low.
-        effort: Some(str_("effort", "low")).filter(|e| EFFORTS.contains(&e.as_str())).unwrap_or_else(|| "low".into()),
+        effort: Some(str_("effort", "low")).filter(|e| crate::efforts::valid(e)).unwrap_or_else(|| "low".into()),
         allow,
         auto_compact_tokens: num("autoCompactTokens", 90_000),
         prune_tokens: num("pruneTokens", 60_000),
@@ -862,7 +913,7 @@ impl Config {
 
     /// Whether Kilo is the only provider there's a way to use.
     pub fn only_kilo(&self) -> bool {
-        self.kilo_on() && self.api_key.is_none() && !self.guest && self.openrouter_keys.is_empty() && self.nvidia_key.is_none() && self.copilot_token.is_none() && !self.devin_enabled && !self.kiro_enabled && !self.antigravity_enabled && !self.vibe_enabled && !self.codebuddy_enabled && !self.minimax_enabled && !self.muse_enabled && !self.freebuff_enabled && !self.codex_enabled && !self.claude_enabled && !self.opencode_enabled && !self.grok_on() && !self.hermes_on() && self.additional.is_empty() && self.local.models.is_empty()
+        self.kilo_on() && self.api_key.is_none() && !self.guest && self.openrouter_keys.is_empty() && self.nvidia_key.is_none() && self.copilot_token.is_none() && !self.devin_enabled && !self.kiro_enabled && !self.antigravity_enabled && !self.vibe_enabled && !self.codebuddy_enabled && !self.minimax_enabled && !self.muse_enabled && !self.codex_enabled && !self.claude_enabled && !self.opencode_enabled && !self.grok_on() && !self.hermes_on() && self.additional.is_empty() && self.local.models.is_empty()
     }
 
     /// Whether requests to ScoutCode go without an account.
@@ -932,7 +983,6 @@ impl Config {
         self.codebuddy_enabled = other.codebuddy_enabled;
         self.minimax_enabled = other.minimax_enabled;
         self.muse_enabled = other.muse_enabled;
-        self.freebuff_enabled = other.freebuff_enabled;
         self.codex_enabled = other.codex_enabled;
         self.claude_enabled = other.claude_enabled;
         self.opencode_enabled = other.opencode_enabled;
@@ -952,7 +1002,7 @@ impl Config {
 
     /// Whether there's no provider at all to run models on, so the window asks the user to set one up.
     pub fn nothing_to_run_on(&self) -> bool {
-        self.api_key.is_none() && !self.guest && self.openrouter_keys.is_empty() && self.nvidia_key.is_none() && !self.kilo_on() && self.copilot_token.is_none() && !self.devin_enabled && !self.kiro_enabled && !self.antigravity_enabled && !self.vibe_enabled && !self.codebuddy_enabled && !self.minimax_enabled && !self.muse_enabled && !self.freebuff_enabled && !self.codex_enabled && !self.claude_enabled && !self.opencode_enabled && !self.grok_on() && !self.hermes_on() && self.additional.is_empty() && !self.local_on()
+        self.api_key.is_none() && !self.guest && self.openrouter_keys.is_empty() && self.nvidia_key.is_none() && !self.kilo_on() && self.copilot_token.is_none() && !self.devin_enabled && !self.kiro_enabled && !self.antigravity_enabled && !self.vibe_enabled && !self.codebuddy_enabled && !self.minimax_enabled && !self.muse_enabled && !self.codex_enabled && !self.claude_enabled && !self.opencode_enabled && !self.grok_on() && !self.hermes_on() && self.additional.is_empty() && !self.local_on()
     }
 
     /// Whether the user has local models to run.

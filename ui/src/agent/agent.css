@@ -381,6 +381,9 @@
 .cap-dot.ready { background: var(--green); }
 @keyframes cap-pulse { 50% { opacity: 0.3; } }
 .cap-dot-slot { flex: none; width: 7px; display: flex; align-items: center; justify-content: center; }
+/* A chat held by a coding agent's own terminal app (Freebuff) shows its logo while idle. */
+.cap-dot-slot:has(.cap-app) { width: 14px; }
+.cap-app { width: 14px; height: 14px; border-radius: 3px; }
 .cap-open { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .cap-name { flex: 0 1 auto; min-width: 0; font-size: 13.5px; color: var(--text); }
 .cap-row.asking .cap-name, .cap-row.error .cap-name, .cap-row.working .cap-name, .cap-row.current .cap-name { color: var(--strong); }
@@ -675,3 +678,8 @@
 .task-prompt { color: var(--muted); }
 .task-prompt summary { cursor: pointer; }
 .task-prompt div { white-space: pre-wrap; margin-top: 4px; }
+
+/* Scout Agents are being deprecated: what "New agent" opens now (AgentsRetired in Agent.tsx). */
+.agents-retired { width: min(420px, 92vw); padding: 26px 24px 20px !important; display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
+.agents-retired h2 { margin: 8px 0 0; font-size: 18px; font-weight: 500; color: var(--strong); }
+.agents-retired p { margin: 0 0 8px; font-size: 13px; line-height: 1.5; }

@@ -12,7 +12,6 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { act, invoke, setExplore, type View } from './api';
-import { MeetAgent } from './agent/MeetAgent';
 import { markCodeSetupDone } from './CodeSetupPrompt';
 import { BrowserEntry, providerStatus } from './Accounts';
 import { BCP47, isFull, replyLanguageFor, setUiLanguage, useTranslation, SUPPORTED_LANGUAGES, type TranslationKey } from './i18n';
@@ -348,19 +347,14 @@ function ScoutLoginStep({ onBack, onNext, required }: { onBack?: () => void; onN
   );
 }
 
-// ---------- Meet: the agent sets itself up in a chat ----------
+// ---------- Meet: was the agent setting itself up in a chat (agent/MeetAgent.tsx, kept). Scout Agents are being
+// deprecated, so no new agent is made here any more; the step only says so. ----------
 
 function MeetStep({ onBack, onNext }: { onBack?: () => void; onNext: () => void }) {
-  const [ready, setReady] = useState(false);
   const { t } = useTranslation();
   return (
-    <StepFrame
-      title={t('Onboarding.meet_title')}
-      sub={t('Onboarding.meet_sub')}
-      back={onBack}
-      next={ready ? { label: t('btn_continue'), onClick: onNext } : { label: t('Onboarding.meet_skip'), onClick: onNext, ghost: true }}
-    >
-      <MeetAgent onReady={() => setReady(true)} />
+    <StepFrame title={t('Agent.retired_title')} sub={t('Agent.retired_body')} back={onBack} next={{ label: t('btn_continue'), onClick: onNext }}>
+      {null}
     </StepFrame>
   );
 }

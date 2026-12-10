@@ -4,6 +4,21 @@ Each release has a `## <version>` section, newest first, matching `version` in `
 heading is the one-line summary shown beside "Restart to update"; everything after it is the changelog shown in
 Settings > Updates and in "What's new". A release can't be published without its section.
 
+## 0.4.1
+Vercel AI Gateway and Command Code, one effort setting for every model, and a forecast of how long your limits last.
+
+- New providers: add a Vercel AI Gateway or Command Code key (Command Code's GOAT plan and up). Their models list in the model menu like any other provider's.
+- Pick a reasoning effort once: each model runs on its nearest level, with Minimal, Extra high and Max where a model has them.
+- The usage popover forecasts how long each limit lasts this session at your pace.
+- A tray above the message box shows the chat's background commands, their output, and what the agent is waiting for.
+- Freebuff opens its own terminal app as a chat in the sidebar, and Scout can cover its ads with a plain "Ads blocked" box.
+- The model menu's "Add a provider" has a search box.
+- If the sign-in browser window doesn't open, you can open the page from Scout or copy the link.
+- Scout tells you when you're offline instead of failing quietly.
+- Long chats reuse the provider's prompt cache better, so they're faster and cost less.
+- Scout Agents are being retired: you can't make new ones, and the ones you have keep working for now.
+- Fixed: Windows Defender could flag Scout's Start menu shortcut.
+
 ## 0.4.0
 Muse Code, Freebuff and Agnes AI, logins found on this PC, and a smarter model search.
 

@@ -6,6 +6,7 @@ import { useCore, useView } from './store';
 import { fileTarget, openFileAt, toolIcon } from './Transcript';
 import { Icon, IconButton, SectionLabel, Select, Spinner, Toggle } from './widgets';
 import { t, useTranslation, type TranslationKey } from './i18n';
+import { ErrorText } from './Offline';
 
 type Scope = 'uncommitted' | 'branch' | 'lastCommit' | 'paths';
 type Strictness = 'serious' | 'balanced' | 'thorough';
@@ -188,7 +189,7 @@ function Setup({ s, set, onRun, error }: { s: ReviewSettings; set: (p: Partial<R
         <textarea className="input" rows={2} value={s.extra} placeholder={t('ReviewTab.extra_placeholder')} onChange={(e) => set({ extra: e.target.value })} />
       </label>
 
-      {error && <div className="small red">{error}</div>}
+      {error && <ErrorText text={error} />}
       <div className="row review-actions">
         <button type="button" className="button ghost" onClick={() => set({ ...DEFAULTS, reviewer: s.reviewer })}>{t('ReviewTab.reset')}</button>
         <span className="grow" />

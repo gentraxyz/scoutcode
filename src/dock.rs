@@ -44,6 +44,9 @@ struct Shells {
     /// Started ahead of time, so opening the panel (or Restart) shows a prompt at once instead of waiting most of a
     /// second for PowerShell to load.
     spare: Option<Session>,
+    /// The latest start asked for each tab. A start that finishes after its tab closed or restarted is dropped.
+    wanted: std::collections::HashMap<u32, u64>,
+    starts: u64,
 }
 
 #[derive(Clone, Default)]
@@ -118,9 +121,21 @@ fn shell() -> CommandBuilder {
     }
 }
 
-fn spawn(cwd: &str, rows: u16, cols: u16) -> Result<Session, String> {
+/// A coding agent's own terminal app, for a tab the user types to by hand. Downloading it shows as a line of progress.
+fn program_command(name: &str, cwd: &str, resume: Option<&str>, output: &Channel<InvokeResponseBody>) -> Result<CommandBuilder, String> {
+    let say = |text: String| {
+        let _ = output.send(InvokeResponseBody::Raw(text.into_bytes()));
+    };
+    let cmd = match name {
+        "freebuff" => crate::freebuff::cli(cwd, resume, &mut |done, total| say(format!("\r\x1b[2KDownloading Freebuff… {} of {} MB", done >> 20, total.max(done) >> 20))),
+        _ => Err(format!("Scout can't open {name} in the panel.")),
+    };
+    say("\r\x1b[2K".into());
+    cmd
+}
+
+fn spawn(mut cmd: CommandBuilder, cwd: &str, rows: u16, cols: u16) -> Result<Session, String> {
     let pair = native_pty_system().openpty(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 }).map_err(|e| e.to_string())?;
-    let mut cmd = shell();
     let name = Path::new(cmd.get_argv()[0].to_str().unwrap_or("shell")).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
     cmd.cwd(cwd);
     cmd.env("TERM", "xterm-256color");
@@ -175,7 +190,7 @@ impl Terminal {
         let cwd = cwd.to_string();
         // Off the IPC thread: starting a process is the slow part.
         std::thread::spawn(move || {
-            if let Ok(s) = spawn(&cwd, rows.max(2), cols.max(20)) {
+            if let Ok(s) = spawn(shell(), &cwd, rows.max(2), cols.max(20)) {
                 let mut shells = me.0.lock().unwrap();
                 if !shells.spare.as_ref().is_some_and(|old| old.cwd == cwd && !old.exited()) {
                     shells.spare = Some(s);
@@ -184,20 +199,25 @@ impl Terminal {
         });
     }
 
-    /// Shows a shell, replacing any before it: the spare when it's for this folder, else a new one. Output arrives as
-    /// raw bytes on `output`; `exited` fires when it ends.
-    pub fn start(&self, id: u32, cwd: &str, rows: u16, cols: u16, output: Channel<InvokeResponseBody>, exited: Channel<bool>) -> Result<String, String> {
-        let (old, spare) = {
+    /// Shows a shell, replacing any before it: the spare when it's for this folder, else a new one. With `program`,
+    /// that program runs instead of the shell (on its conversation `resume`, if it has one). Output arrives as raw bytes on `output`; `exited` fires when it ends.
+    pub fn start(&self, id: u32, cwd: &str, rows: u16, cols: u16, program: Option<&str>, resume: Option<&str>, output: Channel<InvokeResponseBody>, exited: Channel<bool>) -> Result<String, String> {
+        let (old, spare, ticket) = {
             let mut shells = self.0.lock().unwrap();
-            (shells.live.remove(&id), shells.spare.take().filter(|s| s.cwd == cwd && !s.exited()))
+            shells.starts += 1;
+            let ticket = shells.starts;
+            shells.wanted.insert(id, ticket);
+            let spare = if program.is_none() { shells.spare.take().filter(|s| s.cwd == cwd && !s.exited()) } else { None };
+            (shells.live.remove(&id), spare, ticket)
         };
         drop(old);
-        let session = match spare {
-            Some(s) => {
+        let session = match (program, spare) {
+            (Some(p), _) => spawn(program_command(p, cwd, resume, &output)?, cwd, rows, cols)?,
+            (None, Some(s)) => {
                 let _ = s.master.resize(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 });
                 s
             }
-            None => spawn(cwd, rows, cols)?,
+            (None, None) => spawn(shell(), cwd, rows, cols)?,
         };
         {
             // Under the lock, so nothing the shell prints falls between what was held and what streams.
@@ -213,7 +233,12 @@ impl Terminal {
             *sink = Sink::Live { output, exited };
         }
         let name = session.name.clone();
-        self.0.lock().unwrap().live.insert(id, session);
+        let mut shells = self.0.lock().unwrap();
+        if shells.wanted.get(&id) != Some(&ticket) {
+            drop(shells);
+            return Err("Closed before it started.".into());
+        }
+        shells.live.insert(id, session);
         Ok(name)
     }
 
@@ -232,7 +257,11 @@ impl Terminal {
 
     pub fn stop(&self, id: u32) {
         // Dropped outside the lock: killing a shell can take a moment.
-        let gone = self.0.lock().unwrap().live.remove(&id);
+        let gone = {
+            let mut shells = self.0.lock().unwrap();
+            shells.wanted.remove(&id);
+            shells.live.remove(&id)
+        };
         drop(gone);
     }
 }

@@ -547,6 +547,24 @@ pub fn start_link(cfg: &Config, cwd: &str, mode: &str, tell: impl Fn(LinkEvent) 
 mod tests {
     use super::*;
 
+    /// These tests write real sessions, checkpoints and the sessions index into the shared Scout home, so they must
+    /// not interleave: in a full parallel run they step on those files and `calls_are_saved...` flakes. One lock
+    /// serializes them. It tolerates poisoning so one failing test can't cascade into the rest.
+    static TEST_LOCK: Mutex<()> = Mutex::new(());
+
+    fn lock_for_test() -> std::sync::MutexGuard<'static, ()> {
+        TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// A temp dir no other test (or an earlier run) can share: `now_ms()` alone collides when tests start in the
+    /// same millisecond.
+    fn unique_dir(prefix: &str) -> std::path::PathBuf {
+        static N: AtomicU64 = AtomicU64::new(0);
+        let dir = std::env::temp_dir().join(format!("scout-{prefix}-{}-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed), session::now_ms()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
     /// One chat's agent on its own, as a chatbot's calls run in it.
     fn agent_in(cwd: &str, mode: &str) -> (Agent, Hooks, Receiver<Ev>) {
         let (chats, h, rx) = bridge(&config::load_config(), cwd, mode);
@@ -576,8 +594,8 @@ mod tests {
 
     #[test]
     fn calls_are_saved_in_a_chat_that_can_be_resumed_and_rewound() {
-        let dir = std::env::temp_dir().join(format!("scout-mcp-chat-{}", crate::session::now_ms()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let _locked = lock_for_test();
+        let dir = unique_dir("mcp-chat");
         let cwd = dir.to_string_lossy().to_string();
         let (mut chats, h, _rx) = bridge(&config::load_config(), &cwd, "yolo");
 
@@ -613,8 +631,8 @@ mod tests {
 
     #[test]
     fn read_only_refuses_edits_and_allows_reads() {
-        let dir = std::env::temp_dir().join(format!("scout-mcp-{}", crate::session::now_ms()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let _locked = lock_for_test();
+        let dir = unique_dir("mcp");
         std::fs::write(dir.join("a.txt"), "hello").unwrap();
         let cwd = dir.to_string_lossy().to_string();
         let (mut agent, h, _rx) = agent_in(&cwd, "plan");
@@ -630,8 +648,8 @@ mod tests {
 
     #[test]
     fn update_memory_goes_through_permissions_like_an_edit() {
-        let dir = std::env::temp_dir().join(format!("scout-memory-agent-{}", crate::session::now_ms()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let _locked = lock_for_test();
+        let dir = unique_dir("memory-agent");
         let cwd = dir.to_string_lossy().to_string();
         let file = dir.join(".scout").join("memory.md");
         let add = |text: &str| json!({"memory": "project", "action": "add", "section": "Commands", "text": text});

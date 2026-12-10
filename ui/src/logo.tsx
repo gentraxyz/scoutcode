@@ -6,7 +6,7 @@ import { getTheme, subscribeTheme, themeColor, useTheme } from './theme';
 import classic from '../../assets/icon.png';
 
 /** The mark (a < and a > that interlock into an S), on a 32×32 tile. */
-const MARK = 'M18.65 4.84V8.79L10.74 13.32 16.03 16.57V20.21L7.48 15.07V11.37ZM13.35 27.16V23.21L21.26 18.68 15.97 15.43V11.79L24.52 16.93V20.63Z';
+export const MARK = 'M18.65 4.84V8.79L10.74 13.32 16.03 16.57V20.21L7.48 15.07V11.37ZM13.35 27.16V23.21L21.26 18.68 15.97 15.43V11.79L24.52 16.93V20.63Z';
 
 export type LogoVariant = {
   id: string;

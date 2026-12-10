@@ -135,15 +135,23 @@ fn now_ms() -> u64 {
     crate::session::now_ms()
 }
 
+/// A chat file that can't be read is moved to `.broken` rather than overwritten by the next save.
+fn load_saved(path: &std::path::Path) -> Saved {
+    let Ok(text) = std::fs::read(path) else { return Saved::default() };
+    serde_json::from_slice(&text).unwrap_or_else(|_| {
+        let _ = std::fs::rename(path, path.with_extension("json.broken"));
+        Saved::default()
+    })
+}
+
 impl CodeAgent {
     pub fn load() -> Self {
-        let s = std::fs::read_to_string(file()).ok().and_then(|t| serde_json::from_str::<Saved>(&t).ok()).unwrap_or_default();
-        CodeAgent { s, busy: false, status: String::new(), cancel: None, events: vec![] }
+        CodeAgent { s: load_saved(&file()), busy: false, status: String::new(), cancel: None, events: vec![] }
     }
 
     fn save(&self) {
-        if let Ok(t) = serde_json::to_string(&self.s) {
-            let _ = std::fs::write(file(), t);
+        if let Ok(t) = serde_json::to_vec(&self.s) {
+            let _ = crate::config::write_safely(&file(), &t);
         }
     }
 
@@ -483,6 +491,20 @@ mod tests {
         trim_history(&mut h);
         assert!(h.len() <= KEEP_HISTORY);
         assert_eq!(h[0]["role"], "user");
+    }
+
+    #[test]
+    fn a_cut_off_chat_file_is_kept_aside_and_saves_replace_whole_files() {
+        let dir = std::env::temp_dir().join(format!("scout-code-agent-{}", now_ms()));
+        let path = dir.join("code_agent.json");
+        crate::config::write_safely(&path, br#"{"msgs":[{"id":1,"role":"user","text":"hi","at":1}],"next_id":1}"#).unwrap();
+        assert_eq!(load_saved(&path).msgs.len(), 1);
+        assert!(!dir.join("code_agent.json.tmp").exists());
+        std::fs::write(&path, br#"{"msgs":[{"id":1,"role":"us"#).unwrap();
+        assert!(load_saved(&path).msgs.is_empty());
+        assert!(!path.exists());
+        assert!(dir.join("code_agent.json.broken").exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

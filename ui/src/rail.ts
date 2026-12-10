@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
 /** The API-key providers built in (`ADDITIONAL` in config.rs). Each is a provider on the rail like any other. */
-const API_TABS = ['ovh', 'google', 'deepseek', 'cohere', 'experiential', 'cloudflare', 'zai', 'agnes'] as const;
+const API_TABS = ['ovh', 'google', 'deepseek', 'cohere', 'experiential', 'cloudflare', 'zai', 'agnes', 'vercel', 'commandcode'] as const;
 /** The API-key providers: the built-in ones, and the user's own (`new_custom_id` in config.rs). */
 export type ApiTab = (typeof API_TABS)[number] | `custom-${string}`;
 
@@ -15,7 +15,7 @@ export const TABS: [Tab, string][] = [
   ['scoutcode', 'ScoutCode'], ['openrouter', 'OpenRouter'], ['nvidia', 'NVIDIA NIM'], ['opencode', 'OpenCode'], ['kilo', 'Kilo Code'],
   ['copilot', 'GitHub Copilot'], ['devin', 'Devin'], ['kiro', 'Kiro'], ['antigravity', 'Antigravity'], ['vibe', 'Mistral Vibe'], ['codebuddy', 'CodeBuddy'], ['minimax', 'MiniMax Code'], ['muse', 'Muse Code'], ['freebuff', 'Freebuff'], ['hermes', 'Hermes'], ['local', 'Local models'],
   ['ovh', 'OVH Cloud'], ['google', 'Google AI Studio'], ['deepseek', 'DeepSeek API'], ['cohere', 'Cohere'], ['experiential', 'Experiential Labs'],
-  ['cloudflare', 'Cloudflare Workers AI'], ['zai', 'Z.ai API'], ['agnes', 'Agnes AI'],
+  ['cloudflare', 'Cloudflare Workers AI'], ['zai', 'Z.ai API'], ['agnes', 'Agnes AI'], ['vercel', 'Vercel AI Gateway'], ['commandcode', 'Command Code'],
 ];
 
 /** The user's own providers, which are tabs too. The store sets them whenever the settings change. */

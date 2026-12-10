@@ -1,14 +1,15 @@
 // The panel's tabs, like a browser's: a strip of open tabs with a + that opens a New Tab page, which lists what the
 // panel can show (what used to be buttons beside the window controls) and the agent's background work.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { invoke, type AgentStep, type Item } from './api';
+import { act, invoke, type AgentStep, type Item } from './api';
 import { Markdown } from './Transcript';
-import { core, ui, useCore, useUi, useView, type DockTab } from './store';
+import { core, ui, useCore, useUi, useView, type CliApp, type DockTab } from './store';
 import { Icon, IconButton, Spinner } from './widgets';
 import { useTranslation, type TranslationKey } from './i18n';
 
 type ToolItem = Extract<Item, { kind: 'tool' }>;
-export type Shell = { id: string; command: string; running: boolean; exit: number | null; output: string };
+/** `chat` is the saved id of the chat that started it; `waiting` while the turn holds on it (shell_output wait_seconds). */
+export type Shell = { id: string; command: string; chat: string; running: boolean; exit: number | null; output: string; secs: number; waiting: boolean };
 
 /** What a fixed tab shows: its icon, name and a line for the New Tab page. */
 const KINDS: { id: DockTab; icon: string; name: TranslationKey; about: TranslationKey; shortcut?: string }[] = [
@@ -35,6 +36,15 @@ let nextNew = 1;
 
 export const isTaskTab = (t: string): t is `task:${number}` => t.startsWith('task:');
 export const isShellTab = (t: string): t is `shell:${string}` => t.startsWith('shell:');
+/** The coding agents' own terminal apps that can hold a chat, by name: the backend's `program_command` knows each. */
+export const CLI_APPS: Record<CliApp, string> = { freebuff: 'Freebuff' };
+
+/** Starts a chat held by a coding agent's own terminal app: it shows in the middle of the window, where the user types
+ *  to it themselves, and is listed in the sidebar like any chat (AppChat.tsx). */
+export function openCli(app: CliApp) {
+  act('newAppChat', { app });
+  ui.set({ page: 'chat' });
+}
 
 /** The sub-agents (the task tool) in the open chat, newest last. */
 export function useTasks(): ToolItem[] {

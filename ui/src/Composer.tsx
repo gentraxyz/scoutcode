@@ -5,6 +5,7 @@ import { Markdown } from './Transcript';
 import { ui, useCore, useUi, useView } from './store';
 import { CodeBlock, Icon, IconButton, ImageTile, Popover, ShowDisplay, Spinner, TodoList } from './widgets';
 import { WorkingOn } from './WorkingOn';
+import { openDockTab, useShells } from './DockTabs';
 import { CODE_MAX_PROMPT_CHARS, lengthNote } from './limits';
 import { useTranslation, type TranslationKey } from './i18n';
 
@@ -46,6 +47,50 @@ function Todos() {
   );
 }
 
+
+/** How long a shell has run: 45s, 3m 05s, 1h 02m. */
+const elapsed = (s: number) =>
+  s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s` : `${Math.floor(s / 3600)}h ${String(Math.floor(s / 60) % 60).padStart(2, '0')}m`;
+
+/** This chat's background commands still running, as a tab on top of the prompt box above the task list: one line
+ *  with the command the turn is waiting on (or the newest), opening to all of them with their output and a Stop. */
+function Shells() {
+  const { t } = useTranslation();
+  const chat = useView('chat').id;
+  const shells = useShells(0, 1000).filter((s) => s.running && !!chat && s.chat === chat);
+  const [open, setOpen] = useState(false);
+  if (shells.length === 0) return null;
+  const waiting = shells.find((s) => s.waiting);
+  const lead = waiting ?? shells[shells.length - 1];
+  return (
+    <div className={`todo-tray shell-tray ${open ? 'open' : ''}`}>
+      <button type="button" className="todo-tray-head" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className="todo-mark"><Spinner size={10} /></span>
+        {open ? <span className="small strong ellipsis grow">{t('Composer.shells')}</span> : (
+          <span className="small ellipsis grow">
+            {waiting && <span className="strong">{t('Composer.shell_waiting')} </span>}
+            <code className="mono">{lead.command}</code>
+          </span>
+        )}
+        <span className="tiny dim nowrap">{shells.length > 1 ? t('Composer.shells_running', { count: shells.length }) : elapsed(lead.secs)}</span>
+        <Icon name={open ? 'chevronDown' : 'chevronUp'} size={13} />
+      </button>
+      {open && (
+        <div className="todo-tray-body shell-list">
+          {shells.map((s) => (
+            <div key={s.id} className={`shell-row ${s.waiting ? 'waiting' : ''}`}>
+              <code className="mono ellipsis grow" title={s.command}>{s.command}</code>
+              {s.waiting && <span className="tiny strong nowrap">{t('Composer.shell_waiting')}</span>}
+              <span className="tiny dim nowrap">{elapsed(s.secs)}</span>
+              <button type="button" className="button ghost compact" onClick={() => openDockTab(`shell:${s.id}`)}>{t('Composer.shell_output')}</button>
+              <button type="button" className="button ghost compact" onClick={() => invoke('stop_background_shell', { id: s.id })}>{t('DockTabs.stop')}</button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 /** Asks about one tool call. Both the running turn and a linked chatbot use it, with their own words. */
 export function PermissionBody({ p, onAnswer, link }: { p: Permission; onAnswer: (answer: string, feedback?: string) => void; link?: boolean }) {
   const { t } = useTranslation();
@@ -582,6 +627,7 @@ export function Composer() {
         <QuestionsCard />
         <QueueCard />
         <div className="prompt-stack">
+          <Shells />
           <Todos />
           <InputBox />
         </div>

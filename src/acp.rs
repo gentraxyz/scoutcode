@@ -232,6 +232,38 @@ fn request(method: &str, id: Value, p: &Value, conn: &Conn, tx: &Sender<Msg>) {
     let _ = tx.send(Msg::Permission { id, kind, title, command, options });
 }
 
+/// The first web address in a line of a CLI's output.
+pub fn url_in(line: &str) -> Option<String> {
+    let start = line.find("https://")?;
+    let url: String = line[start..].chars().take_while(|c| !c.is_whitespace() && !c.is_control() && !matches!(c, '"' | '\'' | ')' | '>' | '<')).collect();
+    Some(url.trim_end_matches(['.', ',']).to_string())
+}
+
+/// The last web address a CLI printed, kept by `watch_pages`.
+pub type Page = Arc<Mutex<Option<String>>>;
+
+/// Reads a CLI's output to the end on a thread of its own, so a full pipe never stops it, and keeps the last web address
+/// in it: the page its sign-in opens, shown in case the browser didn't open.
+pub fn watch_pages(out: impl Read + Send + 'static, page: Page) {
+    std::thread::spawn(move || {
+        for line in BufReader::new(out).split(b'\n') {
+            let Ok(line) = line else { break };
+            if let Some(url) = url_in(&String::from_utf8_lossy(&line)) {
+                *page.lock().unwrap() = Some(url);
+            }
+        }
+    });
+}
+
+/// Passes on the page in `page` when it isn't the one `told` already.
+pub fn tell_page(page: &Page, told: &mut Option<String>, tell: &dyn Fn(String)) {
+    let now = page.lock().unwrap().clone();
+    if let Some(url) = now.filter(|u| told.as_ref() != Some(u)) {
+        *told = Some(url.clone());
+        tell(url);
+    }
+}
+
 /// The newest settings the CLI has sent for a session, as (session, configOptions).
 pub type Latest = Arc<Mutex<Option<(String, Value)>>>;
 
@@ -245,12 +277,14 @@ pub struct Server {
     images: bool,
     /// Its answer to `initialize`, with the ways it can sign in.
     pub hello: Value,
+    /// The last web address in its error output, where some CLIs say which page their sign-in opened.
+    page: Page,
 }
 
 impl Server {
     /// Starts `c`, which only needs its program, arguments, environment and folder set.
     pub fn open(mut c: Command, name: &'static str, tx: Sender<Msg>) -> Result<Server, String> {
-        c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+        c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         no_window(&mut c);
         #[cfg(unix)]
         {
@@ -260,6 +294,10 @@ impl Server {
         let mut child = c.spawn().map_err(|e| format!("Couldn't start {name}: {e}"))?;
         crate::tools::contain(child.id());
         let (stdin, stdout) = (child.stdin.take().ok_or(format!("{name} has no input."))?, child.stdout.take().ok_or(format!("{name} has no output."))?);
+        let page: Page = Default::default();
+        if let Some(err) = child.stderr.take() {
+            watch_pages(err, page.clone());
+        }
         let conn = Arc::new(Conn { name, stdin: Mutex::new(stdin), next: AtomicU64::new(1), waiting: Default::default() });
         let reader_conn = conn.clone();
         let latest: Latest = Default::default();
@@ -301,7 +339,7 @@ impl Server {
             // Whoever is still waiting hears it stopped.
             reader_conn.waiting.lock().unwrap().clear();
         });
-        let mut server = Server { name, child, conn, latest, images: false, hello: Value::Null };
+        let mut server = Server { name, child, conn, latest, images: false, hello: Value::Null, page };
         // No file or terminal calls are offered, so the CLI runs its own tools.
         let hello = json!({"protocolVersion": 1, "clientCapabilities": {}, "clientInfo": {"name": "scout-desktop", "version": env!("CARGO_PKG_VERSION")}});
         match server.conn.call("initialize", hello, Duration::from_secs(30)) {
@@ -353,11 +391,15 @@ impl Server {
     }
 
     /// Signs in with one of the ways `initialize` offered: the CLI opens the browser and keeps what it gets, so Scout
-    /// never sees a token. Waits up to ten minutes, and gives up quietly when `cancel` is set.
-    pub fn authenticate(&self, method: &str, cancel: &AtomicBool) -> Result<Value, String> {
+    /// never sees a token. Waits up to ten minutes, and gives up quietly when `cancel` is set. `on_page` gets the page the
+    /// CLI says it opened, in case the browser didn't open.
+    pub fn authenticate(&self, method: &str, cancel: &AtomicBool, on_page: &dyn Fn(String)) -> Result<Value, String> {
+        *self.page.lock().unwrap() = None;
         let answer = self.conn.ask("authenticate", json!({"methodId": method}));
         let give_up = Instant::now() + Duration::from_secs(600);
+        let mut told = None;
         loop {
+            tell_page(&self.page, &mut told, on_page);
             if cancel.load(Ordering::Relaxed) {
                 return Err(String::new());
             }
@@ -373,14 +415,14 @@ impl Server {
     }
 
     /// Moves a session to `model`, whichever way it listed its models: see `models_of`.
-    pub fn set_model(&self, session: &Value, model: &str, wait: Duration) -> Result<(), String> {
+    /// Moves `session` to `model`, and returns the answer: with a config option, the settings as they are on it now.
+    pub fn set_model(&self, session: &Value, model: &str, wait: Duration) -> Result<Value, String> {
         let id = session.get("sessionId").cloned().unwrap_or(Value::Null);
         if options_of(session, "model").iter().any(|o| o.0 == model) {
-            self.conn.call("session/set_config_option", json!({"sessionId": id, "configId": "model", "value": model}), wait)?;
+            self.conn.call("session/set_config_option", json!({"sessionId": id, "configId": "model", "value": model}), wait)
         } else {
-            self.conn.call("session/set_model", json!({"sessionId": id, "modelId": model}), wait)?;
+            self.conn.call("session/set_model", json!({"sessionId": id, "modelId": model}), wait)
         }
-        Ok(())
     }
 }
 
@@ -419,16 +461,21 @@ pub fn mode_for(offered: &[String], mode: &str, quiet: bool) -> Option<String> {
 /// Mistral Vibe, and sends `prompt`. Only the settings it offers are set; a model it doesn't offer stops it, rather
 /// than quietly running on another.
 #[allow(clippy::too_many_arguments)]
-pub fn start_with(mut server: Server, tx: Sender<Msg>, rx: Receiver<Msg>, name: &str, model: &str, cwd: &str, mode: &str, effort: &str, prompt: String, images: Vec<(String, String)>, quiet: bool) -> Result<Run, String> {
+pub fn start_with(mut server: Server, tx: Sender<Msg>, rx: Receiver<Msg>, id: &str, name: &str, model: &str, cwd: &str, mode: &str, effort: &str, prompt: String, images: Vec<(String, String)>, quiet: bool) -> Result<Run, String> {
     let wait = Duration::from_secs(60);
     let started = (|| -> Result<Value, String> {
         let new = server.new_session(cwd)?;
         let session = new.get("sessionId").cloned().ok_or(format!("{name} didn't start a session."))?;
+        // The settings as they are on the chosen model, where moving to it says: its effort levels can be its own.
+        let mut options = new.clone();
         if model != "auto" {
             if !models_of(&new).iter().any(|o| o.0 == model) {
                 return Err(format!("{name} isn't offering {model} right now, so nothing was sent. Try again, or pick another model."));
             }
-            server.set_model(&new, model, wait)?;
+            let answer = server.set_model(&new, model, wait)?;
+            if answer.get("configOptions").is_some() {
+                options = answer;
+            }
         }
         let modes = modes_of(&new);
         let mode_options: Vec<String> = options_of(&new, "mode").into_iter().map(|o| o.0).collect();
@@ -437,13 +484,9 @@ pub fn start_with(mut server: Server, tx: Sender<Msg>, rx: Receiver<Msg>, name: 
         } else if let Some(m) = mode_for(&mode_options, mode, quiet) {
             server.conn.call("session/set_config_option", json!({"sessionId": session, "configId": "mode", "value": m}), wait)?;
         }
-        if effort != "none" {
-            for option in ["thinking", "thinking_level", "effort", "effortLevel", "reasoningEffort"] {
-                if options_of(&new, option).iter().any(|o| o.0 == effort) {
-                    server.conn.call("session/set_config_option", json!({"sessionId": session, "configId": option, "value": effort}), wait)?;
-                    break;
-                }
-            }
+        let effort_options = ["thinking", "thinking_level", "effort", "effortLevel", "reasoningEffort"];
+        if let Some((option, level)) = crate::efforts::choose(id, model, &options, &effort_options, effort) {
+            server.conn.call("session/set_config_option", json!({"sessionId": session, "configId": option, "value": level}), wait)?;
         }
         Ok(session)
     })();
@@ -619,6 +662,21 @@ pub fn exchange(mut c: Command, name: &str, lines: &[Value], want: impl Fn(&Valu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sign_in_page_is_passed_on_once() {
+        let page: Page = Default::default();
+        let out = b"\xff\xfe spinner\r\nOpen this URL: https://example.com/a\nhttps://example.com/b.\n".to_vec();
+        watch_pages(std::io::Cursor::new(out), page.clone());
+        let give_up = Instant::now() + Duration::from_secs(5);
+        while page.lock().unwrap().as_deref() != Some("https://example.com/b") && Instant::now() < give_up {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let (told, seen) = (&mut None, std::cell::RefCell::new(vec![]));
+        tell_page(&page, told, &|u| seen.borrow_mut().push(u));
+        tell_page(&page, told, &|u| seen.borrow_mut().push(u));
+        assert_eq!(seen.into_inner(), vec!["https://example.com/b".to_string()]);
+    }
 
     #[test]
     fn updates_are_understood() {

@@ -1,5 +1,6 @@
 // The shapes `src/core.rs` and `src/bridge.rs` send, and how to call them.
 import { invoke } from '@tauri-apps/api/core';
+import type { CliApp } from './store';
 
 export type DiffRow = { kind: 'add' | 'del' | 'same'; text: string; no: number | null } | null;
 export type DiffLines = { rows: DiffRow[]; more: number };
@@ -63,7 +64,7 @@ export type HomeModel = {
 export type Model = {
   id: string; label: string; description: string | null; context: number | null; tools: boolean | null; vision: boolean | null; cost: string | null;
   providers: string[]; routesTo: string[]; available: boolean | null; openrouterId: string | null; nvidiaId: string | null; opencodeId: string | null; kiloId: string | null; kiloFree: boolean;
-  kiloTier: number | null; copilotId: string | null; devinId: string | null; kiroId: string | null; antigravityId: string | null; vibeId: string | null; codebuddyId: string | null; minimaxId: string | null; museId: string | null; freebuffId: string | null; codexId: string | null; claudeId: string | null; grokId: string | null; hermesId: string | null; additional: [string, string] | null; hosted: boolean; free: boolean;
+  kiloTier: number | null; copilotId: string | null; devinId: string | null; kiroId: string | null; antigravityId: string | null; vibeId: string | null; codebuddyId: string | null; minimaxId: string | null; museId: string | null; codexId: string | null; claudeId: string | null; grokId: string | null; hermesId: string | null; additional: [string, string] | null; hosted: boolean; free: boolean;
   tier: number | null; openrouterTier: number | null;
   /** Free on OpenRouter, for a model ScoutCode serves too; `free` is ScoutCode's own price then. */
   openrouterFree: boolean;
@@ -223,7 +224,7 @@ export type CodeAgentMsg = { id: number; role: 'user' | 'agent' | 'started' | 'c
 export type View = {
   cfg: {
     loginNeeded: boolean; hasKey: boolean; guest: boolean; username: string | null; baseUrl: string; openrouterKeys: { name: string; masked: string }[];
-    nvidiaKey: string | null; kiloKey: string | null; kilo: boolean; copilot: boolean; copilotUser: string | null; devin: boolean; kiro: boolean; antigravity: boolean; vibe: boolean; codebuddy: boolean; minimax: boolean; muse: boolean; freebuff: boolean; codex: boolean; claude: boolean; opencode: boolean; opencodeSignedIn: boolean; grokSignedIn: boolean; grokKey: string | null; hermesSignedIn: boolean; hermesKey: string | null;
+    nvidiaKey: string | null; kiloKey: string | null; kilo: boolean; copilot: boolean; copilotUser: string | null; devin: boolean; kiro: boolean; antigravity: boolean; vibe: boolean; codebuddy: boolean; minimax: boolean; muse: boolean; codex: boolean; claude: boolean; opencode: boolean; opencodeSignedIn: boolean; grokSignedIn: boolean; grokKey: string | null; hermesSignedIn: boolean; hermesKey: string | null;
     additional: { id: string; masked: string | null }[]; customProviders: CustomProvider[]; agentAccounts: Record<AccountProvider, AgentAccounts>; notifyFlash: boolean | null; notifyToast: boolean | null; notifyAgents: boolean; discordPresence: boolean; discordProject: boolean; autoUpdate: boolean; usageAnalytics: boolean; autoCompactTokens: number; agentRouters: AgentRouter[]; explore: Explore; games: Games; music: Music; local: LocalSettings;
   };
   local: LocalView;
@@ -232,7 +233,10 @@ export type View = {
   /** On a Home model, or a ScoutCode model on Home routing, `via` is the provider the running turn is on. */
   model: { id: string; provider: string; key: string; short: string; via?: string | null };
   home: HomeModel[];
+  /** The level the user picked; `effortNow` is what it comes to on the chosen model (null: it takes none, or is left to its default), out of `effortLevels` (a CLI names its own). */
   effort: string;
+  effortLevels: { value: string; name: string }[];
+  effortNow: string | null;
   starred: string[];
   modelsLoading: number;
   additionalErrors: string[];
@@ -242,7 +246,6 @@ export type View = {
   codebuddyModelsError: string | null;
   minimaxModelsError: string | null;
   museModelsError: string | null;
-  freebuffModelsError: string | null;
   codexModelsError: string | null;
   claudeModelsError: string | null;
   opencodeModelsError: string | null;
@@ -260,16 +263,20 @@ export type View = {
   steering: string[];
   sessions: { id: string; cwd: string; title: string; ago: string; updated?: number; running: boolean; waiting: boolean; unread: boolean; errored: boolean;
     /** What it's doing right now (while it works), its model, to-dos done/total, its latest words, and whether the Code agent started it. */
-    status?: string; model?: string | null; todos?: [number, number] | null; preview?: string | null; byCode?: boolean; temp?: boolean }[];
+    status?: string; model?: string | null; todos?: [number, number] | null; preview?: string | null; byCode?: boolean; temp?: boolean;
+    /** Held by a coding agent's own terminal app (AppChat.tsx). */
+    app?: CliApp | null }[];
   projects: { name: string; path: string }[];
-  chat: { id: string | null; cwd: string; project: string; title: string; epoch: number; git?: boolean; inWorktree?: boolean; worktree?: boolean; temp?: boolean };
+  chat: { id: string | null; cwd: string; project: string; title: string; epoch: number; git?: boolean; inWorktree?: boolean; worktree?: boolean; temp?: boolean;
+    /** A chat held by a coding agent's own terminal app, and that app's own conversation in it (AppChat.tsx). */
+    app?: CliApp | null; appChat?: string | null };
   /** The Code agent at the top of the Agents list (gui/src/code_agent.rs): its chat, kept on this PC. */
   codeAgent: { messages: CodeAgentMsg[]; busy: boolean; status: string; started: string[] };
   filesEpoch: number;
   focusEpoch: number;
   login: {
     busy: boolean; url: string | null; error: string | null; kiloCheck: { ok: boolean; message: string } | null;
-    copilot: SignIn | null; copilotError: string | null; devin: SignIn | null; devinError: string | null; kiro: SignIn | null; kiroError: string | null; antigravity: SignIn | null; antigravityError: string | null; vibe: SignIn | null; vibeError: string | null; codebuddy: SignIn | null; codebuddyError: string | null; minimax: SignIn | null; minimaxError: string | null; muse: SignIn | null; museError: string | null; freebuff: SignIn | null; freebuffError: string | null; codex: SignIn | null; codexError: string | null; claude: SignIn | null; claudeError: string | null; opencode: SignIn | null; opencodeError: string | null; grok: SignIn | null; grokError: string | null; hermes: SignIn | null; hermesError: string | null;
+    copilot: SignIn | null; copilotError: string | null; devin: SignIn | null; devinError: string | null; kiro: SignIn | null; kiroError: string | null; antigravity: SignIn | null; antigravityError: string | null; vibe: SignIn | null; vibeError: string | null; codebuddy: SignIn | null; codebuddyError: string | null; minimax: SignIn | null; minimaxError: string | null; muse: SignIn | null; museError: string | null; codex: SignIn | null; codexError: string | null; claude: SignIn | null; claudeError: string | null; opencode: SignIn | null; opencodeError: string | null; grok: SignIn | null; grokError: string | null; hermes: SignIn | null; hermesError: string | null;
     /** Providers whose CLI is downloaded, and the ones downloading on their own (not signing in). */
     installed: string[]; downloads: Record<string, { done: number; total: number }>; downloadErrors: Record<string, string>;
     /** Providers Scout isn't signed in to that have a login of their own elsewhere on this PC (`useFoundLogin` uses it). */
@@ -320,7 +327,7 @@ export type Statics = {
   /** The built-in additional providers, then the user's own (from `cfg.customProviders`, merged in by the store). */
   additionalProviders: AdditionalProvider[];
   kiloWarning: string;
-  plans: { copilot: string; devin: string; kiro: string; antigravity: string; vibe: string; codebuddy: string; minimax: string; muse: string; freebuff: string; codex: string; claude: string; opencode: string; grok: string; hermes: string };
+  plans: { copilot: string; devin: string; kiro: string; antigravity: string; vibe: string; codebuddy: string; minimax: string; muse: string; codex: string; claude: string; opencode: string; grok: string; hermes: string };
   languages: [string, string][];
   exe: string;
 };

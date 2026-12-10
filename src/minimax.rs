@@ -175,7 +175,8 @@ pub fn sign_in(cancel: Arc<AtomicBool>, send: impl Fn(Update) + Clone + Send + '
         move |u| {
             send(match u {
                 Login::Progress { done, total } => Update::Progress { done, total },
-                Login::Waiting(_) => Update::Waiting,
+                Login::Waiting(None) => Update::Waiting,
+                Login::Waiting(Some(url)) => Update::Page(url),
                 Login::Done => Update::Done,
                 Login::Failed(e) => Update::Failed(e),
             })
@@ -231,8 +232,8 @@ pub fn start(model: &str, cwd: &str, mode: &str, effort: &str, prompt: String, i
         } else if permission != "bypassPermissions" {
             return Err("MiniMax Code didn't offer its permission setting, so nothing was sent. Yolo mode runs without it.".into());
         }
-        if effort != "none" && options_of(&settings, "thinkingEffort").iter().any(|o| o.0 == effort) {
-            set("thinkingEffort", effort)?;
+        if let Some((option, level)) = crate::efforts::choose("minimax", model, &settings, &["thinkingEffort"], effort) {
+            set(option, &level)?;
         }
         if (quiet || mode == "plan") && modes.iter().any(|m| m == "plan") {
             server.conn.call("session/set_mode", json!({"sessionId": session, "modeId": "plan"}), wait)?;

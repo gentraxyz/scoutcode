@@ -398,7 +398,7 @@ fn install_figma() -> Result<String, String> {
     Ok(if figma_running() {
         "Added. Keep Figma open while you work.".into()
     } else {
-        "Added. Now turn it on in Figma: open a Design file, switch to Dev Mode (Shift D) and click Enable desktop MCP server.".into()
+        "Added. Now turn it on in Figma: open a Design file, switch to Dev Mode (Shift D) and click Enable desktop MCP server. That button needs a Dev or Full seat on a paid Figma plan.".into()
     })
 }
 

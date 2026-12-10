@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { act, fixed, num, openExternal, shortDate, usd, type Model, type ModelRef, type QuotaMeter, type QuotaSnapshot, type View } from './api';
-import { ui, useCore, useView } from './store';
+import { core, ui, useCore, useView } from './store';
 import { Icon, Popover } from './widgets';
 import { t, useTranslation, type TranslationKey } from './i18n';
 
@@ -8,7 +8,7 @@ import { t, useTranslation, type TranslationKey } from './i18n';
 const HOW: Record<string, 'asks' | 'answers' | 'never'> = {
   scoutcode: 'asks', openrouter: 'asks', claude: 'asks', codex: 'asks', grok: 'asks',
   devin: 'asks', muse: 'asks', copilot: 'answers', nvidia: 'answers', kilo: 'answers', hermes: 'answers',
-  kiro: 'never', antigravity: 'never', vibe: 'never', codebuddy: 'never', minimax: 'never', freebuff: 'never', opencode: 'never',
+  kiro: 'never', antigravity: 'never', vibe: 'never', codebuddy: 'never', minimax: 'never', opencode: 'never',
 };
 
 const TIERS: Record<string, TranslationKey> = {
@@ -374,12 +374,84 @@ export function linkedProviders(cfg: View['cfg'], additional: { id: string; name
     ['codebuddy', 'CodeBuddy', cfg.codebuddy],
     ['minimax', 'MiniMax Code', cfg.minimax],
     ['muse', 'Muse Code', cfg.muse],
-    ['freebuff', 'Freebuff', cfg.freebuff],
     ['grok', 'Grok Build', cfg.grokSignedIn || !!cfg.grokKey],
     ['hermes', 'Hermes', cfg.hermesSignedIn || !!cfg.hermesKey],
   ];
   const own = all.filter(([, , on]) => on).map(([id, name]) => ({ id, name }));
   return [...own, ...cfg.additional.map((a) => ({ id: a.id, name: additional.find((x) => x.id === a.id)?.name ?? a.id }))];
+}
+
+/** A limit Scout can count, keyed the same way each time it's heard. */
+type Tracked = { key: string; provider: string; m: QuotaMeter; at: number };
+
+function trackedLimits(view: View, now: number): Tracked[] {
+  const out: Tracked[] = [];
+  for (const s of view.quotas) {
+    for (const m of s.meters) if (share(m) !== null) out.push({ key: `${s.provider}|${s.account ?? ''}|${m.label}`, provider: s.provider, m, at: s.at });
+  }
+  const info = view.usage.info;
+  if (info?.cliWindow) out.push({ key: 'scoutcode|credit|window', provider: 'scoutcode', at: now, m: { label: t('Settings.five_hour_window'), left: info.cliWindow.left, limit: info.cliWindow.limit, unit: 'USD', resetsAt: isoMs(info.cliWindow.resetsAt), note: null } });
+  if (info?.cli) out.push({ key: 'scoutcode|credit|week', provider: 'scoutcode', at: now, m: { label: t('Settings.desktop_credit_week_label'), left: info.cli.left, limit: info.cli.limit, unit: 'USD', resetsAt: isoMs(info.cliResetsAt), note: null } });
+  return out.filter((x) => share(x.m) !== null);
+}
+
+/** Each limit as first heard this session (since Scout started, or since its window reset): where the forecast's pace starts. */
+const firstSeen = new Map<string, { used: number; at: number; resetsAt: number | null }>();
+let heard: [View['quotas'] | null, View['usage'] | null] = [null, null];
+core.subscribe(() => {
+  const view = core.get()?.view;
+  if (!view || (view.quotas === heard[0] && view.usage === heard[1])) return;
+  heard = [view.quotas, view.usage];
+  for (const x of trackedLimits(view, Date.now())) {
+    const used = usedShare(x.m);
+    const was = firstSeen.get(x.key);
+    // A window that reset (a new reset time, or less used than before) starts the pace again.
+    const reset = was && (used < was.used - 0.001 || (x.m.resetsAt !== null && was.resetsAt !== null && Math.abs(x.m.resetsAt - was.resetsAt) > 600_000));
+    if (!was || reset) firstSeen.set(x.key, { used, at: x.at, resetsAt: x.m.resetsAt });
+  }
+});
+
+/** "40 min", "6h", "3 days". */
+function duration(ms: number): string {
+  const min = Math.max(1, Math.round(ms / 60_000));
+  if (min < 60) return t('Quota.dur_min', { n: min });
+  if (min < 48 * 60) return t('Quota.dur_h', { n: Math.round(min / 60) });
+  return t('Quota.dur_d', { n: Math.round(min / 1440) });
+}
+
+/** Settings > Usage: how long each limit used this session lasts at this session's pace. */
+export function SessionForecast() {
+  const { t } = useTranslation();
+  const view = useCore((s) => s.view);
+  const { additionalProviders } = useCore((s) => s.statics);
+  const now = useNow();
+  const names = linkedProviders(view.cfg, additionalProviders);
+  const rows = trackedLimits(view, now).flatMap((x) => {
+    const first = firstSeen.get(x.key);
+    const used = usedShare(x.m);
+    const spent = first ? used - first.used : 0;
+    if (!first || spent <= 0) return [];
+    const pace = spent / Math.max(60_000, now - first.at);
+    const lasts = used >= 1 ? 0 : (1 - used) / pace;
+    const out = used >= 1 || x.m.resetsAt === null || now + lasts < x.m.resetsAt;
+    const text = used >= 1 ? t('Quota.forecast_used_up') : out ? t('Quota.forecast_out', { time: duration(lasts) }) : t('Quota.forecast_lasts');
+    return [{ x, spent, out, text, name: names.find((p) => p.id === x.provider)?.name ?? x.provider }];
+  });
+  return (
+    <div className="stack quota-providers">
+      <b className="strong">{t('Quota.forecast')}</b>
+      {rows.length === 0 && <div className="tiny dim">{t('Quota.forecast_none')}</div>}
+      {rows.map(({ x, spent, out, text, name }) => (
+        <div key={x.key} className="quota-meter">
+          <div className="row">
+            <span className="small grow ellipsis">{name} · {x.m.label}</span>
+            <span className="small">{t('Quota.forecast_spent', { pct: Math.max(1, Math.round(spent * 100)) })}</span>
+          </div>
+          <div className={`tiny ${out ? 'red' : 'dim'}`}>{[text, resetText(x.m.resetsAt, now)].filter(Boolean).join(' · ')}</div>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 /** Settings > Usage: what each provider has said about its limits. */

@@ -5,6 +5,7 @@ import { ui, useUi, useView } from './store';
 import { ErrorBoundary } from './ErrorBoundary';
 import { Icon, IconButton, Select, Spinner } from './widgets';
 import { t, useTranslation } from './i18n';
+import { ErrorText } from './Offline';
 import './season.css';
 
 const DAY = 86_400_000;
@@ -301,7 +302,7 @@ function SeasonEditor({ draft, setDraft, sources, busy, onDone }: { draft: Draft
             <button type="button" className="button compact" onClick={() => remake(true)}>{t('Season.starter_rewards')}</button>
           </div>
         </div>
-        {error && <div className="small red">{error}</div>}
+        {error && <ErrorText text={error} />}
         <div className="season-edit-tiers">
           <div className="season-edit-tier head tiny dim"><span>{t('Season.col_num')}</span><span>{t('Season.points_label')}</span><span>{t('Season.col_free')}</span><span>{t('Season.col_pass')}</span><span /></div>
           {draft.tiers.map((x, i) => (

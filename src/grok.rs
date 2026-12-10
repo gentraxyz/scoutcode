@@ -363,16 +363,21 @@ pub fn start(model: &str, cwd: &str, mode: &str, effort: &str, prompt: String, i
         let new = server.new_session(cwd)?;
         let session = new.get("sessionId").cloned().ok_or("Grok Build didn't start a session.")?;
         let set = |option: &str, value: &str| server.conn.call("session/set_config_option", json!({"sessionId": session, "configId": option, "value": value}), wait);
+        let mut options = new.clone();
         // "auto" is what a session starts on. Another model must not quietly run on that.
         if model != "auto" {
             if !options_of(&new, "model").iter().any(|o| o.0 == model) {
                 return Err(format!("Grok Build isn't offering {model} right now, so nothing was sent. Try again, or pick another model."));
             }
-            set("model", model)?;
+            // The answer has the settings as they are now: the levels are the chosen model's.
+            let answer = set("model", model)?;
+            if answer.get("configOptions").is_some() {
+                options = answer;
+            }
         }
         // Only some models have this, and each its own levels.
-        if options_of(&new, "reasoning_effort").iter().any(|o| o.0 == effort) {
-            set("reasoning_effort", effort)?;
+        if let Some((option, level)) = crate::efforts::choose("grok", model, &options, &["reasoning_effort"], effort) {
+            set(option, &level)?;
         }
         if quiet || mode == "plan" {
             server.conn.call("session/set_mode", json!({"sessionId": session, "modeId": "plan"}), wait)?;

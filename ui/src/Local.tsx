@@ -4,6 +4,7 @@
 import { useState } from 'react';
 import { act, gb, invoke, type Fit, type HfFile, type HfRepo, type LocalSettings, type LocalView } from './api';
 import { t, useTranslation, type TranslationKey } from './i18n';
+import { ErrorText } from './Offline';
 import { useView } from './store';
 import { Icon, Select, Spinner, Toggle } from './widgets';
 
@@ -123,7 +124,7 @@ function QuickSetup() {
         </button>
         <span className="small dim">{t('Local.download_once', { size: gb(size) })}</span>
       </div>
-      {local.setupError && <div className="small red">{local.setupError}</div>}
+      {local.setupError && <ErrorText text={local.setupError} />}
     </div>
   );
 }
@@ -155,7 +156,7 @@ function ModelList({ viaSetup = false }: { viaSetup?: boolean }) {
                 </button>
               ) : <button type="button" className="button square" disabled={busy} onClick={get}><Icon name="download" size={20} />{t('Local.download')}</button>}
             </Row>
-            {err && <div className="small red">{err}</div>}
+            {err && <ErrorText text={err} />}
           </div>
         );
       })}
@@ -196,7 +197,7 @@ function HuggingFace() {
           <input className="input grow" placeholder="huggingface.co/owner/model-GGUF" value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && find()} />
           <button type="button" className="button" disabled={!input.trim() || loading} onClick={find}>{loading ? <Spinner size={12} /> : t('Local.find_files')}</button>
         </div>
-        {error && <div className="small red">{error}</div>}
+        {error && <ErrorText text={error} />}
         {repo && (
           <>
             <div className="row">
@@ -269,7 +270,7 @@ function GetMore({ setup }: { setup: boolean }) {
         <button type="button" className="button" onClick={addFile}>{t('Local.add_gguf')}</button>
         <span className="tiny dim">{t('Local.add_gguf_sub')}</span>
       </div>
-      {error && <div className="small red">{error}</div>}
+      {error && <ErrorText text={error} />}
       <p className="tiny dim">{t('Local.downloads_note')}</p>
     </>
   );
@@ -302,7 +303,7 @@ function Engine() {
           <button type="button" className="button" onClick={() => act('localRemoveBackend', { backend: chosen.id })}>{t('Local.uninstall')}</button>
         </Row>
       )}
-      {local.installError && <div className="small red">{local.installError}</div>}
+      {local.installError && <ErrorText text={local.installError} />}
     </>
   );
 }

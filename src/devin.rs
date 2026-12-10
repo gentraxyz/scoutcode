@@ -35,6 +35,8 @@ pub enum Update {
     Progress { done: u64, total: u64 },
     /// The CLI is there, and the browser should be open.
     Waiting,
+    /// The page the CLI said it opened, for when the browser didn't.
+    Page(String),
     Done,
     Failed(String),
 }
@@ -236,9 +238,12 @@ pub fn sign_in(cancel: Arc<AtomicBool>, send: impl Fn(Update) + Send + 'static) 
             }
             let (tx, _rx) = channel();
             let mut server = Server::open(&data_dir()?, &["acp"], tx)?;
+            *server.page.lock().unwrap() = None;
             let answer = server.conn.ask("authenticate", json!({"methodId": "devin-browser"}));
             let deadline = Instant::now() + Duration::from_secs(600);
+            let mut told = None;
             let result = loop {
+                crate::acp::tell_page(&server.page, &mut told, &|url| send(Update::Page(url)));
                 if cancel.load(Ordering::Relaxed) {
                     break Err(String::new());
                 }
@@ -403,12 +408,14 @@ struct Server {
     terminals: Terminals,
     /// It said it takes images in a prompt.
     images: bool,
+    /// The last web address in its error output, which can be the page its sign-in opened.
+    page: crate::acp::Page,
 }
 
 impl Server {
     fn open(cwd: &Path, args: &[&str], tx: Sender<Msg>) -> Result<Server, String> {
         let mut c = Command::new(exe());
-        c.args(args).current_dir(cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+        c.args(args).current_dir(cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         no_window(&mut c);
         #[cfg(unix)]
         {
@@ -418,6 +425,10 @@ impl Server {
         let mut child = c.spawn().map_err(|e| format!("Couldn't start Devin: {e}"))?;
         crate::tools::contain(child.id());
         let (stdin, stdout) = (child.stdin.take().ok_or("Devin has no input.")?, child.stdout.take().ok_or("Devin has no output.")?);
+        let page: crate::acp::Page = Default::default();
+        if let Some(err) = child.stderr.take() {
+            crate::acp::watch_pages(err, page.clone());
+        }
         let conn = Arc::new(Conn { stdin: Mutex::new(stdin), next: AtomicU64::new(1), waiting: Default::default() });
         let terminals: Terminals = Default::default();
         let (reader_conn, reader_terms) = (conn.clone(), terminals.clone());
@@ -447,7 +458,7 @@ impl Server {
             // Whoever is still waiting hears it stopped.
             reader_conn.waiting.lock().unwrap().clear();
         });
-        let mut server = Server { child, conn, terminals, images: false };
+        let mut server = Server { child, conn, terminals, images: false, page };
         // Offering files and a terminal is what makes Devin send its reads, writes and commands here.
         let hello = json!({"protocolVersion": 1, "clientCapabilities": {"fs": {"readTextFile": true, "writeTextFile": true}, "terminal": true}, "clientInfo": {"name": "scout-desktop", "version": env!("CARGO_PKG_VERSION")}});
         match server.conn.call("initialize", hello, Duration::from_secs(30)) {

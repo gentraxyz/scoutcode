@@ -14,10 +14,11 @@ import { invoke, type DiffLines } from './api';
 import { readClipboardText } from './clipboard';
 import { GamesTab } from './Games';
 import { ReviewTab } from './ReviewTab';
-import { closeDockTab, DockTabStrip, isDockKey, isNewTab, isShellTab, isTaskTab, isTermTab, NewTabPage, setTermFolder, ShellTab, TaskTab } from './DockTabs';
+import { attachAdCover } from './FreebuffAds';
+import { CLI_APPS, closeDockTab, DockTabStrip, isDockKey, isNewTab, isShellTab, isTaskTab, isTermTab, NewTabPage, setTermFolder, ShellTab, TaskTab } from './DockTabs';
 import { Resizer } from './Sidebar';
 import { useTranslation } from './i18n';
-import { ui, useUi, useView, type DockTab } from './store';
+import { ui, useUi, useView, type CliApp, type DockTab } from './store';
 import { subscribeTheme, themeColor } from './theme';
 import { DiffBody, Icon, IconButton, Modal, Spinner } from './widgets';
 
@@ -330,8 +331,9 @@ function charWidth(font: string) {
   return w;
 }
 
-/** One shell, in one of the terminal's tabs. Stays mounted while hidden, so its screen survives switching tabs. */
-export function TerminalSession({ id, cwd, visible, onExit, onFolder }: { id: number; cwd: string; visible: boolean; onExit: () => void; onFolder: (dir: string) => void }) {
+/** One shell, in one of the terminal's tabs. Stays mounted while hidden, so its screen survives switching tabs.
+ *  With `program`, that coding agent's own terminal app runs instead, without the shell's suggestions. */
+export function TerminalSession({ id, cwd, visible, program, resume, onStart, onExit, onFolder }: { id: number; cwd: string; visible: boolean; program?: CliApp; resume?: string | null; onStart?: () => void; onExit?: () => void; onFolder: (dir: string) => void }) {
   const { t } = useTranslation();
   const host = useRef<HTMLDivElement>(null);
   const term = useRef<{ xterm: XTerm; fit: FitAddon } | null>(null);
@@ -340,8 +342,10 @@ export function TerminalSession({ id, cwd, visible, onExit, onFolder }: { id: nu
   const [run, setRun] = useState(0);
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
-  const calls = useRef({ onExit, onFolder });
-  calls.current = { onExit, onFolder };
+  const calls = useRef({ onExit, onFolder, onStart, resume });
+  calls.current = { onExit, onFolder, onStart, resume };
+  const adLabel = useRef('');
+  adLabel.current = t('Dock.ads_blocked');
 
   useEffect(() => {
     const xterm = new XTerm({
@@ -355,7 +359,8 @@ export function TerminalSession({ id, cwd, visible, onExit, onFolder }: { id: nu
     term.current = { xterm, fit };
     fit.fit();
     const detachCaret = attachCaret(xterm);
-    const suggest = attachSuggest(xterm, id, cwd, (dir) => calls.current.onFolder(dir));
+    const detachAdCover = program === 'freebuff' ? attachAdCover(xterm, () => adLabel.current) : () => {};
+    const suggest = program ? { key: () => false, dispose: () => {} } : attachSuggest(xterm, id, cwd, (dir) => calls.current.onFolder(dir));
     // Ctrl+C copies a selection (or interrupts without one) and Ctrl+V pastes.
     xterm.attachCustomKeyEventHandler((e) => {
       if (suggest.key(e)) return false;
@@ -389,15 +394,20 @@ export function TerminalSession({ id, cwd, visible, onExit, onFolder }: { id: nu
         setExited(true);
         return;
       }
-      // `exit` closes its tab, like closing a terminal window.
-      calls.current.onExit();
+      // `exit` closes its tab, like closing a terminal window. Without a tab (a chat's app), it says so and offers a restart.
+      if (calls.current.onExit) calls.current.onExit();
+      else setExited(true);
     };
     setExited(false);
     setError(null);
-    invoke<string>('terminal_start', { id, cwd, rows: xterm.rows, cols: xterm.cols, output, exited: done })
+    calls.current.onStart?.();
+    invoke<string>('terminal_start', { id, cwd, rows: xterm.rows, cols: xterm.cols, program: program ?? null, resume: (program && calls.current.resume) || null, output, exited: done })
       // The spare was just taken: start the next one, so a new tab opens at once too.
-      .then(() => { if (current) invoke('terminal_prewarm', { cwd, rows: xterm.rows, cols: xterm.cols }); })
-      .catch((e) => { if (current) setError(t('Dock.shell_didnt_start', { error: String(e).replace(/\s*\(os error \d+\)$/, '') })); });
+      .then(() => { if (current && !program) invoke('terminal_prewarm', { cwd, rows: xterm.rows, cols: xterm.cols }); })
+      .catch((e) => {
+        const error = String(e).replace(/\s*\(os error \d+\)$/, '');
+        if (current) setError(program ? t('Dock.app_didnt_start', { name: CLI_APPS[program], error }) : t('Dock.shell_didnt_start', { error }));
+      });
     const observer = new ResizeObserver(() => { if (host.current?.offsetWidth) fit.fit(); });
     observer.observe(host.current!);
     const unsubscribe = subscribeTheme(() => { xterm.options.theme = terminalTheme(); });
@@ -407,6 +417,7 @@ export function TerminalSession({ id, cwd, visible, onExit, onFolder }: { id: nu
       unsubscribe();
       observer.disconnect();
       detachCaret();
+      detachAdCover();
       suggest.dispose();
       data.dispose();
       size.dispose();
@@ -428,7 +439,7 @@ export function TerminalSession({ id, cwd, visible, onExit, onFolder }: { id: nu
       <div className="terminal-host" ref={host} onMouseDown={() => term.current?.xterm.focus()} />
       {(exited || error) && (
         <div className="terminal-exit">
-          <span className={error ? 'red' : 'muted'}>{error ?? t('Dock.shell_exited')}</span>
+          <span className={error ? 'red' : 'muted'}>{error ?? (program ? t('Dock.app_exited', { name: CLI_APPS[program] }) : t('Dock.shell_exited'))}</span>
           <button type="button" className="button compact" onClick={restart}>{t('Dock.restart')}</button>
         </div>
       )}

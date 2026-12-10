@@ -11,6 +11,11 @@
 /* "Howdy, name": a bookish serif over the heading, the name in italics. */
 .home-greeting { margin: 0 0 36px; font-family: "Tiempos Headline", "Iowan Old Style", Georgia, "Times New Roman", serif; font-size: 44px; font-weight: 400; line-height: 1.1; letter-spacing: -0.02em; color: var(--strong); text-align: center; animation: home-greet-in 0.6s cubic-bezier(0.2, 0.9, 0.3, 1) both; }
 .home-greeting em { font-style: italic; }
+/* The name is a button: clicking it opens a box in its place (GreetingLine in Home.tsx). */
+.home-name { all: unset; cursor: text; border-radius: 8px; padding: 0 4px; margin: 0 -4px; transition: background var(--med) var(--ease); }
+.home-name:hover { background: var(--surface-hi); }
+.home-name:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.home-name-input { font: inherit; font-style: italic; letter-spacing: inherit; color: inherit; background: var(--surface-hi); border: none; border-radius: 8px; padding: 0 4px; margin: 0 -4px; outline: 2px solid var(--accent); outline-offset: 2px; text-align: left; max-width: 60vw; }
 @keyframes home-greet-in { from { opacity: 0; transform: translateY(6px); filter: blur(4px); } }
 
 /* The Code chat's composer, without its own side padding (the page has it). */

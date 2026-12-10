@@ -192,6 +192,9 @@ enum Action {
     Resume,
     NewChat,
     OpenChat { id: String },
+    /// A chat held by a coding agent's own terminal app (Freebuff), and noting which of its conversations one holds.
+    NewAppChat { app: String },
+    AppChatSync { id: String, since: u64 },
     /// The Code agent (code_agent.rs): a message to it, stop it, clear its chat, and the first-open welcome.
     CodeSend { text: String },
     CodeStop,
@@ -331,6 +334,8 @@ fn act_inner(core: Shared, action: Action) -> Result<(), String> {
         Action::Resume => c.resume(),
         Action::NewChat => c.new_chat(),
         Action::OpenChat { id } => c.open_chat(&id),
+        Action::NewAppChat { app } => c.new_app_chat(&app),
+        Action::AppChatSync { id, since } => c.app_chat_sync(&id, since),
         Action::CodeSend { text } => {
             c.code_send(text);
         }
@@ -398,7 +403,7 @@ fn act_inner(core: Shared, action: Action) -> Result<(), String> {
             "copilot" => c.copilot_sign_out(uninstall),
             "devin" => c.devin_sign_out(uninstall),
             "kiro" => c.kiro_sign_out(uninstall),
-            "antigravity" | "vibe" | "codebuddy" | "minimax" | "muse" | "freebuff" => c.acp_sign_out(&which, uninstall),
+            "antigravity" | "vibe" | "codebuddy" | "minimax" | "muse" => c.acp_sign_out(&which, uninstall),
             "codex" | "claude" => c.agent_sign_out(&which, uninstall),
             "opencode" => c.opencode_sign_out(),
             "grok" => c.grok_sign_out(uninstall),
@@ -1259,8 +1264,10 @@ fn terminal_prewarm(terminal: State<dock::Terminal>, cwd: String, rows: u16, col
 }
 
 #[tauri::command]
-fn terminal_start(terminal: State<dock::Terminal>, id: u32, cwd: String, rows: u16, cols: u16, output: Channel<InvokeResponseBody>, exited: Channel<bool>) -> Result<String, String> {
-    terminal.start(id, &cwd, rows, cols, output, exited)
+async fn terminal_start(terminal: State<'_, dock::Terminal>, id: u32, cwd: String, rows: u16, cols: u16, program: Option<String>, resume: Option<String>, output: Channel<InvokeResponseBody>, exited: Channel<bool>) -> Result<String, String> {
+    // Off the IPC thread: a program may need downloading first.
+    let terminal = terminal.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || terminal.start(id, &cwd, rows, cols, program.as_deref(), resume.as_deref(), output, exited)).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]

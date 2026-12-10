@@ -4,7 +4,7 @@
 use crate::agent::{Agent, Ev, Hooks, PermissionAnswer, PermissionRequest, PlanAnswer, Question, QuestionAnswer, Shared, Steer};
 use crate::api::{Content, Message, ModelInfo};
 use crate::attach;
-use crate::config::{self, Config, EFFORTS, MODES, ModelRef};
+use crate::config::{self, Config, MODES, ModelRef};
 use crate::diff::{self, DiffLine, Kind};
 use crate::session::{self, Session, SessionInfo, Totals};
 use crate::tools::{self, Display, Todo, ToolResult};
@@ -72,7 +72,7 @@ struct SignIn {
     installed: bool,
     /// The CLI is there and the browser should be open.
     waiting: bool,
-    /// The page the browser should be open on, when the CLI said. Codex and Claude Code only.
+    /// The page the browser should be open on, when the CLI said.
     page: Option<String>,
     cancel: Arc<AtomicBool>,
 }
@@ -102,8 +102,6 @@ struct Login {
     minimax_error: Option<String>,
     muse: Option<SignIn>,
     muse_error: Option<String>,
-    freebuff: Option<SignIn>,
-    freebuff_error: Option<String>,
     codex: Option<SignIn>,
     codex_error: Option<String>,
     claude: Option<SignIn>,
@@ -176,11 +174,25 @@ struct Chat {
     unread: bool,
     /// The turn is running through a custom agent (Agent Router), one model after another as each fails.
     fallback: Option<FallbackRun>,
+    /// A chat held by a coding agent's own terminal app (`Session::app`, only "freebuff"): the window shows that app in
+    /// place of the transcript, and Scout sends nothing in it.
+    app: Option<String>,
+    /// That app's conversation in it (`Session::app_chat`) and its saved title.
+    app_chat: Option<String>,
+    app_title: String,
 }
 
 /// The provider a Home model is chosen under (its model key is the Home model's id): the turn runs on its providers in
 /// order, as each fails.
 const HOME: &str = "home";
+
+/// The name of a coding agent's own terminal app that can hold a chat (`Session::app`).
+fn app_name(app: &str) -> &'static str {
+    match app {
+        "freebuff" => "Freebuff",
+        _ => "App",
+    }
+}
 
 /// A request waiting out a limit before it's sent again.
 struct Retry {
@@ -216,6 +228,7 @@ impl Chat {
     fn new(key: u64, s: Session, cfg: &Config, shared: Arc<Shared>) -> Self {
         let (model, provider, effort) = (shared.model.lock().unwrap().clone(), shared.provider.lock().unwrap().clone(), shared.effort.lock().unwrap().clone());
         let (session_id, cwd, totals) = (s.id.clone(), s.cwd.clone(), s.totals.clone());
+        let (app, app_chat, app_title) = (s.app.clone(), s.app_chat.clone(), s.title.clone());
         let mut agent = Agent::new(cfg.clone(), s, shared.clone());
         agent.last_prompt_tokens = 0;
         Chat {
@@ -249,6 +262,9 @@ impl Chat {
             queue: vec![],
             unread: false,
             fallback: None,
+            app,
+            app_chat,
+            app_title,
         }
     }
 
@@ -259,6 +275,9 @@ impl Chat {
 
     /// The first thing asked in this chat, as its title.
     fn title(&self) -> String {
+        if let Some(app) = &self.app {
+            return if self.app_title.is_empty() { app_name(app).into() } else { self.app_title.clone() };
+        }
         let first = self.items.iter().find_map(|i| if let ItemKind::User { text, .. } = &i.kind { Some(text.lines().next().unwrap_or("").trim().to_string()) } else { None });
         first.filter(|t| !t.is_empty()).unwrap_or_else(|| "New chat".into())
     }
@@ -297,7 +316,6 @@ pub struct Core {
     codebuddy_models_error: Option<String>,
     minimax_models_error: Option<String>,
     muse_models_error: Option<String>,
-    freebuff_models_error: Option<String>,
     codex_models_error: Option<String>,
     claude_models_error: Option<String>,
     opencode_models_error: Option<String>,
@@ -410,7 +428,7 @@ fn mask_key(key: &str) -> String {
 // ---------- model lists ----------
 
 /// The providers whose CLI Scout downloads, for `runtime`.
-const RUNTIMES: [&str; 13] = ["copilot", "devin", "kiro", "antigravity", "vibe", "codebuddy", "minimax", "muse", "freebuff", "codex", "claude", "opencode", "grok"];
+const RUNTIMES: [&str; 12] = ["copilot", "devin", "kiro", "antigravity", "vibe", "codebuddy", "minimax", "muse", "codex", "claude", "opencode", "grok"];
 
 type Ensure = fn(&mut dyn FnMut(u64, u64)) -> Result<(), String>;
 
@@ -425,7 +443,6 @@ fn runtime(which: &str) -> Option<(&'static str, fn() -> bool, Ensure)> {
         "codebuddy" => ("codebuddy", crate::codebuddy::installed, crate::codebuddy::ensure_runtime),
         "minimax" => ("minimax", crate::minimax::installed, crate::minimax::ensure_runtime),
         "muse" => ("muse", crate::muse::installed, crate::muse::ensure_runtime),
-        "freebuff" => ("freebuff", crate::freebuff::installed, crate::freebuff::ensure_runtime),
         "codex" => ("codex", crate::codex::installed, crate::codex::ensure_runtime),
         "claude" => ("claude", crate::claude::installed, crate::claude::ensure_runtime),
         "opencode" => ("opencode", crate::opencode::installed, crate::opencode::ensure_runtime),
@@ -474,9 +491,34 @@ fn model_sources(cfg: &Config) -> Vec<&'static str> {
     if cfg.local_on() {
         out.push(crate::local::PROVIDER);
     }
-    let on = [("copilot", cfg.copilot_token.is_some()), ("devin", cfg.devin_enabled), ("kiro", cfg.kiro_enabled), ("antigravity", cfg.antigravity_enabled), ("vibe", cfg.vibe_enabled), ("codebuddy", cfg.codebuddy_enabled), ("minimax", cfg.minimax_enabled), ("muse", cfg.muse_enabled), ("freebuff", cfg.freebuff_enabled), ("codex", cfg.codex_enabled), ("claude", cfg.claude_enabled), ("opencode", cfg.opencode_enabled), ("grok", cfg.grok_on()), ("hermes", cfg.hermes_on())];
+    let on = [("copilot", cfg.copilot_token.is_some()), ("devin", cfg.devin_enabled), ("kiro", cfg.kiro_enabled), ("antigravity", cfg.antigravity_enabled), ("vibe", cfg.vibe_enabled), ("codebuddy", cfg.codebuddy_enabled), ("minimax", cfg.minimax_enabled), ("muse", cfg.muse_enabled), ("codex", cfg.codex_enabled), ("claude", cfg.claude_enabled), ("opencode", cfg.opencode_enabled), ("grok", cfg.grok_on()), ("hermes", cfg.hermes_on())];
     out.extend(on.into_iter().filter(|(_, on)| *on).map(|(s, _)| s));
     out
+}
+
+/// The name a provider goes by in the app, as Settings > Providers lists it.
+fn provider_name(id: &str) -> String {
+    let name = match id {
+        "scoutcode" => "ScoutCode",
+        "claude" => "Claude Code",
+        "codex" => "Codex",
+        "copilot" => "GitHub Copilot",
+        "openrouter" => "OpenRouter",
+        "nvidia" => "NVIDIA NIM",
+        "opencode" => "OpenCode",
+        "kilo" => "Kilo Code",
+        "devin" => "Devin",
+        "kiro" => "Kiro",
+        "antigravity" => "Antigravity",
+        "vibe" => "Mistral Vibe",
+        "codebuddy" => "CodeBuddy",
+        "minimax" => "MiniMax Code",
+        "muse" => "Muse Code",
+        "grok" => "Grok Build",
+        "hermes" => "Hermes",
+        p => return config::additional_provider(p).map_or_else(|| p.to_string(), |a| a.name.to_string()),
+    };
+    name.into()
 }
 
 /// An entry for a model a CLI provider runs. These are their own, under "copilot/…" and the like.
@@ -491,10 +533,6 @@ fn cli_model(source: &str, id: String, name: String) -> ModelInfo {
         "codebuddy" => m.codebuddy_id = Some(id),
         "minimax" => m.minimax_id = Some(id),
         "muse" => m.muse_id = Some(id),
-        "freebuff" => {
-            m.free = crate::freebuff::is_free(&id);
-            m.freebuff_id = Some(id);
-        }
         "codex" => m.codex_id = Some(id),
         "claude" => m.claude_id = Some(id),
         "opencode" => {
@@ -518,7 +556,6 @@ fn default_models(source: &str) -> Vec<ModelInfo> {
         "codebuddy" => "CodeBuddy Default",
         "minimax" => "MiniMax Code Default",
         "muse" => "Muse Code Default",
-        "freebuff" => "Freebuff Default",
         "codex" => "Codex Default",
         "claude" => "Claude Code Default",
         "opencode" => "OpenCode Default",
@@ -557,9 +594,8 @@ fn fetch_source(cfg: &Config, source: &str, h: &Hooks) -> Result<Vec<ModelInfo>,
         "kilo" => crate::api::list_kilo(cfg).map_err(|e| format!("Kilo Code: {}", e.message)),
         "copilot" => Ok(with_default(crate::copilot::list_models(cfg.copilot_token.as_deref().unwrap_or_default()))),
         "devin" => Ok(with_default(crate::devin::list_models())),
-        "codex" | "claude" | "antigravity" | "vibe" | "codebuddy" | "minimax" | "muse" | "freebuff" => {
+        "codex" | "claude" | "antigravity" | "vibe" | "codebuddy" | "minimax" | "muse" => {
             let (which, listed, explain): (_, _, fn(&String) -> String) = match source {
-                "freebuff" => ("freebuff", crate::freebuff::list_models(), |e| crate::freebuff::explain(e)),
                 "codex" => ("codex", crate::codex::list_models(), |e| crate::codex::explain(e)),
                 "antigravity" => ("antigravity", crate::antigravity::list_models(), |e| crate::antigravity::explain(e)),
                 "vibe" => ("vibe", crate::vibe::list_models(), |e| crate::vibe::explain(e)),
@@ -612,15 +648,15 @@ fn assemble(sources: &[&str], lists: &HashMap<String, Vec<ModelInfo>>) -> Vec<Mo
 /// A signed-out provider's models, which the model menu shows locked under its sign-in: the list it gave when it was
 /// last on, else its public catalog, else the Home models admins run on it. Empty when there's none of those.
 pub fn preview_models(cfg: &Config, source: &str) -> Vec<Value> {
-    const CLIS: [&str; 13] = ["copilot", "devin", "kiro", "antigravity", "vibe", "codebuddy", "minimax", "muse", "freebuff", "codex", "claude", "opencode", "grok"];
+    const CLIS: [&str; 12] = ["copilot", "devin", "kiro", "antigravity", "vibe", "codebuddy", "minimax", "muse", "codex", "claude", "opencode", "grok"];
     let mut list = crate::api::load_model_cache().remove(source).unwrap_or_default();
     if list.is_empty() {
         list = match source {
-            "freebuff" => crate::freebuff::list_models().unwrap_or_default().into_iter().map(|(id, name)| cli_model(source, id, name)).collect(),
             "openrouter" => crate::api::list_openrouter(cfg).unwrap_or_default(),
             "nvidia" => crate::api::list_nvidia(cfg).unwrap_or_default(),
             "hermes" => crate::api::list_hermes().unwrap_or_default(),
-            _ => config::additional_provider(source).filter(|a| !a.needs_key).and_then(|a| crate::api::list_additional(cfg, a).ok()).unwrap_or_default(),
+            // Vercel AI Gateway's and Command Code's model lists are public, though chats need a key.
+            _ => config::additional_provider(source).filter(|a| !a.needs_key || matches!(a.id, "vercel" | "commandcode")).and_then(|a| crate::api::list_additional(cfg, a).ok()).unwrap_or_default(),
         };
     }
     if list.is_empty() && CLIS.contains(&source) {
@@ -738,7 +774,7 @@ fn model_json(m: &ModelInfo) -> Value {
     json!({
         "id": m.id, "label": m.label(), "description": m.description, "context": m.context, "tools": m.tools, "vision": m.vision, "cost": m.cost,
         "providers": m.providers, "routesTo": m.routes_to, "available": m.available, "openrouterId": m.openrouter_id, "nvidiaId": m.nvidia_id, "opencodeId": m.opencode_id,
-        "kiloId": m.kilo_id, "kiloFree": m.kilo_free, "kiloTier": m.kilo_tier, "copilotId": m.copilot_id, "devinId": m.devin_id, "kiroId": m.kiro_id, "antigravityId": m.antigravity_id, "vibeId": m.vibe_id, "codebuddyId": m.codebuddy_id, "minimaxId": m.minimax_id, "museId": m.muse_id, "freebuffId": m.freebuff_id, "codexId": m.codex_id, "claudeId": m.claude_id, "grokId": m.grok_id, "hermesId": m.hermes_id,
+        "kiloId": m.kilo_id, "kiloFree": m.kilo_free, "kiloTier": m.kilo_tier, "copilotId": m.copilot_id, "devinId": m.devin_id, "kiroId": m.kiro_id, "antigravityId": m.antigravity_id, "vibeId": m.vibe_id, "codebuddyId": m.codebuddy_id, "minimaxId": m.minimax_id, "museId": m.muse_id, "codexId": m.codex_id, "claudeId": m.claude_id, "grokId": m.grok_id, "hermesId": m.hermes_id,
         "additional": m.additional, "hosted": m.hosted, "free": m.free, "tier": m.tier, "openrouterTier": m.openrouter_tier, "openrouterFree": m.openrouter_free,
         "intelligence": m.intelligence, "uncensored": m.uncensored,
     })
@@ -781,7 +817,7 @@ fn rebuild(s: &Session, next_id: &mut u64) -> Vec<Item> {
                 }
                 for c in tool_calls.iter().flatten() {
                     let args: Value = serde_json::from_str(&c.function.arguments).unwrap_or_default();
-                    let out = results.get(c.id.as_str()).map(|o| crate::prompt::strip_mode_note(o).to_string());
+                    let out = results.get(c.id.as_str()).map(|o| crate::prompt::strip_notes(o).to_string());
                     let mut name = c.function.name.clone();
                     let mut label = tools::label(&name, &args);
                     if label.is_empty() {
@@ -835,7 +871,7 @@ fn rebuild(s: &Session, next_id: &mut u64) -> Vec<Item> {
 
 fn user_parts(content: &Content) -> (String, Vec<String>) {
     let t = content.text();
-    let (text, files) = attach::split(crate::prompt::strip_mode_note(&t));
+    let (text, files) = attach::split(crate::prompt::strip_notes(&t));
     (crate::prompt::strip_command_note(&text).to_string(), files)
 }
 
@@ -885,7 +921,6 @@ impl Core {
             codebuddy_models_error: None,
             minimax_models_error: None,
             muse_models_error: None,
-            freebuff_models_error: None,
             codex_models_error: None,
             claude_models_error: None,
             projects: cfg.projects.clone(),
@@ -1033,9 +1068,9 @@ impl Core {
     /// Shows a model list, and tells the agent what it needs to know about each model.
     fn set_models(&mut self, m: Vec<ModelInfo>) {
         // The agent picks each model's edit tools from these, under the id it sends on any provider.
-        *self.chat.shared.edit_tools.lock().unwrap() = m.iter().flat_map(|m| std::iter::once(m.id.clone()).chain(m.openrouter_id.clone()).chain(m.nvidia_id.clone()).chain(m.opencode_id.clone()).chain(m.copilot_id.clone()).chain(m.devin_id.clone()).chain(m.kiro_id.clone()).chain(m.antigravity_id.clone()).chain(m.vibe_id.clone()).chain(m.codebuddy_id.clone()).chain(m.minimax_id.clone()).chain(m.muse_id.clone()).chain(m.freebuff_id.clone()).chain(m.codex_id.clone()).chain(m.claude_id.clone()).chain(m.grok_id.clone()).chain(m.hermes_id.clone()).chain(m.additional.as_ref().map(|(_, id)| id.clone())).map(move |id| (id, m.edit_tool))).collect();
-        *self.chat.shared.model_names.lock().unwrap() = m.iter().flat_map(|m| std::iter::once(m.id.clone()).chain(m.openrouter_id.clone()).chain(m.nvidia_id.clone()).chain(m.opencode_id.clone()).chain(m.copilot_id.clone()).chain(m.devin_id.clone()).chain(m.kiro_id.clone()).chain(m.antigravity_id.clone()).chain(m.vibe_id.clone()).chain(m.codebuddy_id.clone()).chain(m.minimax_id.clone()).chain(m.muse_id.clone()).chain(m.freebuff_id.clone()).chain(m.codex_id.clone()).chain(m.claude_id.clone()).chain(m.grok_id.clone()).chain(m.hermes_id.clone()).chain(m.additional.as_ref().map(|(_, id)| id.clone())).map(move |id| (id, m.label()))).collect();
-        *self.chat.shared.no_vision.lock().unwrap() = m.iter().filter(|m| m.vision == Some(false)).flat_map(|m| std::iter::once(m.id.clone()).chain(m.openrouter_id.clone()).chain(m.nvidia_id.clone()).chain(m.opencode_id.clone()).chain(m.copilot_id.clone()).chain(m.devin_id.clone()).chain(m.kiro_id.clone()).chain(m.antigravity_id.clone()).chain(m.vibe_id.clone()).chain(m.codebuddy_id.clone()).chain(m.minimax_id.clone()).chain(m.muse_id.clone()).chain(m.freebuff_id.clone()).chain(m.codex_id.clone()).chain(m.claude_id.clone()).chain(m.grok_id.clone()).chain(m.hermes_id.clone()).chain(m.additional.as_ref().map(|(_, id)| id.clone()))).collect();
+        *self.chat.shared.edit_tools.lock().unwrap() = m.iter().flat_map(|m| std::iter::once(m.id.clone()).chain(m.openrouter_id.clone()).chain(m.nvidia_id.clone()).chain(m.opencode_id.clone()).chain(m.copilot_id.clone()).chain(m.devin_id.clone()).chain(m.kiro_id.clone()).chain(m.antigravity_id.clone()).chain(m.vibe_id.clone()).chain(m.codebuddy_id.clone()).chain(m.minimax_id.clone()).chain(m.muse_id.clone()).chain(m.codex_id.clone()).chain(m.claude_id.clone()).chain(m.grok_id.clone()).chain(m.hermes_id.clone()).chain(m.additional.as_ref().map(|(_, id)| id.clone())).map(move |id| (id, m.edit_tool))).collect();
+        *self.chat.shared.model_names.lock().unwrap() = m.iter().flat_map(|m| std::iter::once(m.id.clone()).chain(m.openrouter_id.clone()).chain(m.nvidia_id.clone()).chain(m.opencode_id.clone()).chain(m.copilot_id.clone()).chain(m.devin_id.clone()).chain(m.kiro_id.clone()).chain(m.antigravity_id.clone()).chain(m.vibe_id.clone()).chain(m.codebuddy_id.clone()).chain(m.minimax_id.clone()).chain(m.muse_id.clone()).chain(m.codex_id.clone()).chain(m.claude_id.clone()).chain(m.grok_id.clone()).chain(m.hermes_id.clone()).chain(m.additional.as_ref().map(|(_, id)| id.clone())).map(move |id| (id, m.label()))).collect();
+        *self.chat.shared.no_vision.lock().unwrap() = m.iter().filter(|m| m.vision == Some(false)).flat_map(|m| std::iter::once(m.id.clone()).chain(m.openrouter_id.clone()).chain(m.nvidia_id.clone()).chain(m.opencode_id.clone()).chain(m.copilot_id.clone()).chain(m.devin_id.clone()).chain(m.kiro_id.clone()).chain(m.antigravity_id.clone()).chain(m.vibe_id.clone()).chain(m.codebuddy_id.clone()).chain(m.minimax_id.clone()).chain(m.muse_id.clone()).chain(m.codex_id.clone()).chain(m.claude_id.clone()).chain(m.grok_id.clone()).chain(m.hermes_id.clone()).chain(m.additional.as_ref().map(|(_, id)| id.clone()))).collect();
         self.models = m;
         self.models_changed = true;
     }
@@ -1214,7 +1249,6 @@ impl Core {
                     "codebuddy" => "use a CodeBuddy tool",
                     "minimax" => "use a MiniMax Code tool",
                     "muse" => "use a Muse Code tool",
-                    "freebuff" => "use a Freebuff tool",
                     "codex" => "use a Codex tool",
                     "claude" => "use a Claude Code tool",
                     "opencode" => "use an OpenCode tool",
@@ -1268,15 +1302,25 @@ impl Core {
                 let mut fall_back = None;
                 if let Err(e) = result {
                     let failed = ModelRef { key: self.current_key(), provider: self.chat.provider.clone() };
-                    let next = if stopped || !model_failed { None } else { self.next_fallback(&failed) };
+                    // Without a connection every other provider would fail the same way.
+                    let offline = crate::api::is_offline(&e);
+                    let next = if stopped || !model_failed || offline { None } else { self.next_fallback(&failed) };
                     if stopped {
                         agent.keep_partial(&self.chat.partial);
                         self.push(ItemKind::Notice("Interrupted.".into()));
                     } else if let Some(next) = next {
                         let short: String = e.chars().take(200).collect();
-                        self.push(ItemKind::Notice(format!("{} failed: {short} Trying {}.", self.model_label(&failed), self.model_label(&next))));
+                        let (was, now) = (self.model_label(&failed), self.model_label(&next));
+                        let moved = if was == now {
+                            format!("{was} on {} failed: {short} Trying the same model on {}, in this chat.", provider_name(&failed.provider), provider_name(&next.provider))
+                        } else {
+                            format!("{was} failed: {short} Trying {now}.")
+                        };
+                        self.push(ItemKind::Notice(moved));
                         fall_back = Some(next);
-                    } else if let Some(run) = &self.chat.fallback {
+                    } else if offline {
+                        self.push(ItemKind::Error(e));
+                    } else if let Some(run) = self.chat.fallback.as_ref().filter(|_| !out_of_credit) {
                         let msg = if run.from.provider == HOME || !run.is_router {
                             format!("{e}\n\nEvery provider of this model failed.")
                         } else {
@@ -1375,7 +1419,6 @@ impl Core {
             Ev::AgentModelsError("codebuddy", e) => self.codebuddy_models_error = e,
             Ev::AgentModelsError("minimax", e) => self.minimax_models_error = e,
             Ev::AgentModelsError("muse", e) => self.muse_models_error = e,
-            Ev::AgentModelsError("freebuff", e) => self.freebuff_models_error = e,
             Ev::AgentModelsError(_, e) => self.claude_models_error = e,
             Ev::AcpSignIn(which, u) => self.acp_update(which, u),
             Ev::Opencode(u) => self.opencode_update(u),
@@ -1932,6 +1975,12 @@ impl Core {
                     s.waiting = true;
                 }
             }
+            Update::Page(url) => {
+                if let Some(s) = &mut self.login.devin {
+                    s.waiting = true;
+                    s.page = Some(url);
+                }
+            }
         }
     }
 
@@ -1987,6 +2036,12 @@ impl Core {
                     s.waiting = true;
                 }
             }
+            Update::Page(url) => {
+                if let Some(s) = &mut self.login.kiro {
+                    s.waiting = true;
+                    s.page = Some(url);
+                }
+            }
         }
     }
 
@@ -2015,7 +2070,6 @@ impl Core {
             "codebuddy" => (&mut self.login.codebuddy, &mut self.login.codebuddy_error),
             "minimax" => (&mut self.login.minimax, &mut self.login.minimax_error),
             "muse" => (&mut self.login.muse, &mut self.login.muse_error),
-            "freebuff" => (&mut self.login.freebuff, &mut self.login.freebuff_error),
             _ => (&mut self.login.vibe, &mut self.login.vibe_error),
         }
     }
@@ -2027,7 +2081,6 @@ impl Core {
             "codebuddy" => "codebuddy",
             "minimax" => "minimax",
             "muse" => "muse",
-            "freebuff" => "freebuff",
             _ => "vibe",
         };
         let sign_in = SignIn::default();
@@ -2042,7 +2095,6 @@ impl Core {
             "codebuddy" => crate::codebuddy::sign_in(cancel, send),
             "minimax" => crate::minimax::sign_in(cancel, send),
             "muse" => crate::muse::sign_in(cancel, send),
-            "freebuff" => crate::freebuff::sign_in(cancel, send),
             _ => crate::vibe::sign_in(cancel, send),
         }
     }
@@ -2071,6 +2123,12 @@ impl Core {
                     s.waiting = true;
                 }
             }
+            Update::Page(url) => {
+                if let Some(s) = self.acp_login(which).0 {
+                    s.waiting = true;
+                    s.page = Some(url);
+                }
+            }
             Update::Code { code, url } => {
                 if let Some(s) = self.acp_login(which).0 {
                     s.waiting = true;
@@ -2087,7 +2145,6 @@ impl Core {
             "codebuddy" => ("codebuddyEnabled", &mut self.cfg.codebuddy_enabled),
             "minimax" => ("minimaxEnabled", &mut self.cfg.minimax_enabled),
             "muse" => ("museEnabled", &mut self.cfg.muse_enabled),
-            "freebuff" => ("freebuffEnabled", &mut self.cfg.freebuff_enabled),
             _ => ("vibeEnabled", &mut self.cfg.vibe_enabled),
         };
         config::save_one(key, json!(on));
@@ -2105,7 +2162,6 @@ impl Core {
             "codebuddy" => ("codebuddy", crate::codebuddy::sign_out, crate::codebuddy::remove_runtime),
             "minimax" => ("minimax", crate::minimax::sign_out, crate::minimax::remove_runtime),
             "muse" => ("muse", crate::muse::sign_out, crate::muse::remove_runtime),
-            "freebuff" => ("freebuff", crate::freebuff::sign_out, crate::freebuff::remove_runtime),
             _ => ("vibe", crate::vibe::sign_out, crate::vibe::remove_runtime),
         };
         sign_out();
@@ -2592,7 +2648,7 @@ impl Core {
             "copilot" => self.copilot_sign_in(),
             "devin" => self.devin_sign_in(),
             "kiro" => self.kiro_sign_in(),
-            "antigravity" | "vibe" | "codebuddy" | "minimax" | "muse" | "freebuff" => self.acp_sign_in(which),
+            "antigravity" | "vibe" | "codebuddy" | "minimax" | "muse" => self.acp_sign_in(which),
             "codex" | "claude" => self.agent_sign_in(which),
             "opencode" => self.opencode_sign_in(),
             "grok" => self.grok_sign_in(),
@@ -2605,7 +2661,7 @@ impl Core {
     fn login_slot(&mut self, which: &str) -> Option<(&mut Option<SignIn>, &mut Option<String>)> {
         Some(match which {
             "codex" | "claude" => self.agent_login(which),
-            "vibe" | "minimax" | "muse" | "freebuff" => self.acp_login(which),
+            "vibe" | "minimax" | "muse" => self.acp_login(which),
             "opencode" => (&mut self.login.opencode, &mut self.login.opencode_error),
             "grok" => (&mut self.login.grok, &mut self.login.grok_error),
             "kiro" => (&mut self.login.kiro, &mut self.login.kiro_error),
@@ -2631,7 +2687,6 @@ impl Core {
             "grok" => c.grok_signed_in,
             "opencode" => c.opencode_signed_in,
             "minimax" => c.minimax_enabled,
-            "freebuff" => c.freebuff_enabled,
             "kiro" => c.kiro_enabled,
             "muse" => c.muse_enabled,
             "vibe" => c.vibe_enabled,
@@ -2695,7 +2750,6 @@ impl Core {
             "codebuddy" => &mut self.login.codebuddy,
             "minimax" => &mut self.login.minimax,
             "muse" => &mut self.login.muse,
-            "freebuff" => &mut self.login.freebuff,
             _ => &mut self.login.kiro,
         };
         if let Some(s) = slot.take() {
@@ -2782,9 +2836,11 @@ impl Core {
         }
         if self.chat.provider == "scoutcode" {
             self.begin_scout_home_turn();
-            return true;
         }
         if self.chat.provider != "router" {
+            if self.chat.fallback.is_none() {
+                self.begin_same_model_turn();
+            }
             return true;
         }
         let Some(router) = self.cfg.agent_router(&self.chat.model).cloned() else {
@@ -2849,6 +2905,24 @@ impl Core {
             left: steps[1..].iter().map(|m| FallbackStep { model: m.clone(), retry_rate_limit: None }).collect(),
         });
         self.switch_model(&steps[0].key, &steps[0].provider, false);
+    }
+
+    /// A single model that other providers linked here also serve: when it fails, the turn carries on with the same
+    /// model on the next of them, ScoutCode last. API-key providers (the user's own money), Local and a Kilo that's
+    /// off are left out.
+    fn begin_same_model_turn(&mut self) {
+        let picked = ModelRef { key: self.current_key(), provider: self.chat.provider.clone() };
+        let Some(entry) = self.models.iter().find(|m| m.id == picked.key) else { return };
+        let mut left: Vec<FallbackStep> = model_sources(&self.cfg)
+            .into_iter()
+            .filter(|p| *p != picked.provider && !crate::api::is_key_provider(p) && *p != crate::local::PROVIDER && (*p != "kilo" || self.cfg.kilo_enabled))
+            .filter_map(|p| crate::api::same_model_on(&self.models, entry, p).map(|key| FallbackStep { model: ModelRef { key, provider: p.into() }, retry_rate_limit: None }))
+            .collect();
+        if left.is_empty() {
+            return;
+        }
+        left.sort_by_key(|s| s.model.provider == "scoutcode");
+        self.chat.fallback = Some(FallbackRun { from: picked, is_router: false, current_retry_rate_limit: None, left });
     }
 
     /// Whether a Home model may run on `provider` here: it.s linked.
@@ -2962,8 +3036,20 @@ impl Core {
         config::save_one("starredModels", json!(self.starred));
     }
 
+    /// The effort levels the chosen model takes (see `efforts`). Home models and custom agents run on several providers,
+    /// each taking the nearest it has, so they show the usual API levels.
+    fn effort_levels(&self) -> Vec<crate::efforts::Level> {
+        crate::efforts::levels(&self.chat.provider, &self.chat.model)
+    }
+
+    /// The level the wish comes to on the chosen model, or None when it takes none.
+    fn effective_effort(&self) -> Option<String> {
+        crate::efforts::effective(&self.chat.provider, &self.chat.model, &self.chat.effort)
+    }
+
+    /// Sets the wish, which every model then runs at as near as it can (see `efforts`).
     pub fn set_effort(&mut self, effort: &str) {
-        if EFFORTS.contains(&effort) {
+        if crate::efforts::valid(effort) {
             self.chat.effort = effort.to_string();
             *self.chat.shared.effort.lock().unwrap() = self.chat.effort.clone();
             self.cfg.effort = self.chat.effort.clone();
@@ -3054,8 +3140,11 @@ impl Core {
         self.worktree = on && !started && crate::worktree::in_repo(&self.chat.cwd) && crate::worktree::home_of(&self.chat.cwd).is_none();
     }
 
-    /// Starts a turn with the message.
+    /// Starts a turn with the message. Never in an app's chat (Freebuff): only the user types to that app.
     fn submit(&mut self, o: Outgoing) {
+        if self.chat.app.is_some() {
+            return;
+        }
         if self.chat.agent.is_none() {
             return;
         }
@@ -3361,6 +3450,52 @@ impl Core {
         self.open_session(s);
     }
 
+    /// Starts a chat held by a coding agent's own terminal app (only Freebuff) in the open project. It's saved at once,
+    /// so it's in the sidebar like any chat; the user types to the app by hand and Scout sends it nothing.
+    pub fn new_app_chat(&mut self, app: &str) {
+        if app != "freebuff" {
+            return;
+        }
+        let mut s = session::new_session(&self.chat.cwd, &self.chat.model);
+        s.app = Some(app.to_string());
+        s.provider = Some(app.to_string());
+        s.title = app_name(app).into();
+        session::save_session(&mut s);
+        self.open_session(s);
+    }
+
+    /// Notes which of the app's own conversations a Freebuff chat holds, and names the chat after its first message,
+    /// from the files Freebuff writes. `since` is when the app last started in it, in ms since the epoch.
+    pub fn app_chat_sync(&mut self, id: &str, since: u64) {
+        let Some(mut s) = session::load_session(id) else { return };
+        if s.app.as_deref() != Some("freebuff") {
+            return;
+        }
+        // Conversations other Freebuff chats in the same folder hold.
+        let taken: Vec<String> = self.sessions.iter()
+            .filter(|o| o.id != id && o.app.is_some() && session::same_dir(&o.cwd, &s.cwd))
+            .filter_map(|o| session::load_session(&o.id)?.app_chat)
+            .collect();
+        let Some(found) = crate::freebuff::conversation(&s.cwd, since, s.app_chat.as_deref(), &taken) else { return };
+        let title = if found.title.is_empty() { s.title.clone() } else { found.title };
+        if s.app_chat.as_deref() == Some(found.id.as_str()) && s.title == title && s.updated >= found.updated {
+            return;
+        }
+        s.app_chat = Some(found.id);
+        s.title = title;
+        s.updated = s.updated.max(found.updated);
+        session::write_session(&s);
+        if let Some(c) = std::iter::once(&mut self.chat).chain(self.background.iter_mut()).find(|c| c.session_id == id) {
+            c.app_chat = s.app_chat.clone();
+            c.app_title = s.title.clone();
+            if let Some(agent) = &mut c.agent {
+                agent.session.app_chat = s.app_chat.clone();
+                agent.session.title = s.title.clone();
+            }
+        }
+        self.refresh_sessions();
+    }
+
     pub fn open_chat(&mut self, id: &str) {
         if self.chat.session_id == id {
             self.focus_epoch += 1;
@@ -3417,7 +3552,7 @@ impl Core {
         for c in std::iter::once(&self.chat).chain(&self.background).filter(|c| c.running) {
             if !self.sessions.iter().any(|s| s.id == c.session_id) {
                 let title = self.titles.get(&c.session_id).cloned().unwrap_or_else(|| c.title());
-                self.sessions.insert(0, SessionInfo { id: c.session_id.clone(), cwd: c.cwd.clone(), title, updated: session::now_ms(), errored: false });
+                self.sessions.insert(0, SessionInfo { id: c.session_id.clone(), cwd: c.cwd.clone(), title, updated: session::now_ms(), errored: false, app: c.app.clone() });
             }
         }
         self.forget_temp_folders();
@@ -4261,7 +4396,6 @@ impl Core {
             "codebuddy" => c.codebuddy_enabled,
             "minimax" => c.minimax_enabled,
             "muse" => c.muse_enabled,
-            "freebuff" => c.freebuff_enabled,
             "codex" => c.codex_enabled,
             "claude" => c.claude_enabled,
             "grok" => c.grok_signed_in || c.grok_key.is_some(),
@@ -4302,7 +4436,7 @@ impl Core {
             if let Some(id) = &m.kilo_id {
                 add("kilo", id, m.kilo_free, m.kilo_tier);
             }
-            for (p, on) in [("copilot", m.copilot_id.is_some()), ("devin", m.devin_id.is_some()), ("kiro", m.kiro_id.is_some()), ("antigravity", m.antigravity_id.is_some()), ("vibe", m.vibe_id.is_some()), ("codebuddy", m.codebuddy_id.is_some()), ("minimax", m.minimax_id.is_some()), ("muse", m.muse_id.is_some()), ("freebuff", m.freebuff_id.is_some()), ("grok", m.grok_id.is_some()), ("hermes", m.hermes_id.is_some())] {
+            for (p, on) in [("copilot", m.copilot_id.is_some()), ("devin", m.devin_id.is_some()), ("kiro", m.kiro_id.is_some()), ("antigravity", m.antigravity_id.is_some()), ("vibe", m.vibe_id.is_some()), ("codebuddy", m.codebuddy_id.is_some()), ("minimax", m.minimax_id.is_some()), ("muse", m.muse_id.is_some()), ("grok", m.grok_id.is_some()), ("hermes", m.hermes_id.is_some())] {
                 if on {
                     add(p, &m.id, m.free, m.tier);
                 }
@@ -4451,7 +4585,6 @@ impl Core {
                 "codebuddy": cfg.codebuddy_enabled,
                 "minimax": cfg.minimax_enabled,
                 "muse": cfg.muse_enabled,
-                "freebuff": cfg.freebuff_enabled,
                 "codex": cfg.codex_enabled,
                 "claude": cfg.claude_enabled,
                 "opencode": cfg.opencode_enabled,
@@ -4492,7 +4625,7 @@ impl Core {
                 let short = router.map(|r| r.name.clone()).unwrap_or_else(|| "Agent Router".into());
                 json!({ "id": id, "provider": "router", "key": id, "short": short })
             } else if let Some(run) = self.chat.fallback.as_ref().filter(|r| !r.is_router) {
-                // A ScoutCode model on a Home model's routing: still the one chosen, with where the turn runs now.
+                // A model on a Home model's routing or moved to another provider of it: still the one chosen, with where the turn runs now.
                 let id = self.models.iter().find(|m| m.id == run.from.key).map(|m| m.request_id(&run.from.provider).to_string()).unwrap_or_else(|| run.from.key.clone());
                 let via = (self.chat.provider != run.from.provider).then(|| self.chat.provider.clone());
                 json!({ "id": id, "provider": run.from.provider, "key": run.from.key, "short": crate::api::short_id(&id), "via": via })
@@ -4500,6 +4633,9 @@ impl Core {
                 json!({ "id": self.chat.model, "provider": self.chat.provider, "key": self.current_key(), "short": crate::api::short_id(&self.chat.model) })
             }),
             ("effort", json!(self.chat.effort)),
+            // The levels the chosen model takes, and the one of them the wish comes to there (null: it takes none).
+            ("effortLevels", json!(self.effort_levels().iter().map(|l| json!({ "value": l.value, "name": l.name })).collect::<Vec<_>>())),
+            ("effortNow", json!(self.effective_effort())),
             ("starred", json!(self.starred)),
             ("modelsLoading", json!(self.models_loading)),
             ("additionalErrors", json!(self.additional_errors)),
@@ -4509,7 +4645,6 @@ impl Core {
             ("codebuddyModelsError", json!(self.codebuddy_models_error)),
             ("minimaxModelsError", json!(self.minimax_models_error)),
             ("museModelsError", json!(self.muse_models_error)),
-            ("freebuffModelsError", json!(self.freebuff_models_error)),
             ("codexModelsError", json!(self.codex_models_error)),
             ("claudeModelsError", json!(self.claude_models_error)),
             ("opencodeModelsError", json!(self.opencode_models_error)),
@@ -4537,13 +4672,13 @@ impl Core {
                 }));
                 let by_code = self.code.started().iter().any(|x| *x == s.id);
                 json!({ "id": s.id, "cwd": s.cwd, "title": s.title, "ago": session::ago(s.updated), "updated": s.updated, "running": running, "waiting": waiting, "unread": live.is_some_and(|c| c.unread), "errored": s.errored,
-                    "status": status, "model": model, "todos": todos, "preview": preview, "byCode": by_code, "temp": self.is_temp_project(&s.cwd) })
+                    "status": status, "model": model, "todos": todos, "preview": preview, "byCode": by_code, "temp": self.is_temp_project(&s.cwd), "app": s.app })
             }).collect::<Vec<_>>())),
             ("projects", json!(self.projects)),
             ("chat", json!({
                 "id": self.chat.session_id, "cwd": self.chat.cwd, "project": self.project_label(), "title": self.chat_title(), "epoch": self.chat_epoch,
                 "git": crate::worktree::in_repo_cached(&self.chat.cwd), "inWorktree": crate::worktree::home_of(&self.chat.cwd).is_some(), "worktree": self.worktree,
-                "temp": self.is_temp_project(&self.chat.cwd),
+                "temp": self.is_temp_project(&self.chat.cwd), "app": self.chat.app, "appChat": self.chat.app_chat,
             })),
             ("codeAgent", self.code.view()),
             ("filesEpoch", json!(self.files_epoch)),
@@ -4558,7 +4693,6 @@ impl Core {
                 "codebuddy": self.login.codebuddy.as_ref().map(SignIn::json), "codebuddyError": self.login.codebuddy_error,
                 "minimax": self.login.minimax.as_ref().map(SignIn::json), "minimaxError": self.login.minimax_error,
                 "muse": self.login.muse.as_ref().map(SignIn::json), "museError": self.login.muse_error,
-                "freebuff": self.login.freebuff.as_ref().map(SignIn::json), "freebuffError": self.login.freebuff_error,
                 "codex": self.login.codex.as_ref().map(SignIn::json), "codexError": self.login.codex_error,
                 "claude": self.login.claude.as_ref().map(SignIn::json), "claudeError": self.login.claude_error,
                 "opencode": self.login.opencode.as_ref().map(SignIn::json), "opencodeError": self.login.opencode_error,
@@ -4643,10 +4777,10 @@ impl Core {
             "models": self.models.iter().map(model_json).collect::<Vec<_>>(),
             "items": self.chat.items.iter().map(item_json).collect::<Vec<_>>(),
             "modes": MODES.iter().map(|m| json!({ "id": m, "label": config::mode_label(m), "about": config::mode_about(m) })).collect::<Vec<_>>(),
-            "efforts": EFFORTS,
+            "efforts": crate::efforts::LADDER,
             "additionalProviders": config::ADDITIONAL.iter().map(|a| json!({ "id": a.id, "name": a.name, "needsKey": a.needs_key, "note": a.note, "keyUrl": a.key_url, "keyLink": a.key_link, "keyHint": a.key_hint, "accountHint": a.account_hint, "keyNote": a.key_note })).collect::<Vec<_>>(),
             "kiloWarning": config::KILO_WARNING,
-            "plans": { "copilot": crate::copilot::PLAN_URL, "devin": crate::devin::PLAN_URL, "kiro": crate::kiro::PLAN_URL, "antigravity": crate::antigravity::PLAN_URL, "vibe": crate::vibe::PLAN_URL, "codebuddy": crate::codebuddy::PLAN_URL, "minimax": crate::minimax::PLAN_URL, "muse": crate::muse::PLAN_URL, "freebuff": crate::freebuff::PLAN_URL, "codex": crate::codex::PLAN_URL, "claude": crate::claude::PLAN_URL, "opencode": crate::opencode::PLAN_URL, "grok": crate::grok::PLAN_URL, "hermes": crate::hermes::PLAN_URL },
+            "plans": { "copilot": crate::copilot::PLAN_URL, "devin": crate::devin::PLAN_URL, "kiro": crate::kiro::PLAN_URL, "antigravity": crate::antigravity::PLAN_URL, "vibe": crate::vibe::PLAN_URL, "codebuddy": crate::codebuddy::PLAN_URL, "minimax": crate::minimax::PLAN_URL, "muse": crate::muse::PLAN_URL, "codex": crate::codex::PLAN_URL, "claude": crate::claude::PLAN_URL, "opencode": crate::opencode::PLAN_URL, "grok": crate::grok::PLAN_URL, "hermes": crate::hermes::PLAN_URL },
             "languages": crate::language::LANGUAGES,
             "exe": std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|_| "Scout.exe".into()),
         })
@@ -5068,7 +5202,6 @@ mod tests {
             codebuddy_enabled: false,
             minimax_enabled: false,
             muse_enabled: false,
-            freebuff_enabled: false,
             codex_enabled: false,
             claude_enabled: false,
             opencode_enabled: false,

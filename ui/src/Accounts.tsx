@@ -1,9 +1,10 @@
 // The sign-in pieces, which the first-run screen, the model menu and Settings all share.
 import { useEffect, useRef, useState } from 'react';
-import { act, invoke, type AdditionalProvider, type CustomProvider } from './api';
+import { act, invoke, openExternal, type AdditionalProvider, type CustomProvider } from './api';
 import { t, useTranslation, type TranslationKey } from './i18n';
+import { ErrorText } from './Offline';
 import { core, useView } from './store';
-import { Icon, IconButton, Link, Select, Spinner } from './widgets';
+import { CopyButton, Icon, IconButton, Link, Select, Spinner } from './widgets';
 import scoutClassic from '../../assets/icon.png';
 
 // The notes are keys: render them with t(), at render time (they're translated in the current language).
@@ -49,8 +50,29 @@ export function BrowserEntry({ compact = false }: { compact?: boolean }) {
     <div className="stack">
       <button type="button" className={compact ? 'button compact' : 'button primary wide tall'} disabled={login.busy} onClick={() => act('browserLogin')}>{t('Accounts.sign_in_browser')}</button>
       {login.busy && <div className="row"><Spinner /><span className="muted small">{t('Accounts.waiting_browser')}</span></div>}
-      {login.busy && login.url && <Link href={login.url} className="small">{t('Accounts.open_sign_in_again')}</Link>}
+      {login.busy && <BrowserHelp url={login.url} />}
       {login.error && <div className="red small">{login.error}</div>}
+    </div>
+  );
+}
+
+/** For a sign-in whose browser window may not have opened: the page to open or copy, or, when the CLI never said which
+ * page it opened, where to look. The hint without a page waits a few seconds, since the browser is usually just slow. */
+function BrowserHelp({ url }: { url?: string | null }) {
+  const { t } = useTranslation();
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    const id = setTimeout(() => setLate(true), 8000);
+    return () => clearTimeout(id);
+  }, []);
+  if (!url) return late ? <div className="small dim">{t('Accounts.no_browser_hint')}</div> : null;
+  return (
+    <div className="stack">
+      <div className="small dim">{t('Accounts.no_browser_link')}</div>
+      <div className="row wrap">
+        <button type="button" className="button primary compact" onClick={() => openExternal(url)}>{t('Accounts.open_sign_in_page')}</button>
+        <CopyButton text={url} label={t('Accounts.copy_link')} className="compact" />
+      </div>
     </div>
   );
 }
@@ -146,7 +168,6 @@ const SIGN_INS: Record<SignInWhich, { name: string; button: TranslationKey }> = 
   codebuddy: { name: 'CodeBuddy', button: 'Accounts.sign_in_codebuddy' },
   minimax: { name: 'MiniMax Code', button: 'Accounts.sign_in_minimax' },
   muse: { name: 'Muse Code', button: 'Accounts.sign_in_muse' },
-  freebuff: { name: 'Freebuff', button: 'Accounts.sign_in_freebuff' },
   codex: { name: 'Codex', button: 'Accounts.sign_in_chatgpt' },
   claude: { name: 'Claude Code', button: 'Accounts.sign_in_claude' },
   opencode: { name: 'OpenCode', button: 'Accounts.sign_in_opencode' },
@@ -154,7 +175,7 @@ const SIGN_INS: Record<SignInWhich, { name: string; button: TranslationKey }> = 
   hermes: { name: 'Hermes', button: 'Accounts.sign_in_nous' },
 };
 
-export type SignInWhich = 'copilot' | 'devin' | 'kiro' | 'antigravity' | 'vibe' | 'codebuddy' | 'minimax' | 'muse' | 'freebuff' | 'codex' | 'claude' | 'opencode' | 'grok' | 'hermes';
+export type SignInWhich = 'copilot' | 'devin' | 'kiro' | 'antigravity' | 'vibe' | 'codebuddy' | 'minimax' | 'muse' | 'codex' | 'claude' | 'opencode' | 'grok' | 'hermes';
 
 export const isSignInWhich = (id: string): id is SignInWhich => id in SIGN_INS;
 export const signInName = (which: SignInWhich) => SIGN_INS[which].name;
@@ -188,11 +209,11 @@ export function SignInEntry({ which, compact = false }: { which: SignInWhich; co
         <>
           <div className="sign-in-code">{s.code}</div>
           <div className="small dim">{t('Accounts.enter_code', { site: which === 'opencode' ? 'OpenCode' : which === 'grok' ? 'xAI' : which === 'hermes' ? 'Nous Portal' : which === 'muse' ? 'Meta' : 'GitHub' })}</div>
-          {s.url && <Link href={s.url} className="small">{t('Accounts.open_page_again')}</Link>}
+          {s.url && <BrowserHelp url={s.url} />}
         </>
       ) : <Spinner />}
-      {!s.code && s.waiting && s.url && <Link href={s.url} className="small">{t('Accounts.open_sign_in_again')}</Link>}
       <div className="small muted">{line}</div>
+      {!s.code && s.waiting && <BrowserHelp url={s.url} />}
       <button type="button" className="button" onClick={() => act('cancelSignIn', { which })}>{t('Accounts.cancel')}</button>
     </div>
   );
@@ -332,7 +353,7 @@ export function letterIcon(name: string): string {
 /** Whether an unlinked provider is Free or Paid. */
 export function providerStatus(id: string): 'Free' | 'Paid' | 'Your own' {
   if (id === CUSTOM_NEW) return 'Your own';
-  return ['claude', 'devin', 'grok', 'deepseek', 'muse'].includes(id) ? 'Paid' : 'Free';
+  return ['claude', 'devin', 'grok', 'deepseek', 'muse', 'commandcode'].includes(id) ? 'Paid' : 'Free';
 }
 
 /** The text shown for a providerStatus() value (which is compared in English in the logic). */
@@ -473,7 +494,7 @@ export function CustomProviderForm({ existing, onDone }: { existing?: CustomProv
         {icon && <button type="button" className="button compact" title={t('Accounts.letter_tip')} onClick={() => { setIcon(null); setIconFrom('user'); }}>{t('Accounts.letter')}</button>}
         <input ref={file} type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml,image/x-icon" hidden onChange={(e) => { choose(e.target.files?.[0]); e.target.value = ''; }} />
       </div>
-      {error && <div className="small red">{error}</div>}
+      {error && <ErrorText text={error} />}
       <div className="row end">
         {onDone && existing && <button type="button" className="button" onClick={onDone}>{t('Accounts.cancel')}</button>}
         <button type="button" className="button primary" disabled={saving || !name.trim() || !url.trim()} onClick={save}>{saving ? t('Accounts.saving') : existing ? t('Accounts.save_changes') : t('Accounts.add_provider')}</button>
@@ -499,7 +520,7 @@ export function CustomProviderDetails({ p, masked }: { p: CustomProvider; masked
   );
 }
 
-/** Shown where OpenRouter or an additional provider is linked: their API-key models only run inside a custom agent. */
+/** Shown where OpenRouter is linked: its models only run inside a custom agent. */
 export const AGENT_ONLY_NOTE: TranslationKey = 'Accounts.agent_only_note';
 
 /**
@@ -519,7 +540,6 @@ export function AdditionalEntry({ id, keyFirst = false }: { id: string; keyFirst
         : <button type="button" className="button wide" onClick={() => act('linkAdditional', { id: a.id, key: null })}>{t('Accounts.use_for_free', { name: a.name })}</button>}
       {keyFirst && a.needsKey && note}
       {!keyFirst && <KeyNote id={a.id} />}
-      {a.needsKey && <div className="small dim">{t(AGENT_ONLY_NOTE)}</div>}
     </>
   );
 }

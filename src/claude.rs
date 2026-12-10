@@ -207,8 +207,8 @@ pub fn start(model: &str, cwd: &str, mode: &str, effort: &str, prompt: String, i
             }
         }
         // Only some models have this, and each its own levels.
-        if options_of(&options, "effort").iter().any(|o| o.0 == effort) {
-            set("effort", effort)?;
+        if let Some((option, level)) = crate::efforts::choose("claude", model, &options, &["effort"], effort) {
+            set(option, &level)?;
         }
         let want = mode_for(mode, quiet, &modes_of(&new));
         server.conn.call("session/set_mode", json!({"sessionId": session, "modeId": want}), wait)?;

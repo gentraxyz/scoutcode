@@ -295,7 +295,7 @@ const MIN_PRUNE_CHARS: usize = 600;
 const KEEP_RECENT_RESULTS: usize = 6;
 /// How often a tool call being written is shown again: about as often as the window redraws.
 const DRAFT_EVERY: Duration = Duration::from_millis(40);
-/// Providers drop a cached prefix after a few idle minutes; editing history after that costs no extra cache miss.
+/// The shortest time a provider keeps a cached prefix idle (Anthropic's and OpenAI's default); others keep it for hours.
 const CACHE_TTL: Duration = Duration::from_secs(300);
 const STUB: &str = "[Output cleared to save context";
 /// Longest a coding CLI (Copilot, Devin, Codex, Claude Code…) may go without a word while a turn waits on it. They run
@@ -396,6 +396,20 @@ fn local_limit(setting: u64, context: Option<u32>, n: u64) -> u64 {
 
 fn args_of(c: &ToolCall) -> Value {
     serde_json::from_str(&c.function.arguments).unwrap_or(json!({}))
+}
+
+/// Adds `note` to the end of a user message or tool result; false when the message is neither.
+fn append_note(m: Option<&mut Message>, note: &str) -> bool {
+    match m {
+        Some(Message::User { content: Content::Text(t) }) | Some(Message::Tool { content: t, .. }) => t.push_str(note),
+        // Onto the text, so that it reads back the same as a plain message.
+        Some(Message::User { content: Content::Parts(p) }) => match p.iter_mut().find_map(|x| x.get_mut("text")) {
+            Some(Value::String(t)) => t.push_str(note),
+            _ => p.push(json!({"type":"text","text":note})),
+        },
+        _ => return false,
+    }
+    true
 }
 
 /// The tool name and arguments one of Devin's own calls goes under, in the window and the session.
@@ -609,17 +623,6 @@ static MUSE: AcpCli = AcpCli {
     forget: |_| {},
 };
 
-static FREEBUFF: AcpCli = AcpCli {
-    tool: "freebuff",
-    name: "Freebuff",
-    installed: crate::freebuff::installed,
-    ensure_runtime: crate::freebuff::ensure_runtime,
-    start: crate::freebuff::start,
-    explain: crate::freebuff::explain,
-    no_reply: "Freebuff finished without replying. Try rephrasing, or say \"continue\".",
-    forget: |_| {},
-};
-
 static CODEX: AcpCli = AcpCli {
     tool: "codex",
     name: "Codex",
@@ -814,10 +817,6 @@ impl Agent {
             let content = self.acp_run(&KIRO, messages, false, h)?;
             return Ok(StreamResult { content, ..Default::default() });
         }
-        // Freebuff only answers what the user sends: see `freebuff.rs`.
-        if provider == "freebuff" {
-            return Err(ApiError { message: crate::freebuff::explain("Freebuff only answers the messages you send, so Scout doesn't use it for its own requests."), status: 400, retry_after: None, aborted: false });
-        }
         for cli in [&ANTIGRAVITY, &VIBE, &CODEBUDDY, &MINIMAX, &MUSE, &CODEX, &CLAUDE] {
             if provider == cli.tool {
                 let content = self.acp_run(cli, messages, false, h)?;
@@ -877,7 +876,8 @@ impl Agent {
             }
         }
         let mut key = 0;
-        let effort = self.shared.effort.lock().unwrap().clone();
+        // The wish, as near as this model comes to it; None where it takes none, or Scout doesn't send one.
+        let effort = crate::efforts::effective(&provider, &model, &self.shared.effort.lock().unwrap());
         let edit = self.shared.edit_tool(&model);
         if self.specs.0 != edit {
             self.specs = (edit, tools::specs(None, edit));
@@ -894,8 +894,9 @@ impl Agent {
                 tools: Some(&tools),
                 tool_choice_none: no_tools,
                 temperature: self.cfg.temperature,
-                // ScoutCode and OpenRouter drop it for models without it; NIM isn't known to, and some of OVH's models refuse it.
-                effort: (provider != "nvidia" && provider != crate::local::PROVIDER && config::additional_provider(&provider).is_none()).then_some(effort.as_str()),
+                // ScoutCode and OpenRouter drop it for models without it; NIM isn't known to, and some of OVH's models
+                // refuse it, so `efforts::levels` gives those none.
+                effort: effort.as_deref(),
                 // llama-server makes one call per reply unless told otherwise.
                 parallel_tool_calls: (provider == crate::local::PROVIDER).then_some(!self.cfg.local.single_call),
             };
@@ -1249,6 +1250,13 @@ impl Agent {
                 ToolResult::err(e, first)
             }
         };
+        // The model saw its change in the call, so the next workspace note needn't send the memories again.
+        if name == "update_memory" && !result.is_error {
+            let memory = prompt::Workspace::memory(&cwd, self.short_prompt());
+            if let Some(w) = &mut self.session.workspace {
+                w.memory = memory;
+            }
+        }
         // Commands left running in the background say when they finish, on whatever the model does next.
         let notes = tools::finished_shell_notes();
         if !notes.is_empty() {
@@ -1803,21 +1811,10 @@ impl Agent {
                 text_in = format!("<explore_tool>\n{}\n</explore_tool>\n\n{text_in}", crate::explore::GUIDE);
             }
         }
-        // Freebuff's own chat still holds the conversation when the only message since its last turn is the new one, so
-        // it carries on there and gets only that message, as someone typing into it would.
-        let kept = (tool == "freebuff").then(|| self.session.cli.clone()).flatten().filter(|c| c.provider == tool && main && c.at + 1 == messages.len() && matches!(messages.last(), Some(Message::User { .. })));
-        if let (Some(_), Some(Message::User { content })) = (&kept, messages.last()) {
-            text_in = content.text();
-        }
         let (first, mut titled) = (first_turn(main, messages), false);
         let sent = if first { text_in.clone() } else { String::new() };
         let images = crate::copilot::newest_images(messages);
-        let run = if tool == "freebuff" {
-            crate::freebuff::start_in(&self.session.id, kept.as_ref().map(|c| c.id.as_str()), &model, &cwd, &self.shared.mode(), &effort, text_in, images, !main)
-        } else {
-            (cli.start)(&model, &cwd, &self.shared.mode(), &effort, text_in, images, !main)
-        }
-        .map_err(|e| fail((cli.explain)(&e)))?;
+        let run = (cli.start)(&model, &cwd, &self.shared.mode(), &effort, text_in, images, !main).map_err(|e| fail((cli.explain)(&e)))?;
         if main {
             h.send(Ev::RequestStart);
         }
@@ -2003,11 +2000,6 @@ impl Agent {
         for id in open.into_keys() {
             h.send(Ev::ToolResult { id, result: ToolResult::err("Interrupted.", "interrupted") });
         }
-        // A turn that ended cleanly leaves Freebuff's chat matching Scout's messages, so the next one carries it on.
-        if tool == "freebuff" && main {
-            self.session.cli = result.as_ref().ok().and_then(|_| crate::freebuff::last_chat(&self.session.id)).map(|id| crate::session::CliSession { provider: tool.into(), id, model: model.clone(), at: self.session.messages.len() });
-            save_session(&mut self.session);
-        }
         let forget = cli.forget;
         if first && !titled && result.is_ok() {
             let next = |r: &crate::acp::Run| r.next(Duration::from_millis(200)).map(|m| if let CliMsg::Title(t) = m { Some(t) } else { None });
@@ -2029,19 +2021,22 @@ impl Agent {
     /// Tells the model the mode when it changed, at the end of the newest message: earlier messages stay byte-identical.
     fn announce_mode(&mut self) {
         let mode = self.shared.mode();
-        if self.session.mode.as_deref() == Some(mode.as_str()) {
-            return;
+        if self.session.mode.as_deref() != Some(mode.as_str()) && append_note(self.session.messages.last_mut(), &prompt::mode_note(&mode)) {
+            self.session.mode = Some(mode);
         }
-        match self.session.messages.last_mut() {
-            Some(Message::User { content: Content::Text(t) }) | Some(Message::Tool { content: t, .. }) => t.push_str(&prompt::mode_note(&mode)),
-            // Onto the text, so that it reads back the same as a plain message.
-            Some(Message::User { content: Content::Parts(p) }) => match p.iter_mut().find_map(|x| x.get_mut("text")) {
-                Some(Value::String(t)) => t.push_str(&prompt::mode_note(&mode)),
-                _ => p.push(json!({"type":"text","text":prompt::mode_note(&mode)})),
-            },
-            _ => return,
+    }
+
+    fn short_prompt(&self) -> bool {
+        self.on_local() && self.cfg.local.short_prompt
+    }
+
+    /// The same for the date, branch, listing and memories, sending only what changed since the last note.
+    fn announce_workspace(&mut self) {
+        let now = prompt::Workspace::now(&self.session.cwd, self.short_prompt());
+        let Some(note) = now.note(self.session.workspace.as_ref(), &self.session.cwd) else { return };
+        if append_note(self.session.messages.last_mut(), &note) {
+            self.session.workspace = Some(now);
         }
-        self.session.mode = Some(mode);
     }
 
     /// Roughly what the next request will send.
@@ -2084,10 +2079,12 @@ impl Agent {
             .enumerate()
             .filter_map(|(i, m)| if let Message::Tool { tool_call_id, .. } = m { Some((i, calls.get(tool_call_id))) } else { None })
             .collect();
-        let content = |i: usize| match &self.session.messages[i] {
+        let full = |i: usize| match &self.session.messages[i] {
             Message::Tool { content, .. } => content.as_str(),
             _ => "",
         };
+        // The output without the mode and workspace notes at its end, which the stub keeps.
+        let content = |i: usize| prompt::strip_notes(full(i));
         let viewed = |c: Option<&ToolCall>| c.and_then(|c| tools::viewed_path(&c.function.name, &args_of(c), &cwd));
 
         let mut seen = HashSet::new();
@@ -2122,7 +2119,7 @@ impl Agent {
             let label = if label.is_empty() { String::new() } else { format!(" {}", label.chars().take(120).collect::<String>()) };
             let stub = format!("{STUB}: {name}{label}, {} lines. Run it again if you need it.]", content(i).lines().count());
             freed += (content(i).len().saturating_sub(stub.len()) / 4) as u64;
-            plan.push((i, stub));
+            plan.push((i, format!("{stub}{}", &full(i)[content(i).len()..])));
         }
         if plan.is_empty() || freed < min_gain {
             return None;
@@ -2157,7 +2154,8 @@ impl Agent {
         let r = if used > limit {
             self.prune(limit / 2, 10_000)
         } else if cold && used > limit / 2 {
-            self.prune(limit / 4, 1_000)
+            // Many providers keep the cache far longer than CACHE_TTL, so a small gain isn't worth losing it.
+            self.prune(limit / 4, 10_000)
         } else {
             None
         };
@@ -2213,6 +2211,7 @@ impl Agent {
         msgs.extend(tail.iter().cloned());
         self.session.messages = msgs;
         self.session.mode = None;
+        self.session.workspace = None;
         self.sys = None;
         self.last_prompt_tokens = estimate_tokens(&self.session.messages);
         // Turns in the kept tail can still be undone; earlier ones only restore files.
@@ -2288,6 +2287,7 @@ impl Agent {
             self.session.messages.truncate(cp.at);
         }
         self.session.mode = None;
+        self.session.workspace = None;
         save_session(&mut self.session);
         self.save_checkpoints();
         Some((cp.label, restored, in_conversation))
@@ -2311,6 +2311,7 @@ impl Agent {
             .any(|m| matches!(m, Message::Assistant { tool_calls: Some(c), .. } if c.iter().any(|c| tools::permission(&c.function.name) == Permission::Edit)));
         self.session.messages.truncate(at);
         self.session.mode = None;
+        self.session.workspace = None;
         save_session(&mut self.session);
         self.save_checkpoints();
         (restored.into_iter().collect(), !changed_unknown)
@@ -2355,9 +2356,9 @@ impl Agent {
         self.unsent = Some(input.clone());
         self.before_model = false;
         self.reload_instructions().inspect_err(|_| self.before_model = true)?;
-        // Devin and Freebuff keep the conversation in their own session and manage its context there: pruning or
-        // compacting Scout's copy would only stop the next turn from resuming it.
-        if !matches!(self.shared.provider.lock().unwrap().as_str(), "devin" | "freebuff") {
+        // Devin keeps the conversation in its own session and manages its context there: pruning or compacting Scout's
+        // copy would only stop the next turn from resuming it.
+        if self.shared.provider.lock().unwrap().as_str() != "devin" {
             self.auto_prune(h);
             if self.should_compact() {
                 self.compact("", h)?;
@@ -2410,6 +2411,7 @@ impl Agent {
         if *self.shared.provider.lock().unwrap() == "copilot" {
             self.session.model = self.shared.model.lock().unwrap().clone();
             self.session.provider = Some(self.shared.provider.lock().unwrap().clone());
+            self.announce_workspace();
             self.announce_mode();
             self.session.model = self.shared.model.lock().unwrap().clone();
             let model = self.session.model.clone();
@@ -2428,7 +2430,7 @@ impl Agent {
             let req = self.session.messages.clone();
             return self.cli_turn(h, |a, h| a.devin_run(&req, true, h));
         }
-        for cli in [&KIRO, &ANTIGRAVITY, &VIBE, &CODEBUDDY, &MINIMAX, &MUSE, &FREEBUFF, &CODEX, &CLAUDE, &OPENCODE, &GROK] {
+        for cli in [&KIRO, &ANTIGRAVITY, &VIBE, &CODEBUDDY, &MINIMAX, &MUSE, &CODEX, &CLAUDE, &OPENCODE, &GROK] {
             if *self.shared.provider.lock().unwrap() == cli.tool {
                 self.session.model = self.shared.model.lock().unwrap().clone();
                 self.session.provider = Some(self.shared.provider.lock().unwrap().clone());
@@ -2447,6 +2449,10 @@ impl Agent {
                         self.session.messages.push(Message::User { content: Content::Text("The conversation was compacted mid-task. Continue the task from where you left off.".into()) });
                     }
                 }
+            }
+            // Within a turn only after a compaction: the model knows what its own tools just changed.
+            if step == 0 || self.session.workspace.is_none() {
+                self.announce_workspace();
             }
             self.announce_mode();
             self.session.model = self.shared.model.lock().unwrap().clone();
@@ -2982,6 +2988,41 @@ mod tests {
         agent.session.messages = vec![user("one"), edit("1"), tool("1")];
         assert!(!agent.rewind(0).1);
 
+        let _ = std::fs::remove_file(crate::config::home().join("sessions").join(format!("{}.json", agent.session.id)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn workspace_notes_go_on_the_newest_message_and_survive_pruning() {
+        let dir = std::env::temp_dir().join(format!("scout-workspace-agent-{}", crate::session::now_ms()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let cwd = dir.to_string_lossy().to_string();
+        let shared = Arc::new(Shared { mode: Mutex::new("default".into()), model: Mutex::new("m".into()), provider: Mutex::new("scoutcode".into()), effort: Mutex::new("low".into()), cancel: Arc::new(AtomicBool::new(false)), edit_tools: Default::default(), model_names: Default::default(), no_vision: Default::default(), steer: Default::default() });
+        let mut agent = Agent::new(config::load_config(), crate::session::new_session(&cwd, "m"), shared);
+        let view = |id: &str| Message::Assistant {
+            content: None,
+            tool_calls: Some(vec![ToolCall { id: id.into(), kind: "function".into(), extra_content: None, function: api::FunctionCall { name: "bash".into(), arguments: format!("{{\"command\":\"echo {id}\"}}") } }]),
+            reasoning_content: None,
+            model: None,
+            provider: None,
+        };
+        let text = |m: &Message| match m {
+            Message::Tool { content, .. } => content.clone(),
+            Message::User { content } => content.text(),
+            _ => String::new(),
+        };
+        agent.session.messages = vec![Message::User { content: Content::Text("go".into()) }, view("0"), Message::Tool { tool_call_id: "0".into(), content: "x".repeat(4000) }];
+        agent.announce_workspace();
+        let first = text(&agent.session.messages[2]);
+        assert!(first.ends_with("</scout-workspace>") && first.contains("(empty folder)"), "{first}");
+        agent.announce_workspace();
+        assert_eq!(text(&agent.session.messages[2]), first, "nothing changed, so no second note");
+        for i in 1..=KEEP_RECENT_RESULTS {
+            agent.session.messages.extend([view(&i.to_string()), Message::Tool { tool_call_id: i.to_string(), content: "ok".into() }]);
+        }
+        assert!(agent.prune(0, 0).is_some());
+        let pruned = text(&agent.session.messages[2]);
+        assert!(pruned.starts_with(STUB) && pruned.ends_with(&first[4000..]), "{pruned}");
         let _ = std::fs::remove_file(crate::config::home().join("sessions").join(format!("{}.json", agent.session.id)));
         let _ = std::fs::remove_dir_all(&dir);
     }

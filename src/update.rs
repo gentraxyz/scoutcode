@@ -460,39 +460,64 @@ pub fn notes_since(since: &str) -> Result<Vec<ReleaseNote>, String> {
 
 /// What Settings > Apps shows. Purely cosmetic, so a failure is ignored.
 fn set_display_version(version: &str) {
-    if !cfg!(windows) {
-        return;
-    }
-    let mut c = std::process::Command::new("reg");
-    c.args(["add", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\ScoutDesktop", "/v", "DisplayVersion", "/t", "REG_SZ", "/d", version, "/f"]);
-    crate::tools::no_window(&mut c);
-    let _ = c.output();
+    #[cfg(windows)]
+    let _ = set_uninstall_values(&[("DisplayVersion", RegValue::Text(version))]);
+    #[cfg(not(windows))]
+    let _ = version;
 }
 
 // ---------- ScoutSetup.exe ----------
 
-/// Makes the Start menu entry and the Settings > Apps listing, like install.ps1. Paths come in through the environment
-/// so nothing in them can be read as PowerShell.
 #[cfg(windows)]
-const REGISTER_SCRIPT: &str = r#"
-$ErrorActionPreference = 'Stop'
-$dest = $env:SCOUT_DEST
-$exe = Join-Path $dest 'Scout.exe'
-$lnk = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath('Programs')) 'Scout.lnk'))
-$lnk.TargetPath = $exe
-$lnk.WorkingDirectory = $dest
-$lnk.IconLocation = "$exe,0"
-$lnk.Description = 'Scout: a coding agent for your projects'
-$lnk.Save()
-$key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\ScoutDesktop'
-New-Item $key -Force | Out-Null
-$props = @{
-    DisplayName = 'Scout'; DisplayIcon = "$exe,0"; Publisher = 'ScoutCode'; DisplayVersion = $env:SCOUT_VERSION
-    InstallLocation = $dest; NoModify = 1; NoRepair = 1
-    UninstallString = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$dest\install.ps1`" -Uninstall"
+const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\ScoutDesktop";
+
+#[cfg(windows)]
+enum RegValue<'a> {
+    Text(&'a str),
+    Number(u32),
 }
-foreach ($k in $props.Keys) { New-ItemProperty $key -Name $k -Value $props[$k] -Force | Out-Null }
-"#;
+
+/// Writes values of the Settings > Apps listing (HKCU, like install.ps1), making the key if it isn't there.
+#[cfg(windows)]
+fn set_uninstall_values(values: &[(&str, RegValue)]) -> Result<(), String> {
+    use windows::Win32::System::Registry::{HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE, REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ, RegCloseKey, RegCreateKeyExW, RegSetValueExW};
+    use windows::core::{HSTRING, PCWSTR};
+    let mut key = HKEY::default();
+    // SAFETY: the strings outlive the calls, and `key` is closed once below.
+    unsafe {
+        RegCreateKeyExW(HKEY_CURRENT_USER, &HSTRING::from(UNINSTALL_KEY), None, PCWSTR::null(), REG_OPTION_NON_VOLATILE, KEY_SET_VALUE, None, &mut key, None).ok().map_err(|e| e.message())?;
+        let result = values.iter().try_for_each(|(name, value)| {
+            let (kind, data) = match value {
+                RegValue::Text(s) => (REG_SZ, s.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect::<Vec<u8>>()),
+                RegValue::Number(n) => (REG_DWORD, n.to_le_bytes().to_vec()),
+            };
+            RegSetValueExW(key, &HSTRING::from(*name), None, kind, Some(&data)).ok().map_err(|e| e.message())
+        });
+        let _ = RegCloseKey(key);
+        result
+    }
+}
+
+/// The Start menu entry, so Windows search finds Scout. Made with the Shell's own shortcut object rather than a script.
+#[cfg(windows)]
+fn make_start_menu_link(dest: &Path, exe: &Path) -> windows::core::Result<()> {
+    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, IPersistFile};
+    use windows::Win32::UI::Shell::{FOLDERID_Programs, IShellLinkW, KF_FLAG_DEFAULT, SHGetKnownFolderPath, ShellLink};
+    use windows::core::{HSTRING, Interface};
+    // SAFETY: COM is started on this thread first, and the folder path is freed once copied.
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+        link.SetPath(&HSTRING::from(exe))?;
+        link.SetWorkingDirectory(&HSTRING::from(dest))?;
+        link.SetIconLocation(&HSTRING::from(exe), 0)?;
+        link.SetDescription(&HSTRING::from("Scout: a coding agent for your projects"))?;
+        let folder = SHGetKnownFolderPath(&FOLDERID_Programs, KF_FLAG_DEFAULT, None)?;
+        let programs = PathBuf::from(String::from_utf16_lossy(folder.as_wide()));
+        CoTaskMemFree(Some(folder.0 as _));
+        link.cast::<IPersistFile>()?.Save(&HSTRING::from(programs.join("Scout.lnk").as_path()), true)
+    }
+}
 
 /// When this exe is the downloaded installer, installs it, starts the installed copy and returns true.
 pub fn run_setup_if_needed() -> bool {
@@ -519,14 +544,20 @@ fn install_from_setup() -> Result<(), String> {
     // The uninstaller, which is what Settings > Apps runs.
     std::fs::write(dest.join("install.ps1"), include_str!("../install.ps1")).map_err(|e| e.to_string())?;
 
-    let mut c = std::process::Command::new("powershell.exe");
-    c.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", REGISTER_SCRIPT]);
-    c.env("SCOUT_DEST", &dest).env("SCOUT_VERSION", VERSION);
-    crate::tools::no_window(&mut c);
-    let out = c.output().map_err(|e| e.to_string())?;
-    if !out.status.success() {
-        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
-    }
+    make_start_menu_link(&dest, &exe).map_err(|e| e.message())?;
+    let (exe_s, dest_s) = (exe.to_string_lossy(), dest.to_string_lossy());
+    let icon = format!("{exe_s},0");
+    let uninstall = format!("powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"{dest_s}\\install.ps1\" -Uninstall");
+    set_uninstall_values(&[
+        ("DisplayName", RegValue::Text("Scout")),
+        ("DisplayIcon", RegValue::Text(&icon)),
+        ("Publisher", RegValue::Text("ScoutCode")),
+        ("DisplayVersion", RegValue::Text(VERSION)),
+        ("InstallLocation", RegValue::Text(&dest_s)),
+        ("NoModify", RegValue::Number(1)),
+        ("NoRepair", RegValue::Number(1)),
+        ("UninstallString", RegValue::Text(&uninstall)),
+    ])?;
     std::process::Command::new(&exe).current_dir(&dest).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 

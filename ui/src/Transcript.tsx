@@ -7,6 +7,7 @@ import { markdownBlocks } from './markdownBlocks';
 import { ModelPicker, useModelName } from './ModelMenu';
 import { core, focusComposer, ui, useCore, useUi, useView } from './store';
 import { CodeBlock, CopyIconButton, Icon, IconButton, MenuItem, Modal, Popover, ShowDisplay, Spinner } from './widgets';
+import { ErrorText, isNetworkError } from './Offline';
 import { ScoutLogo } from './logo';
 import { addProject } from './Sidebar';
 import { t, useTranslation, type TranslationKey } from './i18n';
@@ -17,7 +18,7 @@ export function toolTitle(name: string): string {
   const titles: Record<string, string> = {
     view: t('Transcript.tool_read'), write_file: t('Transcript.tool_write'), edit_file: t('Transcript.tool_edit'), multi_edit: t('Transcript.tool_edit'), apply_patch: t('Transcript.tool_patch'), list_dir: t('Transcript.tool_list'), glob: t('Transcript.tool_find'), grep: t('Transcript.tool_search'), bash: t('Transcript.tool_run'),
     shell_output: t('Transcript.tool_output'), kill_shell: t('Transcript.tool_stop'), web_fetch: t('Transcript.tool_fetch'), web_search: t('Transcript.tool_web_search'), todo_write: t('Transcript.tool_todos'), task: t('Transcript.tool_task'), present_plan: t('Transcript.tool_plan'), ask_questions: t('Transcript.tool_ask'), update_memory: t('Transcript.tool_memory'),
-    claude: 'Claude Code', codex: 'Codex', kiro: 'Kiro', antigravity: 'Antigravity', vibe: 'Mistral Vibe', codebuddy: 'CodeBuddy', minimax: 'MiniMax Code', muse: 'Muse Code', freebuff: 'Freebuff', opencode: 'OpenCode', grok: 'Grok Build',
+    claude: 'Claude Code', codex: 'Codex', kiro: 'Kiro', antigravity: 'Antigravity', vibe: 'Mistral Vibe', codebuddy: 'CodeBuddy', minimax: 'MiniMax Code', muse: 'Muse Code', freebuff: 'Freebuff', commandcode: 'Command Code', opencode: 'OpenCode', grok: 'Grok Build',
   };
   return titles[name] ?? name.replace(/^mcp__/, '');
 }
@@ -26,7 +27,7 @@ export function toolIcon(name: string): string {
   const icons: Record<string, string> = {
     view: 'file', write_file: 'pencil', edit_file: 'pencil', multi_edit: 'pencil', apply_patch: 'changes', list_dir: 'folderOpen', glob: 'files', grep: 'search', bash: 'terminal',
     shell_output: 'terminal', kill_shell: 'stop', web_fetch: 'browser', web_search: 'globe', todo_write: 'board', task: 'sparkle', present_plan: 'route', ask_questions: 'chat', update_memory: 'memory',
-    claude: 'code', codex: 'code', kiro: 'code', antigravity: 'code', vibe: 'code', codebuddy: 'code', minimax: 'code', muse: 'code', freebuff: 'code', opencode: 'code', grok: 'code',
+    claude: 'code', codex: 'code', kiro: 'code', antigravity: 'code', vibe: 'code', codebuddy: 'code', minimax: 'code', muse: 'code', freebuff: 'code', commandcode: 'code', opencode: 'code', grok: 'code',
   };
   return icons[name] ?? (name.startsWith('mcp__') ? 'bolt' : 'hammer');
 }
@@ -421,7 +422,7 @@ const Row = memo(function Row({ item, at, editable, hit, showModel = false, onRe
       body = <div className="notice"><span>{item.text}</span></div>;
       break;
     case 'error':
-      body = <div className="error-box"><Icon name="close" /><span className="pre-wrap">{item.text}</span></div>;
+      body = isNetworkError(item.text) ? <ErrorText text={item.text} /> : <div className="error-box"><Icon name="close" /><span className="pre-wrap">{item.text}</span></div>;
       break;
     case 'outOfCredit':
       body = <OutOfCredit item={item} />;
@@ -573,6 +574,28 @@ function EmptyState() {
 
 type Mark = { at: number; id: number; user: boolean };
 
+/** Height a tick needs, in px; the rail is the transcript's height less 32px. */
+const TICK_ROOM = 4;
+
+/** More marks than fit become one tick per run of them, your message first, so the rail never runs past the window.
+ *  `tickOf[i]` is the tick standing for `marks[i]`. */
+function foldMarks(marks: Mark[], room: number): { ticks: Mark[]; tickOf: number[] } {
+  if (marks.length <= room) return { ticks: marks, tickOf: marks.map((_, i) => i) };
+  const ticks: Mark[] = [];
+  const tickOf: number[] = new Array(marks.length);
+  for (let i = 0; i < room; i++) {
+    const from = Math.floor((i * marks.length) / room);
+    const to = Math.floor(((i + 1) * marks.length) / room);
+    let pick = marks[from];
+    for (let j = from; j < to; j++) {
+      tickOf[j] = i;
+      if (!pick.user && marks[j].user) pick = marks[j];
+    }
+    ticks.push(pick);
+  }
+  return { ticks, tickOf };
+}
+
 const markText = (it: Item | undefined) => (it?.kind === 'user' ? it.text || it.files.map((f) => f.split(/[\\/]/).pop()).join(', ') : it?.kind === 'assistant' ? it.text : '');
 
 /** Stands in for the scrollbar: a tick for each message down the right edge, the one being read lit. Pointing at a tick
@@ -590,6 +613,15 @@ const MessageRail = memo(function MessageRail({ items, scroller, reveal }: { ite
   const lit = useRef<HTMLElement>(null);
   // Row tops in scroll-content coordinates, measured when messages change (see below).
   const tops = useRef<{ at: number; top: number }[]>([]);
+  const [room, setRoom] = useState(0);
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() => setRoom(Math.max(2, Math.floor((el.clientHeight - 32) / TICK_ROOM))));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [scroller]);
+  const fold = useMemo(() => foldMarks(marks, room), [marks, room]);
 
   // The message being read: the last one that starts above the middle of what's showing, or the last of all at the bottom.
   // One bright line is moved over its tick: restyling or drawing the ticks again as the reader scrolls made scrolling stutter.
@@ -623,7 +655,7 @@ const MessageRail = memo(function MessageRail({ items, scroller, reveal }: { ite
         }
         now = Math.max(lo - 1, 0);
       }
-      const tick = rail.current?.children[now] as HTMLElement | undefined;
+      const tick = rail.current?.children[fold.tickOf[now]] as HTMLElement | undefined;
       if (!tick || !lit.current) return;
       lit.current.classList.toggle('user', marks[now].user);
       lit.current.style.transform = `translateY(${tick.offsetTop + tick.offsetHeight / 2}px)`;
@@ -651,10 +683,10 @@ const MessageRail = memo(function MessageRail({ items, scroller, reveal }: { ite
       observer.disconnect();
       cancelAnimationFrame(frame);
     };
-  }, [marks, scroller]);
+  }, [marks, fold, scroller]);
 
-  if (marks.length < 2) return null;
-  return <RailTicks marks={marks} rail={rail} lit={lit} reveal={reveal} />;
+  if (marks.length < 2 || !room) return null;
+  return <RailTicks marks={fold.ticks} rail={rail} lit={lit} reveal={reveal} />;
 });
 
 /** The rail's ticks. Drawn again only when a message is added, not for every word of a reply: a long chat has a tick

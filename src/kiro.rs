@@ -31,6 +31,8 @@ pub enum Update {
     Progress { done: u64, total: u64 },
     /// The CLI is there, and the browser should be open.
     Waiting,
+    /// The page the CLI said it opened, for when the browser didn't.
+    Page(String),
     /// The code to confirm on the page the browser should be open on. Muse Code only.
     Code { code: String, url: String },
     Done,
@@ -151,9 +153,19 @@ pub fn sign_in(cancel: Arc<AtomicBool>, send: impl Fn(Update) + Send + 'static) 
             if signed_in() {
                 return Ok(());
             }
-            let mut login = cli(&["login"]).spawn().map_err(|e| format!("Couldn't start Kiro: {e}"))?;
+            let mut c = cli(&["login"]);
+            // Its output is read to the end on other threads, so its spinner can't fill a pipe; it prints the page it
+            // opens ("Open this URL: …").
+            c.stdout(Stdio::piped()).stderr(Stdio::piped());
+            let mut login = c.spawn().map_err(|e| format!("Couldn't start Kiro: {e}"))?;
+            let page: crate::acp::Page = Default::default();
+            for out in [login.stdout.take().map(|o| Box::new(o) as Box<dyn std::io::Read + Send>), login.stderr.take().map(|e| Box::new(e) as Box<dyn std::io::Read + Send>)].into_iter().flatten() {
+                crate::acp::watch_pages(out, page.clone());
+            }
+            let mut told = None;
             let deadline = Instant::now() + Duration::from_secs(600);
             let result = loop {
+                crate::acp::tell_page(&page, &mut told, &|url| send(Update::Page(url)));
                 if cancel.load(Ordering::Relaxed) {
                     break Err(String::new());
                 }
@@ -248,12 +260,8 @@ pub fn list_models() -> Result<Vec<(String, String)>, String> {
 /// The settings a session starts with, as (option, value): only the ones it offers get set. Autopilot is off so that
 /// Kiro asks first, as Scout's permissions need, unless Yolo says never to ask. Content collection is off because a
 /// chat here shouldn't go to improving Kiro's service unless the user chooses that in Kiro.
-fn settings_for(model: &str, mode: &str, effort: &str) -> Vec<(&'static str, String)> {
-    let mut wanted = vec![("autopilot", if mode == "yolo" { "on" } else { "off" }.to_string()), ("contentCollection", "disabled".to_string()), ("model", model.to_string())];
-    if effort != "none" {
-        wanted.push(("effortLevel", effort.to_string()));
-    }
-    wanted
+fn settings_for(model: &str, mode: &str) -> Vec<(&'static str, String)> {
+    vec![("autopilot", if mode == "yolo" { "on" } else { "off" }.to_string()), ("contentCollection", "disabled".to_string()), ("model", model.to_string())]
 }
 
 /// Starts a session and sends `prompt`. `quiet` is a one-off answer, which runs in Kiro's plan mode.
@@ -269,10 +277,13 @@ pub fn start(model: &str, cwd: &str, mode: &str, effort: &str, prompt: String, i
             server.delete_session(&new);
             return Err(format!("Kiro isn't offering {model} right now, so nothing was sent. Try again, or pick another model."));
         }
-        for (option, value) in settings_for(model, mode, effort) {
+        for (option, value) in settings_for(model, mode) {
             if options_of(&new, option).iter().any(|o| o.0 == value) {
                 server.conn.call("session/set_config_option", json!({"sessionId": session, "configId": option, "value": value}), wait)?;
             }
+        }
+        if let Some((option, level)) = crate::efforts::choose("kiro", model, &new, &["effortLevel"], effort) {
+            server.conn.call("session/set_config_option", json!({"sessionId": session, "configId": option, "value": level}), wait)?;
         }
         if quiet || mode == "plan" {
             server.conn.call("session/set_mode", json!({"sessionId": session, "modeId": "plan"}), wait)?;
@@ -344,13 +355,12 @@ mod tests {
 
     #[test]
     fn kiro_asks_first_unless_yolo() {
-        let autopilot = |mode| settings_for("auto", mode, "low").into_iter().find(|s| s.0 == "autopilot").unwrap().1;
+        let autopilot = |mode| settings_for("auto", mode).into_iter().find(|s| s.0 == "autopilot").unwrap().1;
         assert_eq!(autopilot("yolo"), "on");
         for mode in ["default", "acceptEdits", "auto", "plan"] {
             assert_eq!(autopilot(mode), "off");
         }
-        assert!(settings_for("auto", "default", "none").iter().all(|s| s.0 != "effortLevel"));
-        assert!(settings_for("auto", "default", "low").contains(&("contentCollection", "disabled".to_string())));
+        assert!(settings_for("auto", "default").contains(&("contentCollection", "disabled".to_string())));
     }
 
     #[test]

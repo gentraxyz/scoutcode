@@ -144,7 +144,7 @@ pub fn sign_in(cancel: Arc<AtomicBool>, send: impl Fn(Update) + Send + 'static) 
                     return Ok(());
                 }
                 let method = browser_sign_in(&server.hello).ok_or("Mistral Vibe didn't offer a sign-in through the browser.")?;
-                server.authenticate(&method, &cancel)?;
+                server.authenticate(&method, &cancel, &|url| send(Update::Page(url)))?;
                 if authenticated(&server, &cwd) { Ok(()) } else { Err("Mistral Vibe didn't accept the sign-in. Try again.".to_string()) }
             })();
             server.stop();
@@ -171,7 +171,7 @@ pub fn list_models() -> Result<Vec<(String, String)>, String> {
 pub fn start(model: &str, cwd: &str, mode: &str, effort: &str, prompt: String, images: Vec<(String, String)>, quiet: bool) -> Result<Run, String> {
     let (tx, rx) = crate::acp::messages();
     let server = open(Path::new(cwd), tx.clone())?;
-    crate::acp::start_with(server, tx, rx, NAME, model, cwd, mode, effort, prompt, images, quiet)
+    crate::acp::start_with(server, tx, rx, "vibe", NAME, model, cwd, mode, effort, prompt, images, quiet)
 }
 
 /// What Vibe's error means for the user.

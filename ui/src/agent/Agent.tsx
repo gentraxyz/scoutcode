@@ -178,7 +178,8 @@ export function AgentSidebar() {
         {shown === 'agents' ? <SideAgents /> : <SideCode />}
       </div>
       <SidebarFoot apps={shown === 'agents'} />
-      {hasKey && editing && <Editor id={editing} />}
+      {/* New agents can't be made any more (Scout Agents are being deprecated); settings of existing ones still open. */}
+      {hasKey && editing && (editing === 'new' || editing.startsWith('new:') ? <AgentsRetired onClose={() => agentStore.set({ editing: null })} /> : <Editor id={editing} />)}
     </aside>
   );
 }
@@ -930,6 +931,23 @@ const SHAPE_LABEL: Record<string, TranslationKey> = {
   diamond: 'Agent.shape_diamond',
   ghost: 'Agent.shape_ghost',
 };
+
+/**
+ * What every way to make a new agent opens now that Scout Agents are being deprecated: no new agents, move to Muse or
+ * another agent app. The site refuses `create` too (410). Agents people already have keep working. Onboarding's Meet
+ * step says the same (Onboarding.tsx).
+ */
+function AgentsRetired({ onClose }: { onClose: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <Modal onClose={onClose} className="agents-retired">
+      <Avatar shape="circle" color="#e8e8e8" status="idle" size={56} />
+      <h2>{t('Agent.retired_title')}</h2>
+      <p className="dim">{t('Agent.retired_body')}</p>
+      <button type="button" className="button primary" onClick={onClose}>{t('btn_close')}</button>
+    </Modal>
+  );
+}
 
 /**
  * The New agent window (`id` 'new', or 'new:<template>' to open on a template) or an agent's settings. A new agent

@@ -34,8 +34,11 @@ export function createStore<T>(initial: T, morph?: (prev: T, patch: Partial<T>) 
 export type CoreState = { view: View; models: Model[]; items: Item[]; statics: Statics };
 export const core = createStore<CoreState>(null as unknown as CoreState);
 
-/** A tab in the panel: one of its pages, the New Tab page, a sub-agent's work (by its tool item's id) or a background shell. */
+/** A tab in the panel: one of its pages, the New Tab page, a sub-agent's work (by its tool item's id), a background
+ *  shell. */
 export type DockTab = 'terminal' | `terminal:${number}` | 'changes' | 'files' | 'games' | 'social' | 'review' | 'new' | `new:${number}` | `task:${number}` | `shell:${string}`;
+/** A coding agent's own terminal app that can hold a chat (`app` on a chat, AppChat.tsx). */
+export type CliApp = 'freebuff';
 export type SettingsTab = 'appearance' | 'preferences' | 'agents' | 'providers' | 'router' | 'skills' | 'mcp' | 'account' | 'updates' | 'logs';
 
 export const ui = createStore({

@@ -4,9 +4,18 @@ How Scout connects to each outside provider, what it installs, and how to move e
 download is checked against SHA-256 hashes pinned in the source before anything runs, and everything goes in
 `~/.scoutcode/runtime`.
 
-Providers that run their own agent (Claude Code, Codex, Devin, Kiro, Antigravity, Mistral Vibe, CodeBuddy, MiniMax Code, Muse Code, Freebuff, OpenCode and Grok Build) are started one process per turn and spoken
+Providers that run their own agent (Claude Code, Codex, Devin, Kiro, Antigravity, Mistral Vibe, CodeBuddy, MiniMax Code, Muse Code, OpenCode and Grok Build) are started one process per turn and spoken
 to over the [Agent Client Protocol](https://agentclientprotocol.com) (`src/acp.rs`). They bring their own system
 prompt; Scout sends the conversation as text, with the user's saved instructions.
+
+## When the browser doesn't open
+
+Most CLIs open the browser for their own sign-in, and that can fail without a word. So the sign-in's output is read for
+the page it opened: the login command's stdout and stderr (Kiro, Codex, Claude Code, MiniMax Code), or the ACP
+server's stderr while `authenticate` waits (`watch_pages`/`tell_page` in `src/acp.rs`; Devin's own server does the
+same). The last `https://` address seen goes to the window as the sign-in's `url` (`Update::Page`, `SignIn.page`), and
+`BrowserHelp` in `Accounts.tsx` offers "Open the sign-in page" and "Copy link". A CLI that prints nothing gets a hint
+ after 8 seconds to look behind Scout or cancel and try again.
 
 ## Logins already on this PC
 
@@ -23,10 +32,9 @@ provider, then runs its normal sign-in, which finds it. Scout's own login is nev
   isn't looked for), plus `oauthAccount` from `~/.claude.json`. Grok Build: `https://auth.x.ai::…` entries in
   `~/.grok/auth.json`. OpenCode: the `opencode` and `opencode-go` keys of `~/.local/share/opencode/auth.json` (never
   other providers' keys) and console accounts on opencode.ai in its `opencode.db`, which go into Scout's database after
-  Scout's OpenCode creates it. MiniMax Code: the global login in `~/.minimax/auth/prod/en` (not China's). Freebuff:
-  `~/.config/manicode/credentials.json`. `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, `GROK_HOME`, `XDG_DATA_HOME`,
-  `MINIMAX_DATA_DIR` and `FREEBUFF_CONFIG_DIR` move those, as they do for the tools.
-- Kiro (its token in `kiro-cli/data.sqlite3`), Muse Code (`~/.config/muse/auth.json`) and Mistral Vibe (a key in
+  Scout's OpenCode creates it. MiniMax Code: the global login in `~/.minimax/auth/prod/en` (not China's). `CODEX_HOME`, `CLAUDE_CONFIG_DIR`,
+  `GROK_HOME`, `XDG_DATA_HOME` and `MINIMAX_DATA_DIR` move those, as they do for the tools.
+- Kiro (its token in `kiro-cli/data.sqlite3`), Muse Code (`~/.config/muse/auth.json`), and Mistral Vibe (a key in
   `~/.vibe/.env`) already share the PC's login, so nothing is copied: using it just turns them on.
 - Copilot, Devin, CodeBuddy, Antigravity and Hermes aren't looked for: their logins belong to another app's OAuth client,
   or can't be told without running the tool.
@@ -236,52 +244,55 @@ sign-in, and run `SCOUT_HOME=<temp> cargo test -- --ignored live_muse --nocaptur
 
 ## Freebuff
 
-Settings > Providers or the model menu downloads Codebuff's `freebuff` CLI (about 50 MB, 125 MB unpacked, checked
-against the hashes in `src/freebuff.rs`) from codebuff.com to `~/.scoutcode/runtime/freebuff`. It's free, paid for by
-ads, on the user's own Freebuff account. **Freebuff gave Scout written permission for this integration**; without it
-their terms forbid wrappers and automation, so keep that in mind before changing how it's driven.
+Freebuff is CLI-only: Scout doesn't run its models or send it anything. Its terms forbid wrappers and automation, so
+don't add a way for Scout to drive it.
 
-- The CLI has no ACP or print mode, only its terminal UI, so Scout drives that UI: `Scout.exe freebuff-acp <exe>`
-  (`src/freebuff_acp.rs`) is an ACP server of Scout's own. Each prompt starts `freebuff --cwd <project>` in a
-  pseudo-terminal (`portable-pty`, read with `vt100`), waits for its footer (`for history`), and when the footer names
-  another model, picks it in Freebuff's own `/model` picker (Down a row at a time until the cursor is on it, each key
-  after the screen redraws, then Enter). Then it pastes the prompt (a bracketed paste; images go in as file paths) and presses Enter. The
-  answer comes from the chat Freebuff saves, `<home>/projects/<folder name>/chats/<ISO time>/chat-messages.json`,
-  which it rewrites every few seconds while it works: text, reasoning, tool calls (`tool_of` maps its tool names to
-  ACP kinds), helper agents, `write_todos` as the plan, `chat-title.txt` as the title. The turn ends when its reply
-  has `isComplete`. Stopping presses Esc.
-- **It's driven the way a person would use it**, since Freebuff checks for scripted use: one Freebuff at a time per
-  account (a lock file, `scout-turn.lock`; a second would supersede the first or ask to take over), a pause before
-  Enter, and nothing typed character by character. It never confirms a send that spends Freebucks
-  (`Enter: confirm and send`), never takes over a session open elsewhere (`Enter: take over`), retries a refused
-  session start twice, then stops. Only messages the user sends go to it: Scout's own one-off requests (compaction,
-  reviews) are refused on it (`Agent::request`), and so is Plan mode, which it can't keep to. A repository's `.agents`
-  code isn't loaded (its trust question is answered no).
-- Its login, settings and chats are in `~/.scoutcode/runtime/freebuff-home` (`FREEBUFF_CONFIG_DIR`), apart from any
-  other Freebuff on the PC. Sign-in runs `freebuff login`, which prints a page; Scout opens it and waits for the CLI to
-  save `credentials.json`. Sign-out deletes that file. Outside `CODEBUFF_*`, `FREEBUFF_*` and `NEXT_PUBLIC_*`
-  variables are dropped, so an API key or a development server can't take over.
-- Scout never edits Freebuff's own files (`settings.json`, chats); the picker saves the model as it does for anyone.
-  The effort isn't set, so Freebuff's default for the model stands. Its catalog comes from its server behind a device
-  key, and differs a lot from the list built into the binary (the picker shows the built-in one first, then swaps), so
-  Scout reads the models off the picker itself (`freebuff_acp::list_models`: opens `/model`, waits for the screen to
-  stop changing, walks every row, sends nothing) at most once a day, cached in `freebuff-home/scout-models.json`. Models
-  are known by their picker names. A row that names Freebucks, a daily cap, sessions or a plan isn't marked free. The
-  footer can show the built-in name for a moment after start, so a turn waits for it to settle before comparing.
-- **The chat carries on between turns, like Devin's session:** after a clean turn the adapter writes the Freebuff chat
-  id to `freebuff-home/scout-chats/<Scout chat id>`, kept as `Session.cli`; the next turn starts `--continue <id>` and
-  pastes only the new message. Any mismatch (undo, another provider, a failed turn) starts a new Freebuff chat with
-  the conversation as text. Scout doesn't prune or compact a chat on Freebuff.
-- It runs its own tools without asking, in every mode: Scout shows them, but its edits are outside Scout's diffs and
-  undo. It doesn't say its limits anywhere Scout can read.
+- **Open Freebuff** (the model menu's Freebuff tab, or Settings > Providers > Freebuff) opens Codebuff's own
+  `freebuff` terminal UI in a panel tab (`cli:freebuff`): `Terminal::start` with `program: "freebuff"` (`dock.rs`,
+  `freebuff::cli`). The user types to it as in any terminal. It's free, paid for by ads, on the user's own Freebuff
+  account, and it signs in from its own screen.
+- The first open downloads the CLI (about 50 MB, 125 MB unpacked, checked against the hashes in `src/freebuff.rs`)
+  from codebuff.com to `~/.scoutcode/runtime/freebuff`. Its login, settings and chats are in
+  `~/.scoutcode/runtime/freebuff-home` (`FREEBUFF_CONFIG_DIR`), apart from any other Freebuff on the PC. Outside
+  `CODEBUFF_*`, `FREEBUFF_*` and `NEXT_PUBLIC_*` variables are dropped, so an API key or a development server can't
+  take over.
+- **Hide ads in the CLI** (a switch on the same page and in Settings, off by default, localStorage
+  `scout.hideFreebuffAds`) covers Freebuff's ads in that tab with a plain yellow "Ads blocked" box
+  (`src/FreebuffAds.ts` in the UI, drawn over xterm's screen; clicks on it stop there). **Freebuff agreed to this in
+  writing (Dec 2026) on one condition: nothing of ours in the ad's place**, so never put Scout's own promotion, links
+  or anything but the label there. `findAds` finds them from the screen alone, matching
+  `cli/src/components/ad-banner.tsx`: rounded boxes whose first row ends in "Ad" (0.2.38 adds its report button:
+  "Ad [Report 1]", "[Sending… 1]", "[Reported 1]", "[Retry 1]") or starts "Sponsored · " / ends "Sponsored", and the
+  link ad (underlined text, then a dim "Ad"). In 0.2.38 the card is the only display ad. Not covered: the model's own
+  answers, which can recommend Gravity Index services (`gravity_index` tool, paid placements) and draw them as
+  `render_ui` link buttons ("… ↗" in a rounded box, no "Ad" label). The 0.2.38 source commit (npm `gitHead`) isn't
+  public; its minified JS is readable inside `freebuff.exe`. Check it against that file when updating the CLI.
 
 **Updating:** take the version from `npm view freebuff version` and the hashes from `binaryChecksums` in that package's
-`package.json`, and change `VERSION` and `PACKAGES`. Check the screen strings at the top of `freebuff_acp.rs` (and the
-picker's row layout, `focused_row`) against [CodebuffAI/codebuff](https://github.com/CodebuffAI/codebuff)
-`cli/src/components/freebuff-chat-controls.tsx`, `freebuff-model-selector.tsx` and `freebuff/e2e`. Then
-`SCOUT_HOME=<temp> cargo test -- --ignored live_freebuff_install --nocapture`, and `live_freebuff_boot`,
-`live_freebuff_models` and `live_freebuff_pick` (they send nothing). `live_freebuff_turn` sends one real prompt on the
-signed-in account: run it by hand, rarely, with a prompt of your own.
+`package.json`, and change `VERSION` and `PACKAGES` in `src/freebuff.rs`. Check `findAds` against
+[CodebuffAI/codebuff](https://github.com/CodebuffAI/codebuff) `cli/src/components/ad-banner.tsx`.
+
+## Command Code
+
+**Command Code** is an additional provider like Vercel AI Gateway: the user's own API key (the same key its CLI uses,
+made at https://commandcode.ai/settings/keys), sent to its OpenAI-compatible
+[Provider API](https://commandcode.ai/docs/provider) at `https://api.commandcode.ai/provider/v1`. Scout doesn't run
+its CLI or act as one. A saved `provider: "commandcode"` from the old CLI integration moves back to ScoutCode until a
+key is linked (`config.rs`).
+
+- **Billing** ([pricing](https://commandcode.ai/pricing)): the GOAT plan ($10 a month) and higher pay requests from
+  the plan's allowance, per model; Go and accounts without a plan pay from credits.
+- **The model list is public**: `GET /models` says which endpoints serve each model, and `/models?view=client` (the
+  catalog) gives each one's `category`, `minimumPlan`, prices and inputs. `commandcode::listing` keeps models that
+  `/chat/completions` serves and aren't `hidden` (so no Claude models: they only take Anthropic's `/messages`), free
+  ones first, then those GOAT pays for, then the rest, each saying which plan's allowance covers it. A signed-out tab
+  shows the list locked.
+- Neither list checks the key, and linking doesn't either, as for the other additional providers: a bad key fails
+  the first chat with a 401 ("Invalid 'Authorization' header or token.").
+- It says its 5-hour and weekly limits only behind the user's key, so Scout doesn't show them.
+
+**Testing:** `cargo test -- --ignored live_commandcode_catalog --nocapture` reads the real list. A real chat needs a
+key.
 
 ## OpenCode
 
@@ -444,6 +455,23 @@ sends what Gentra does.
 **Updating:** when Agnes AI changes its prices or adds models, change `AGNES_PRICES` here and `AGNES_MODELS` in Gentra.
 
 **Testing:** `cargo test agnes` covers the list and the request. A real chat needs a key: none has been run from Scout yet.
+
+## Vercel AI Gateway
+
+**Vercel AI Gateway** is an additional provider like Google AI Studio: the user's own AI Gateway key, sent to its
+OpenAI-compatible API at `https://ai-gateway.vercel.sh/v1`. Gentra has it too (`vercel` in
+`gentrawebsite/src/lib/providers.ts`).
+
+- **The model list is public** and complete (names, context, modalities, `supported_parameters`, USD-per-token
+  prices as strings), so a signed-out tab shows it locked (`preview_models` in core.rs), and linking checks the key
+  on `GET /credits` instead. `vercel_listing` keeps `type: "language"` models that answer only text and take tools,
+  and leaves out `-batch` ones (batch API only) and ones past `deprecated_at`.
+- **Billing:** list price from the team's AI Gateway Credits; each team gets a monthly free allowance for some models
+  (lower rate limits). The few models priced at 0 show as Free.
+- `reasoning_effort` is taken as an alias of its `reasoning.effort`, so the request is sent as is.
+
+**Testing:** `cargo test vercel` covers the list; `cargo test -- --ignored live_vercel --nocapture` reads the real
+one. A real chat needs a key: none has been run from Scout yet.
 
 ## OVH Cloud
 

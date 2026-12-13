@@ -22,7 +22,8 @@
  *
  * Building needs rustup's x86_64-pc-windows-gnullvm and aarch64-pc-windows-gnullvm targets and llvm-mingw on the PATH,
  * and the GitHub CLI signed in for the Linux and macOS builds. --no-linux and --no-mac leave those out.
- * Publishing needs SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY (the environment, or .env here) and the private signing key:
+ * Publishing makes a GitHub release v<version> in the public mirror (gentraxyz/scoutcode) with the GitHub CLI, so it needs
+ * `gh` signed in with write access there, and the private signing key:
  * ~/.scoutcode/desktop-release-key.pem, or SCOUT_RELEASE_KEY for another path. Keep a backup of that key somewhere
  * safe and out of the repo. Installed apps only accept builds signed with it, so without it they can't be updated.
  */
@@ -33,14 +34,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
-import { createClient } from '@supabase/supabase-js';
 
 /**
- * Where releases live: a public Supabase Storage bucket. latest.json says what's newest and releases.json lists every
- * release's summary and changelog, newest first. The site serves both at /download/*, and its src/lib/desktop.ts has
- * these same names and shapes, so change them together.
+ * Where releases live: GitHub releases in the public mirror (MIRROR_REPO). Each release carries the programs plus
+ * latest.json, which says what it is, and releases.json, every release's summary and changelog, newest first. The
+ * newest published release is GitHub's "latest", so .../releases/latest/download/latest.json always reads the live one.
+ * The site serves both at /download/*, and its src/lib/desktop.ts has these same names and shapes, so change them
+ * together. Until Dec 2026 they were in a Supabase Storage bucket.
  */
-const RELEASE_BUCKET = 'desktop-releases';
 const MANIFEST_PATH = 'latest.json';
 const HISTORY_PATH = 'releases.json';
 /** The keys in `platforms`: Rust's OS and architecture names, which the app looks itself up by. */
@@ -51,6 +52,16 @@ const LINUX_ARM = 'linux-aarch64';
 /** Where the Linux builds are made: the gui-only mirror on GitHub, as a git remote here and as a repo there. */
 const MIRROR_REMOTE = 'scoutcode';
 const MIRROR_REPO = 'gentraxyz/scoutcode';
+const LATEST_BASE = `https://github.com/${MIRROR_REPO}/releases/latest/download`;
+/** Each platform's file name in a release. Windows' start with "ScoutSetup": run under that name, the exe installs itself. */
+const ASSET_NAMES: Record<string, string> = {
+  'windows-x86_64': 'ScoutSetup.exe',
+  'windows-aarch64': 'ScoutSetup-arm64.exe',
+  'linux-x86_64': 'scout-linux-x86_64',
+  'linux-aarch64': 'scout-linux-aarch64',
+  'macos-x86_64': 'scout-macos-x86_64',
+  'macos-aarch64': 'scout-macos-aarch64',
+};
 const MAC_X64 = 'macos-x86_64';
 const MAC_ARM = 'macos-aarch64';
 
@@ -104,8 +115,8 @@ interface DesktopReleaseNote {
 /** The app's folder, wherever this is run from. */
 const GUI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const KEY_FILE = process.env.SCOUT_RELEASE_KEY ?? path.join(os.homedir(), '.scoutcode', 'desktop-release-key.pem');
-/** Supabase's limit per file on the free plan. */
-const MAX_BYTES = 50 * 1024 * 1024;
+/** GitHub's limit per release file is 2 GiB; anything near it is a broken build. */
+const MAX_BYTES = 500 * 1024 * 1024;
 
 /** `machine` is the architecture field in a Windows exe's header. */
 const TARGETS = [
@@ -118,7 +129,7 @@ const TOOLCHAIN_DLLS = ['libunwind.dll', 'libc++.dll', 'libgcc_s', 'libwinpthrea
 interface Built {
   platform: string;
   exe: Buffer;
-  /** Its name in the bucket and in a download. */
+  /** Its name in the build folder (--out). */
   file: string;
 }
 
@@ -230,7 +241,7 @@ function loadBuilds(commit: string): Built[] {
     const file = path.join(GUI, 'target', target, 'release', 'scout-desktop.exe');
     if (!fs.existsSync(file)) fail(`${file} doesn't exist. Run this without --skip-build.`);
     const exe = fs.readFileSync(file);
-    if (exe.length > MAX_BYTES) fail(`${file} is ${exe.length} bytes, over Supabase's limit of ${MAX_BYTES}.`);
+    if (exe.length > MAX_BYTES) fail(`${file} is ${exe.length} bytes, over the limit of ${MAX_BYTES}.`);
     if (exe.readUInt16LE(exe.readUInt32LE(0x3c) + 4) !== machine) fail(`${file} isn't a ${platform} build.`);
     // An exe left over from another commit (as with --skip-build) would be published under the wrong one.
     if (!exe.includes(Buffer.from(commit))) fail(`${file} wasn't built from ${commit}. Run this without --skip-build.`);
@@ -245,7 +256,7 @@ function loadBuilds(commit: string): Built[] {
 
 function gh(args: string[], inherit = false): string {
   const r = spawnSync('gh', args, { cwd: GUI, encoding: 'utf8', stdio: inherit ? 'inherit' : 'pipe' });
-  if (r.error) fail(`the GitHub CLI (gh) is needed for the Linux and macOS builds: ${r.error.message}. Or pass --no-linux --no-mac.`);
+  if (r.error) fail(`the GitHub CLI (gh) is needed to publish and for the Linux and macOS builds: ${r.error.message}`);
   if (r.status !== 0) fail(`gh ${args.join(' ')} failed${inherit ? '' : `: ${r.stderr.trim()}`}`);
   return (r.stdout ?? '').trim();
 }
@@ -286,7 +297,7 @@ function finishRemote(build: RemoteBuild, run: string, commit: string): Built[] 
     const file = path.join(dir, platform, 'scout');
     if (!fs.existsSync(file)) fail(`the ${build.name} run made no ${platform} build.`);
     const exe = fs.readFileSync(file);
-    if (exe.length > MAX_BYTES) fail(`the ${platform} build is ${exe.length} bytes, over Supabase's limit of ${MAX_BYTES}.`);
+    if (exe.length > MAX_BYTES) fail(`the ${platform} build is ${exe.length} bytes, over the limit of ${MAX_BYTES}.`);
     if (!isProgram(exe)) fail(`the ${platform} build isn't a ${platform} program.`);
     if (!exe.includes(Buffer.from(commit))) fail(`the ${platform} build wasn't built as ${commit}.`);
     return { platform, exe, file: 'scout' };
@@ -323,45 +334,49 @@ function withRelease(history: DesktopReleaseNote[], version: string, notes: Note
   return [{ version, ...notes, published }, ...history.filter((r) => r.version !== version)];
 }
 
+/** A JSON file from the live release, or null when there's none (404). */
+async function liveFile<T>(name: string): Promise<T | null> {
+  const res = await fetch(`${LATEST_BASE}/${name}?t=${Date.now()}`, { cache: 'no-store' });
+  if (res.status === 404) return null;
+  if (!res.ok) fail(`could not read the live ${name}: HTTP ${res.status}`);
+  return (await res.json()) as T;
+}
+
 async function publish(version: string, notes: Notes, builds: Built[], key: crypto.KeyObject, commit: string) {
-  loadEnv();
-  const { SUPABASE_URL: url, SUPABASE_SERVICE_ROLE_KEY: secret } = process.env;
-  if (!url || !secret) fail('SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be set (the environment, .env here, or the release environment on GitHub).');
-  const db = createClient(url, secret, { auth: { persistSession: false, autoRefreshToken: false } });
-
-  const { data: bucket } = await db.storage.getBucket(RELEASE_BUCKET);
-  if (!bucket) {
-    const { error } = await db.storage.createBucket(RELEASE_BUCKET, { public: true });
-    if (error) fail(`could not create the ${RELEASE_BUCKET} bucket: ${error.message}`);
+  const tag = `v${version}`;
+  const current = await liveFile<DesktopRelease>(MANIFEST_PATH);
+  if (current && !isNewer(version, current.version)) fail(`${current.version} is already out. Bump the version in Cargo.toml to something higher than that.`);
+  // A draft left by a run that failed halfway is replaced; a published release with this tag is a mistake.
+  const existing = spawnSync('gh', ['release', 'view', tag, '-R', MIRROR_REPO, '--json', 'isDraft', '-q', '.isDraft'], { cwd: GUI, encoding: 'utf8' });
+  if (existing.status === 0) {
+    if (existing.stdout.trim() !== 'true') fail(`${MIRROR_REPO} already has a published release ${tag}. Bump the version in Cargo.toml.`);
+    gh(['release', 'delete', tag, '-R', MIRROR_REPO, '--yes', '--cleanup-tag']);
   }
 
-  const res = await fetch(`${url}/storage/v1/object/public/${RELEASE_BUCKET}/${MANIFEST_PATH}?t=${Date.now()}`);
-  if (res.ok) {
-    const current = (await res.json()) as DesktopRelease;
-    if (!isNewer(version, current.version)) fail(`${current.version} is already out. Bump the version in Cargo.toml to something higher than that.`);
-  }
-
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scout-release-'));
   const platforms: Record<string, DesktopBuild> = {};
-  for (const { platform, exe, file } of builds) {
-    const exePath = `${platform}/${version}/${file}`;
-    console.log(`Uploading ${exePath} (${(exe.length / 1024 / 1024).toFixed(1)} MB)…`);
-    const up = await db.storage.from(RELEASE_BUCKET).upload(exePath, exe, { upsert: true, contentType: 'application/octet-stream', cacheControl: '31536000' });
-    if (up.error) fail(`upload failed: ${up.error.message}`);
-    platforms[platform] = describe(platform, version, db.storage.from(RELEASE_BUCKET).getPublicUrl(exePath).data.publicUrl, exe, key, commit);
+  const files: string[] = [];
+  for (const { platform, exe } of builds) {
+    const name = ASSET_NAMES[platform] ?? fail(`no file name for ${platform} in ASSET_NAMES`);
+    fs.writeFileSync(path.join(dir, name), exe);
+    files.push(path.join(dir, name));
+    platforms[platform] = describe(platform, version, `https://github.com/${MIRROR_REPO}/releases/download/${tag}/${name}`, exe, key, commit);
   }
-
   const published = new Date().toISOString();
-  // Before latest.json, so an app that just updated finds the notes for the version it updated to.
-  const old = await fetch(`${url}/storage/v1/object/public/${RELEASE_BUCKET}/${HISTORY_PATH}?t=${Date.now()}`);
-  const history: DesktopReleaseNote[] = old.ok ? await old.json() : [];
-  const hist = await db.storage.from(RELEASE_BUCKET).upload(HISTORY_PATH, JSON.stringify(withRelease(history, version, notes, published), null, 2), { upsert: true, contentType: 'application/json', cacheControl: '60' });
-  if (hist.error) fail(`could not publish ${HISTORY_PATH}: ${hist.error.message}`);
+  const history = (await liveFile<DesktopReleaseNote[]>(HISTORY_PATH)) ?? [];
+  for (const [name, body] of [[HISTORY_PATH, withRelease(history, version, notes, published)], [MANIFEST_PATH, manifest(version, notes, published, platforms)]] as const) {
+    fs.writeFileSync(path.join(dir, name), JSON.stringify(body, null, 2));
+    files.push(path.join(dir, name));
+  }
+  const notesFile = path.join(dir, 'notes.md');
+  fs.writeFileSync(notesFile, [notes.summary, notes.changelog].filter(Boolean).join('\n\n') || `Scout ${version}`);
 
-  // Last, so nobody is pointed at a file that isn't there yet.
-  const body = manifest(version, notes, published, platforms);
-  const man = await db.storage.from(RELEASE_BUCKET).upload(MANIFEST_PATH, JSON.stringify(body, null, 2), { upsert: true, contentType: 'application/json', cacheControl: '60' });
-  if (man.error) fail(`could not publish ${MANIFEST_PATH}: ${man.error.message}`);
-  console.log(`Published Scout ${version}. Installed apps pick it up within 6 hours, or at their next start.`);
+  // As a draft first, so nobody is pointed at a release whose files aren't all there; publishing makes it "latest".
+  console.log(`Uploading ${files.length} files to ${MIRROR_REPO} release ${tag}…`);
+  gh(['release', 'create', tag, ...files, '-R', MIRROR_REPO, '--draft', '--title', `Scout ${version}`, '--notes-file', notesFile], true);
+  gh(['release', 'edit', tag, '-R', MIRROR_REPO, '--draft=false', '--latest'], true);
+  fs.rmSync(dir, { recursive: true, force: true });
+  console.log(`Published Scout ${version}. Installed apps pick it up within 6 hours, or at their next start (the site caches latest.json for a minute).`);
 }
 
 function writeToFolder(out: string, version: string, notes: Notes, urlBase: string, builds: Built[], key: crypto.KeyObject, commit: string) {
@@ -392,7 +407,7 @@ function notesFrom(file: string, version: string): Notes {
 
 /**
  * Whether Cargo.toml's version is newer than the live release, for CI to decide whether to build. It reads the manifest
- * installed apps read (SCOUT_UPDATE_URL overrides it, as in the app), so it needs no keys; publishing checks the bucket
+ * installed apps read (SCOUT_UPDATE_URL overrides it, as in the app), so it needs no keys; publishing checks GitHub
  * itself again. Prints the answer, and adds `version=` and `publish=` to $GITHUB_OUTPUT when that's set.
  */
 async function check() {

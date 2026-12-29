@@ -60,8 +60,9 @@ its SHA-512. npm refuses anything that doesn't match, no install scripts run, an
   `~/.scoutcode/runtime/codex-home` (`CODEX_HOME`) and `~/.scoutcode/runtime/claude-home` (`CLAUDE_CONFIG_DIR`). Every
   `CODEX_*`, `OPENAI_*`, `CLAUDE_*` and `ANTHROPIC_*` variable from outside is dropped, so an API key or another endpoint can't
   take over from the sign-in.
-- **Modes.** Codex: Ask first and Plan run read-only (Plan also turns on its plan collaboration mode), Accept edits runs
-  `workspace-write`, Auto runs its auto review, and Yolo runs with full access. Claude Code: its `default`, `acceptEdits`,
+- **Modes.** Codex: Plan runs read-only (and turns on its plan collaboration mode), Accept edits and Auto run
+  `workspace-write` (Scout's auto review covers commands instead of Codex's own), and Yolo runs with full access.
+  Claude Code: its `default`, `acceptEdits`,
   `plan`, `auto` and `bypassPermissions` modes. A mode the session doesn't offer falls back to asking (Claude Code) or stops the
   turn (Codex), never to more access.
 - **A project's own Claude Code code stays off.** Each session is made with `settingSources: []` and `strictMcpConfig`, so a
@@ -227,7 +228,7 @@ It's paid: it works in the user's own Meta account, on a Muse Code subscription 
   out, so sign-out runs `muse logout`. A `META_API_KEY` in the environment wins over the login, as in the CLI.
 - Outside `MUSE_*` variables are dropped (`MUSE_EXPERIMENTAL_SDK_ENABLED=off` would turn `muse acp` off) and
   `MUSE_EXPERIMENTAL_ACP=on` is set, as the registry does. `muse acp` is experimental and can change in any release.
-- **Its modes are approval modes only:** Yolo runs `allowAll`, Auto `onRequest`, Ask first and Accept edits
+- **Its modes are approval modes only:** Yolo runs `allowAll`, Auto `onRequest`, Accept edits
   `promptUnmatched` (its default), and Plan and one-off answers `denyUnmatched`, since it has no plan or read-only mode.
 - It runs its own tools, so Scout shows them and answers what it asks permission for, but its edits are outside Scout's
   diffs and undo. A project's own skills and rules don't load (no `--trust-workspace`).
@@ -267,6 +268,17 @@ don't add a way for Scout to drive it.
   answers, which can recommend Gravity Index services (`gravity_index` tool, paid placements) and draw them as
   `render_ui` link buttons ("… ↗" in a rounded box, no "Ad" label). The 0.2.38 source commit (npm `gitHead`) isn't
   public; its minified JS is readable inside `freebuff.exe`. Check it against that file when updating the CLI.
+- **Freebuff UI** (a switch next to it, off by default, localStorage `scout.freebuffUi`; `src/FreebuffUi.tsx`): in a
+  Freebuff chat, Scout shows the conversation in its own look over the upper part of Freebuff's screen. It's read from
+  Freebuff's saved `chat-messages.json` (`freebuff::history`, Tauri command `freebuff_history`, asked every 1.5 s;
+  Freebuff saves at each step of a turn, so an answer appears step by step, not word by word). Freebuff's prompt area
+  is left as it is: `promptTop` finds the lowest rounded box that starts in column 0 (the input) and keeps the ad card
+  on top of it and the lines under it, so the user still types in Freebuff's own box and the ad stays on screen (or
+  its "Ads blocked" box). Scout only reads and draws; it sends Freebuff nothing. Nothing is covered on the start
+  screen (no messages yet) or when there's no prompt box (the login). The terminal button on the chat uncovers
+  Freebuff's whole screen, for anything it shows above its box (menus, questions). `render_ui` link buttons stay, as
+  links; `suggest_followups` are left out, since pressing one would send a prompt. Check `promptTop` and the block
+  types in `shown_message` against the binary when updating the CLI.
 
 **Updating:** take the version from `npm view freebuff version` and the hashes from `binaryChecksums` in that package's
 `package.json`, and change `VERSION` and `PACKAGES` in `src/freebuff.rs`. Check `findAds` against
@@ -472,6 +484,38 @@ OpenAI-compatible API at `https://ai-gateway.vercel.sh/v1`. Gentra has it too (`
 
 **Testing:** `cargo test vercel` covers the list; `cargo test -- --ignored live_vercel --nocapture` reads the real
 one. A real chat needs a key: none has been run from Scout yet.
+
+## Groq
+
+**Groq** is an additional provider like Google AI Studio: the user's own key from console.groq.com, sent to its
+OpenAI-compatible API at `https://api.groq.com/openai/v1`. Gentra has it too (`groq` in
+`gentrawebsite/src/lib/providers.ts`).
+
+- **The model list needs the key** and has ids and `context_window`, but no prices, so no model shows one and none is
+  called free (the free plan's limits are per account, not per model). `groq_listing` leaves out inactive models,
+  speech models and the "compound" systems, which run Groq's own tools instead of Scout's, and marks the Llama 4
+  models as taking images.
+- **`reasoning_effort`** is only taken by Groq's reasoning models (Qwen 3.x, GPT-OSS), and Gentra strips it for the
+  rest. Scout sends none to additional providers (`efforts::levels`), so nothing is stripped here.
+
+**Testing:** `cargo test groq` covers reading the list. A real chat needs a key: none has been run from Scout yet.
+
+## InferencePort AI
+
+**InferencePort AI** is an additional provider like Vercel AI Gateway: the user's own key (`ipa_live_…`, from
+console.inferenceport.ai), sent to its OpenAI-compatible API at `https://api.inferenceport.ai/v1`. Gentra has it too
+(`inferenceport` in `gentrawebsite/src/lib/providers.ts`).
+
+- **The model list is public** and complete (names, descriptions, context, modalities, `supported_features`,
+  USD-per-token prices as strings), so a signed-out tab shows it locked (`preview_models` in core.rs), and linking
+  checks the key on `GET /me` instead. `inferenceport_listing` keeps models that answer only text, bill per output
+  token (the transcription ones don't) and take tools, and leaves out ones with `is_ready: false`. Unlike Gentra, it
+  keeps chat models that also take audio in.
+- **Billing:** every model is billed per token from prepaid credits; nothing is free, so the provider is marked Paid
+  (`providerStatus` in `ui/src/Accounts.tsx`).
+
+**Testing:** `cargo test inferenceport` covers the list; `cargo test -- --ignored live_inferenceport --nocapture`
+reads the real one. A real chat needs a key: none has been run from Scout yet.
 
 ## OVH Cloud
 

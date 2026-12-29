@@ -76,7 +76,7 @@ export const SessionRow = memo(function SessionRow({ s, current, project, dnd }:
           {(close) => (
             <>
               {/* The chat Scout is working in stays until it's done. */}
-              <MenuItem disabled={s.running} onClick={() => { close(); ui.set({ deleting: { id: s.id, title: s.title } }); }}>{t('Sidebar.delete')}</MenuItem>
+              <MenuItem disabled={s.running && !s.app} onClick={() => { close(); ui.set({ deleting: { id: s.id, title: s.title } }); }}>{t('Sidebar.delete')}</MenuItem>
             </>
           )}
         </Popover>

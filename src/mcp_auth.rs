@@ -415,7 +415,8 @@ mod tests {
 
         // No sign-in yet: the link says the server needs one.
         let dir = std::env::temp_dir().join(format!("scout-mcpauth-{}", crate::session::now_ms()));
-        unsafe { std::env::set_var("SCOUT_HOME", &dir) };
+        let _locked = crate::config::lock_home_for_test();
+        let _home = crate::config::TestHome::set(&dir);
         let name = format!("t{}", crate::session::now_ms());
         let cfg = crate::mcp_client::ServerConfig { url: server.clone(), ..Default::default() };
         let err = crate::mcp_client::connect_for_test(&name, &cfg).unwrap_err();

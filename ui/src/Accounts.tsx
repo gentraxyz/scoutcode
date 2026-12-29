@@ -353,7 +353,7 @@ export function letterIcon(name: string): string {
 /** Whether an unlinked provider is Free or Paid. */
 export function providerStatus(id: string): 'Free' | 'Paid' | 'Your own' {
   if (id === CUSTOM_NEW) return 'Your own';
-  return ['claude', 'devin', 'grok', 'deepseek', 'muse', 'commandcode'].includes(id) ? 'Paid' : 'Free';
+  return ['claude', 'devin', 'grok', 'deepseek', 'muse', 'commandcode', 'inferenceport'].includes(id) ? 'Paid' : 'Free';
 }
 
 /** The text shown for a providerStatus() value (which is compared in English in the logic). */

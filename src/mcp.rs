@@ -549,11 +549,9 @@ mod tests {
 
     /// These tests write real sessions, checkpoints and the sessions index into the shared Scout home, so they must
     /// not interleave: in a full parallel run they step on those files and `calls_are_saved...` flakes. One lock
-    /// serializes them. It tolerates poisoning so one failing test can't cascade into the rest.
-    static TEST_LOCK: Mutex<()> = Mutex::new(());
-
+    /// serializes them, shared with the other tests that depend on that home.
     fn lock_for_test() -> std::sync::MutexGuard<'static, ()> {
-        TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+        crate::config::lock_home_for_test()
     }
 
     /// A temp dir no other test (or an earlier run) can share: `now_ms()` alone collides when tests start in the

@@ -333,7 +333,7 @@ function charWidth(font: string) {
 
 /** One shell, in one of the terminal's tabs. Stays mounted while hidden, so its screen survives switching tabs.
  *  With `program`, that coding agent's own terminal app runs instead, without the shell's suggestions. */
-export function TerminalSession({ id, cwd, visible, program, resume, onStart, onExit, onFolder }: { id: number; cwd: string; visible: boolean; program?: CliApp; resume?: string | null; onStart?: () => void; onExit?: () => void; onFolder: (dir: string) => void }) {
+export function TerminalSession({ id, cwd, visible, program, resume, attach, onStart, onExit, onFolder }: { id: number; cwd: string; visible: boolean; program?: CliApp; resume?: string | null; /** Watches the screen while the terminal lives; returns its cleanup. */ attach?: (term: XTerm) => () => void; onStart?: () => void; onExit?: () => void; onFolder: (dir: string) => void }) {
   const { t } = useTranslation();
   const host = useRef<HTMLDivElement>(null);
   const term = useRef<{ xterm: XTerm; fit: FitAddon } | null>(null);
@@ -360,6 +360,7 @@ export function TerminalSession({ id, cwd, visible, program, resume, onStart, on
     fit.fit();
     const detachCaret = attachCaret(xterm);
     const detachAdCover = program === 'freebuff' ? attachAdCover(xterm, () => adLabel.current) : () => {};
+    const detachWatch = attach?.(xterm) ?? (() => {});
     const suggest = program ? { key: () => false, dispose: () => {} } : attachSuggest(xterm, id, cwd, (dir) => calls.current.onFolder(dir));
     // Ctrl+C copies a selection (or interrupts without one) and Ctrl+V pastes.
     xterm.attachCustomKeyEventHandler((e) => {
@@ -418,6 +419,7 @@ export function TerminalSession({ id, cwd, visible, program, resume, onStart, on
       observer.disconnect();
       detachCaret();
       detachAdCover();
+      detachWatch();
       suggest.dispose();
       data.dispose();
       size.dispose();

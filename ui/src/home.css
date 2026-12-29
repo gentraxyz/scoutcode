@@ -27,17 +27,12 @@
 .home-code .footer { padding: 0 8px; opacity: 0.8; transition: opacity var(--med) var(--ease); }
 .home-code .footer:hover, .home-code .footer:focus-within { opacity: 1; }
 
-/* The box: a calmer, softer take on the shared .input-box. The prompt always has its own row with the controls
-   under it (.tall), the corners are rounder, the edge fainter and the shadow wide and diffuse. */
-.home-page .home-prompt .input-box { align-items: center; row-gap: 8px; padding: 14px 10px 10px; border-radius: 24px; }
-.home-page .home-prompt .input-box .prompt { order: -1; flex-basis: 100%; min-height: 48px; padding: 2px 10px; font-size: 15px; line-height: 23px; }
+/* The box: the chat's own .input-box, same shape, size and edge (one pill until the prompt wraps), a touch softer
+   inside until it's focused. */
 .home-page .home-prompt .input-box .prompt::placeholder { color: var(--dim); }
-.home-page .home-prompt .input-box .composer-gap { display: block; flex: 1; }
-.home-page .home-prompt .input-box > .chips { padding: 0 6px 2px; }
 /* Controls: quiet until hovered. */
-.home-page .home-prompt .input-box .chip { height: 30px; padding: 0 10px; color: var(--dim); background: transparent; }
+.home-page .home-prompt .input-box .chip { color: var(--dim); background: transparent; }
 .home-page .home-prompt .input-box .chip:hover:not(:disabled), .home-page .home-prompt .input-box .chip.open { background: var(--hover); color: var(--text); }
-.home-page .home-prompt .input-box .round { width: 32px; height: 32px; }
 .home-page .home-prompt .input-box .round.attach { color: var(--dim); }
 .home-page .home-prompt .input-box .round.attach:hover { background: var(--hover); color: var(--text); }
 .home-page .home-prompt .input-box .round.send:disabled { background: color-mix(in srgb, var(--strong) 7%, transparent); color: var(--faint); }
@@ -47,15 +42,9 @@
 /* The solid look (the glass material keeps its own pane, only the shape above applies). */
 html:not([data-material="glass"]) .home-page .home-prompt .input-box {
   background: color-mix(in srgb, var(--surface) 92%, var(--strong) 2%);
-  border-color: var(--border);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 3%), 0 2px 6px rgb(0 0 0 / 10%), 0 18px 48px -16px rgb(0 0 0 / 40%);
   transition: border-color var(--med) var(--ease), box-shadow var(--slow) var(--ease), background var(--med) var(--ease);
 }
-html:not([data-material="glass"]) .home-page .home-prompt .input-box:focus-within {
-  border-color: var(--border-hi);
-  background: var(--surface);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 3%), 0 0 0 4px color-mix(in srgb, var(--strong) 4%, transparent), 0 2px 6px rgb(0 0 0 / 10%), 0 22px 56px -16px rgb(0 0 0 / 45%);
-}
+html:not([data-material="glass"]) .home-page .home-prompt .input-box:focus-within { background: var(--surface); }
 
 /* The dashboard under the box. */
 .home-head { display: flex; align-items: center; gap: 12px; margin-top: 6px; }

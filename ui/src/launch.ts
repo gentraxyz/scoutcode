@@ -64,10 +64,10 @@ export function playLaunch(from: HTMLElement | null, done: () => void) {
       swap();
       const target = await waitFor(BOX, 1500);
       const width = Math.min(700, vw - 48);
-      const to = target?.getBoundingClientRect() ?? { left: (vw - width) / 2, top: vh / 2 - 56, width, height: 112 };
+      const to = target?.getBoundingClientRect() ?? { left: (vw - width) / 2, top: vh / 2 - 23, width, height: 46 };
       box.classList.add('open');
       veil.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 620, delay: 240, easing: 'ease', fill: 'forwards' });
-      await box.animate([frame(pill, '22px'), frame(to, target ? getComputedStyle(target).borderRadius : '24px')], { duration: 760, easing: OPEN, fill: 'forwards' }).finished;
+      await box.animate([frame(pill, '22px'), frame(to, target ? getComputedStyle(target).borderRadius : '26px')], { duration: 760, easing: OPEN, fill: 'forwards' }).finished;
       // The real box takes over under the ghost, which fades off it with a ring.
       root.classList.remove('launching');
       target?.querySelector<HTMLElement>('textarea, [contenteditable="true"]')?.focus();

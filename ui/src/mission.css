@@ -58,9 +58,6 @@
 
 .mc-crumbs { display: flex; align-items: center; gap: 4px; flex: none; height: 26px; padding: 0 8px 0 14px; font-size: 12px; color: var(--dim); }
 .mc-crumbs .icon { color: var(--faint); margin-right: 4px; }
-.mc-crumb-btn { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 6px; font-size: 11.5px; color: var(--muted); }
-.mc-crumb-btn .icon { color: inherit; margin: 0; }
-.mc-crumb-btn:hover { background: var(--hover); color: var(--strong); }
 
 .mc-code { flex: 1 1 0; min-height: 0; user-select: text; }
 .mc-code .cm-editor { height: 100%; background: var(--bg); }
@@ -176,7 +173,6 @@ button.mc-status-item:hover { background: var(--hover); color: var(--strong); }
 /* Breadcrumbs that open things. */
 .mc-crumb button { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 4px; border-radius: 4px; color: inherit; font-size: inherit; }
 .mc-crumb button:hover { background: var(--hover); color: var(--strong); }
-.mc-crumb-btn.on { color: var(--accent-hi, var(--accent)); }
 
 /* Quick open's hints and the welcome page's recent files. */
 .mc-pal-hints { padding: 0 16px 6px; }
@@ -186,14 +182,10 @@ button.mc-status-item:hover { background: var(--hover); color: var(--strong); }
 .mc-recent-row:hover { background: var(--hover); }
 .mc-welcome { overflow: auto; padding: 20px 0; }
 
-/* The terminal panel, maximized over the editor. */
-.mc-panel.max { flex: 1 1 0; }
-.mc-main:has(> .mc-panel.max) > .mc-editor { display: none; }
 .mc-term-tab .tiny { margin-left: 2px; }
 
 /* Status bar: Scout at work. */
 .mc-status-busy { color: var(--accent-hi, var(--accent)); }
-.mc-status-item.accent { color: var(--accent-hi, var(--accent)); }
 
 /* What's in front, ready to quote to Scout. */
 .mc-agent-context { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 12px 0; }

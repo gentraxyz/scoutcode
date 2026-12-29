@@ -14,8 +14,10 @@ use std::sync::{OnceLock, RwLock};
 /// but only these can be matched across models.
 pub const LADDER: [&str; 7] = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
 
-/// The levels an OpenAI-style `reasoning_effort` takes on ScoutCode, OpenRouter and the like.
+/// The levels an OpenAI-style `reasoning_effort` takes on OpenRouter and the like.
 const API: [&str; 4] = ["none", "low", "medium", "high"];
+/// ScoutCode can't turn reasoning off and stops at medium; Gentra holds its requests to these too (`x-gentra-efforts`).
+const SCOUTCODE: [&str; 2] = ["low", "medium"];
 /// A CLI's guess before its first session: its own default when it's left alone, so none of these needs "none".
 const CLI: [&str; 3] = ["low", "medium", "high"];
 
@@ -83,6 +85,7 @@ pub fn levels(provider: &str, model: &str) -> Vec<Level> {
         // Scout doesn't send one to these (see `Agent::request` and `opencode::start`), and Devin and Copilot have no setting.
         "nvidia" | "opencode" | "devin" | "copilot" => vec![],
         p if p == crate::local::PROVIDER || crate::config::additional_provider(p).is_some() => vec![],
+        "scoutcode" => plain(&SCOUTCODE),
         "kiro" | "antigravity" | "vibe" | "codebuddy" | "minimax" | "muse" | "codex" | "claude" | "grok" => plain(&CLI),
         _ => plain(&API),
     }
@@ -107,6 +110,8 @@ pub fn nearest(want: &str, offered: &[String]) -> Option<String> {
 /// The level the slider shows, and a turn on `model` asks for: the wish, or the nearest one it has.
 pub fn effective(provider: &str, model: &str, want: &str) -> Option<String> {
     let values: Vec<String> = levels(provider, model).into_iter().map(|l| l.value).collect();
+    // A saved "off" wish runs on low there, rather than the model's own default.
+    let want = if provider == "scoutcode" && rank(want) == Some(0) { "low" } else { want };
     nearest(want, &values)
 }
 
@@ -169,6 +174,16 @@ mod tests {
     fn providers_without_effort_have_no_levels() {
         assert!(levels("nvidia", "x").is_empty());
         assert!(levels("opencode", "x").is_empty());
-        assert_eq!(levels("scoutcode", "never-learned-model").len(), 4);
+        assert_eq!(levels("openrouter", "never-learned-model").len(), 4);
+    }
+
+    #[test]
+    fn scoutcode_runs_on_low_or_medium() {
+        assert_eq!(levels("scoutcode", "x").len(), 2);
+        assert_eq!(effective("scoutcode", "x", "none").as_deref(), Some("low"));
+        assert_eq!(effective("scoutcode", "x", "low").as_deref(), Some("low"));
+        assert_eq!(effective("scoutcode", "x", "medium").as_deref(), Some("medium"));
+        assert_eq!(effective("scoutcode", "x", "high").as_deref(), Some("medium"));
+        assert_eq!(effective("scoutcode", "x", "max").as_deref(), Some("medium"));
     }
 }

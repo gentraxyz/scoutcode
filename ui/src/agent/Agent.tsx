@@ -6,6 +6,7 @@ import { memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent 
 import { invoke, openExternal } from '../api';
 import { ui, useUi, useView } from '../store';
 import { t, tOr, useTranslation, type TranslationKey } from '../i18n';
+import { PinyinChip, usePinyin } from '../Pinyin';
 import { Markdown } from '../Transcript';
 import { CodeAgentItem } from './CodeAgent';
 import { byNeed, Row as ChatRow } from './CodeAgentsPanel';
@@ -124,18 +125,24 @@ const setSideView = (v: SideView) => {
 
 /** The left column, in two views picked by the switch at its top (next to New agent): Code (New chat, the Code agent and
  *  the open code chats) or Agents (your agents and the Code agent, nothing else of Code's). Switching turns the column
- *  like a Windows Metro turnstile: to the right into Agents, back to the left into Code. Signed out, there are no
- *  agents, so only the Code view shows, without the switch. At its foot: Connect to Apps (Agents view only), the account menu and the usage
+ *  like a Windows Metro turnstile: to the right into Agents, back to the left into Code. Signed out or with no agents
+ *  yet (new ones can't be made), only the Code view shows, without the switch and New agent. At its foot: Connect to Apps (Agents view only), the account menu and the usage
  *  button (SidebarFoot), which the top bar doesn't show where this column is. */
 export function AgentSidebar() {
   const { t } = useTranslation();
   const { hasKey } = useView('cfg');
   const editing = useAgents((s) => s.editing);
-  const list = useAgents((s) => s.list) ?? [];
+  const loaded = useAgents((s) => s.list);
+  const list = loaded ?? [];
   const max = useAgents((s) => s.max);
   const page = useUi((u) => u.page);
   const picked = useUi((u) => u.sideView);
-  const view: SideView = hasKey ? picked : 'code';
+  const hasAgents = hasKey && list.length > 0;
+  const view: SideView = hasAgents ? picked : 'code';
+  const noAgents = hasKey && !!loaded && loaded.length === 0;
+  useEffect(() => {
+    if (noAgents && page === 'agent') ui.set({ page: 'home' });
+  }, [noAgents, page]);
   // Opening an agent's chat from elsewhere (a notification, Home's dashboard) shows the Agents view, and a code chat or
   // New chat shows Code. Only on a change of page, so the switch can still show the other list over the same page.
   const lastPage = useRef(page);
@@ -168,10 +175,10 @@ export function AgentSidebar() {
     <aside className="agent-list">
       {hasKey && (
         <div className="agent-list-head side-head">
-          <SideSwitch view={view} />
+          {hasAgents && <SideSwitch view={view} />}
           <IconButton icon="mission" tip={t('MissionControl.activity_aria')} size={26} onClick={() => ui.set({ page: 'mission' })} />
           <span className="grow" />
-          <IconButton icon="plus" tip={list.length >= max ? t('Agent.max_agents', { n: max }) : t('Agent.new_agent')} size={26} disabled={list.length >= max} onClick={() => { setSideView('agents'); agentStore.set({ editing: 'new' }); }} />
+          {hasAgents && <IconButton icon="plus" tip={list.length >= max ? t('Agent.max_agents', { n: max }) : t('Agent.new_agent')} size={26} disabled={list.length >= max} onClick={() => { setSideView('agents'); agentStore.set({ editing: 'new' }); }} />}
         </div>
       )}
       <div className={`side-turn ${turn}`} onAnimationEnd={(e) => e.target === e.currentTarget && turn.startsWith('turn-in') && setTurn('')}>
@@ -875,7 +882,9 @@ function AgentComposer({ agent }: { agent: Agent }) {
     setDropErr(null);
     area.current?.focus();
   };
+  const pinyin = usePinyin(area, text, setText);
   const key = (e: KE<HTMLTextAreaElement>) => {
+    if (pinyin.keyDown(e)) return;
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       send();
@@ -901,6 +910,8 @@ function AgentComposer({ agent }: { agent: Agent }) {
           placeholder={t('Agent.message_placeholder', { name: agent.name })}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={key}
+          onKeyUp={pinyin.keyUp}
+          onBlur={pinyin.blur}
           onPaste={(e) => {
             const pasted = Array.from(e.clipboardData.files);
             if (pasted.length) {
@@ -909,6 +920,8 @@ function AgentComposer({ agent }: { agent: Agent }) {
             }
           }}
         />
+        {pinyin.bar}
+        <PinyinChip />
         <button type="button" className="agent-send" aria-label={t('Agent.send')} disabled={(!text.trim() && !files.length) || blocked} onClick={send}>
           <Icon name="arrowUp" size={16} />
         </button>

@@ -144,7 +144,7 @@ function reportCaret(s: EditorState) {
 
 async function languageFor(path: string): Promise<{ ext: Extension; name: string }> {
   const desc = LanguageDescription.matchFilename(languages, baseName(path));
-  if (!desc) return { ext: [], name: 'Plain Text' };
+  if (!desc) return { ext: [], name: t('MissionControl.plain_text') };
   try {
     return { ext: await desc.load(), name: desc.name };
   } catch {
@@ -201,8 +201,6 @@ function selectionTips(state: EditorState): readonly Tooltip[] {
       };
       add(t('MissionControl.act_ask'), 'ask', t('MissionControl.ask_scout_tip'));
       add(t('MissionControl.act_explain'), 'explain', t('MissionControl.act_explain_tip'));
-      add(t('MissionControl.act_fix'), 'fix', t('MissionControl.act_fix_tip'));
-      add(t('MissionControl.act_tests'), 'tests', t('MissionControl.act_tests_tip'));
       return { dom };
     },
   }];
@@ -643,7 +641,10 @@ function useGit(root: string) {
     return () => window.removeEventListener('focus', f);
   }, []);
   useEffect(() => {
-    if (!root) return mc.set({ git: {}, gitDirs: {} });
+    if (!root) {
+      mc.set({ git: {}, gitDirs: {} });
+      return;
+    }
     let stale = false;
     const timer = setTimeout(() => {
       invoke<Changes>('changes_load', { cwd: root }).then((r) => {
@@ -859,15 +860,15 @@ function Explorer({ root, project }: { root: string; project: string }) {
         <span className="grow ellipsis">{project.toUpperCase()}</span>
         <IconButton icon="plus" tip={t('MissionControl.new_file_tip')} size={22} onClick={() => startCreate(root, false)} />
         <IconButton icon="folderPlus" tip={t('MissionControl.new_folder_tip')} size={22} onClick={() => startCreate(root, true)} />
-        <IconButton icon="eye" tip={t('MissionControl.reveal_active_tip')} size={22} onClick={revealActive} />
-        <IconButton icon="refresh" tip={t('MissionControl.refresh')} size={22} onClick={refreshTree} />
-        <IconButton icon="chevronUp" tip={t('MissionControl.collapse_folders')} size={22} onClick={() => mc.set({ expanded: [] })} />
       </div>
       <div
         className={`mc-scroll ${over ? 'drop' : ''}`}
         onContextMenu={(e) => { if (root && e.target === e.currentTarget) openMenu(e, [
           { label: t('MissionControl.menu_new_file'), icon: 'plus', run: () => startCreate(root, false) },
           { label: t('MissionControl.menu_new_folder'), icon: 'folderPlus', run: () => startCreate(root, true) },
+          'sep',
+          { label: t('MissionControl.refresh'), icon: 'refresh', run: refreshTree },
+          { label: t('MissionControl.collapse_folders'), icon: 'chevronUp', run: () => mc.set({ expanded: [] }) },
           'sep',
           { label: t('MissionControl.menu_reveal_os'), icon: 'folderOpen', run: () => void invoke('reveal', { path: root }) },
           { label: t('MissionControl.menu_open_terminal'), icon: 'terminal', run: () => newTerminal(root) },
@@ -995,9 +996,6 @@ function Search({ root }: { root: string }) {
     <div className="mc-side-body">
       <div className="mc-side-head">
         <span className="grow">{t('MissionControl.search_header')}</span>
-        <IconButton icon="refresh" tip={t('MissionControl.refresh')} size={22} onClick={() => setTick(tick + 1)} />
-        <IconButton icon="chevronUp" tip={t('MissionControl.collapse_all')} size={22} onClick={() => setClosed(new Set(groups.map(([p]) => p)))} />
-        <IconButton icon="close" tip={t('MissionControl.clear_search')} size={22} onClick={() => { setQuery(''); setReplace(''); input.current?.focus(); }} />
       </div>
       <div className="mc-search-wrap">
         <button type="button" className="mc-search-twist" title={t('MissionControl.toggle_replace')} onClick={() => setShowReplace(!showReplace)}>
@@ -1526,10 +1524,7 @@ function TabStrip({ root }: { root: string }) {
 }
 
 function Breadcrumbs({ root }: { root: string }) {
-  const { t } = useTranslation();
   const active = useMc((s) => s.active);
-  const tab = useMc((s) => tabOf(s.active));
-  const wrap = useMc((s) => s.wrap);
   const symbols = useSymbols();
   const line = useSyncExternalStore(caret.subscribe, () => caret.get().line);
   if (!active) return null;
@@ -1550,14 +1545,6 @@ function Breadcrumbs({ root }: { root: string }) {
           <button type="button" onClick={() => mc.set({ palette: 'symbols' })}><SymbolBadge kind={here.kind} />{here.name}</button>
         </span>
       )}
-      <span className="grow" />
-      {tab && !tab.blocked && (
-        <>
-          <button type="button" className="mc-crumb-btn" title={t('MissionControl.ask_scout_tip')} onClick={() => void scoutDo('ask')}><Icon name="sparkle" size={13} />{t('MissionControl.ask_scout')}</button>
-          <button type="button" className={`mc-crumb-btn ${wrap ? 'on' : ''}`} title={t('MissionControl.wrap_tip')} onClick={toggleWrap}>{t('MissionControl.wrap')}</button>
-          {tab.dirty && <button type="button" className="mc-crumb-btn" title={t('MissionControl.save_tip')} onClick={() => void saveTab(tab.path)}>{t('MissionControl.save')}</button>}
-        </>
-      )}
     </div>
   );
 }
@@ -1567,9 +1554,8 @@ function Welcome() {
   const all = useMc((s) => s.recent);
   const recent = useMemo(() => all.filter((p) => !currentRoot || within(p, currentRoot)).slice(0, 6), [all]);
   const keys: [string, string][] = [
-    [t('MissionControl.key_go_file'), 'Ctrl+P'], [t('MissionControl.key_palette'), 'Ctrl+Shift+P'], [t('MissionControl.key_symbol'), 'Ctrl+Shift+O'], [t('MissionControl.key_search'), 'Ctrl+Shift+F'],
-    [t('MissionControl.key_new_file'), 'Ctrl+N'], [t('MissionControl.key_terminal'), 'Ctrl+`'], [t('MissionControl.key_sidebar'), 'Ctrl+B'], [t('MissionControl.key_ask'), 'Ctrl+L'],
-    [t('MissionControl.key_scout_panel'), 'Ctrl+Alt+B'], [t('MissionControl.key_back'), t('MissionControl.key_esc_twice')],
+    [t('MissionControl.key_go_file'), 'Ctrl+P'], [t('MissionControl.key_palette'), 'Ctrl+Shift+P'], [t('MissionControl.key_search'), 'Ctrl+Shift+F'],
+    [t('MissionControl.key_terminal'), 'Ctrl+`'], [t('MissionControl.key_ask'), 'Ctrl+L'], [t('MissionControl.key_back'), t('MissionControl.key_esc_twice')],
   ];
   return (
     <div className="mc-welcome">
@@ -1677,15 +1663,13 @@ function Panel() {
   const term = useMc((s) => s.term);
   const panelHeight = useMc((s) => s.panelHeight);
   const page = useUi((u) => u.page);
-  const [max, setMax] = useState(false);
   if (!terms.length) return null;
   return (
-    <div className={`mc-panel ${max ? 'max' : ''}`} style={{ height: max ? undefined : panelHeight, display: panel ? undefined : 'none' }}>
+    <div className="mc-panel" style={{ height: panelHeight, display: panel ? undefined : 'none' }}>
       <div
         className="mc-panel-resize"
         onMouseDown={(e) => {
           e.preventDefault();
-          setMax(false);
           const start = e.clientY;
           const h = mc.get().panelHeight;
           const move = (m: MouseEvent) => mc.set({ panelHeight: Math.max(100, Math.min(window.innerHeight - 200, h + start - m.clientY)) });
@@ -1707,7 +1691,6 @@ function Panel() {
         </div>
         <span className="grow" />
         <IconButton icon="plus" tip={t('MissionControl.new_terminal_tip')} size={24} onClick={() => newTerminal()} />
-        <IconButton icon={max ? 'restore' : 'maximize'} tip={max ? t('MissionControl.restore_panel') : t('MissionControl.maximize_panel')} size={24} onClick={() => setMax(!max)} />
         <IconButton icon="chevronDown" tip={t('MissionControl.hide_panel_tip')} size={24} onClick={() => mc.set({ panel: false })} />
       </div>
       <div className="mc-panel-body">
@@ -1723,21 +1706,18 @@ function Panel() {
 
 // ---------- status bar ----------
 
-function StatusBar({ project }: { project: string }) {
+function StatusBar() {
   const { t } = useTranslation();
   const tab = useMc((s) => tabOf(s.active));
   const unsaved = useMc((s) => s.tabs.filter((x) => x.dirty).length);
   const error = useMc((s) => s.error);
   const changed = useMc((s) => Object.keys(s.git).length);
-  const autoSave = useMc((s) => s.autoSave);
   const fontSize = useMc((s) => s.fontSize);
   const run = useView('run');
   const agent = useMc((s) => s.agent);
   const c = useSyncExternalStore(caret.subscribe, caret.get);
   return (
     <footer className="mc-status">
-      <button type="button" className="mc-status-item" title={t('MissionControl.status_back_tip')} onClick={() => ui.set({ page: 'home' })}><Icon name="code" size={12} />{t('MissionControl.status_agents')}</button>
-      <span className="mc-status-item"><Icon name="folder" size={12} />{project}</span>
       {changed > 0 && <button type="button" className="mc-status-item" title={t('MissionControl.scm_tip')} onClick={() => mc.set({ side: 'scm' })}><Icon name="changes" size={12} />{changed}</button>}
       {unsaved > 0 && <button type="button" className="mc-status-item" title={t('MissionControl.save_all_tip')} onClick={() => void saveAll()}>{t('MissionControl.unsaved_count', { n: unsaved })}</button>}
       {run?.running && (
@@ -1750,15 +1730,11 @@ function StatusBar({ project }: { project: string }) {
       {tab && !tab.blocked && (
         <>
           <button type="button" className="mc-status-item" title={t('MissionControl.cmd_go_to_line')} onClick={() => mc.set({ palette: 'line' })}>{t('MissionControl.ln_col', { line: c.line, col: c.col })}{c.selected ? t('MissionControl.selected', { n: c.selected }) : ''}</button>
-          <span className="mc-status-item">{t('MissionControl.lines', { n: c.lines })}</span>
           {fontSize !== 13 && <button type="button" className="mc-status-item" title={t('MissionControl.cmd_zoom_reset')} onClick={() => zoom(0)}>{Math.round((fontSize / 13) * 100)}%</button>}
-          <button type="button" className={`mc-status-item ${autoSave ? 'accent' : ''}`} title={t('MissionControl.cmd_auto_save')} onClick={() => mc.set({ autoSave: !autoSave })}>{autoSave ? t('MissionControl.auto_save_on') : t('MissionControl.auto_save_off')}</button>
-          <span className="mc-status-item">UTF-8</span>
           <span className="mc-status-item">{tab.crlf ? 'CRLF' : 'LF'}</span>
           <span className="mc-status-item">{tab.lang}</span>
         </>
       )}
-      <button type="button" className="mc-status-item" title={t('MissionControl.toggle_terminal_tip')} onClick={toggleTerminal}><Icon name="terminal" size={12} /></button>
     </footer>
   );
 }
@@ -1779,7 +1755,6 @@ function AgentPanel() {
         <span className="mc-agent-title ellipsis grow" title={title}>{t('MissionControl.scout_header')}{title ? <span className="mc-agent-chat"> · {title}</span> : null}</span>
         <IconButton icon="plus" tip={t('MissionControl.new_chat_tip')} size={22} onClick={() => { act('newChat'); requestAnimationFrame(focusComposer); }} />
         <IconButton icon="maximize" tip={t('MissionControl.open_in_code')} size={22} onClick={() => ui.set({ page: 'chat' })} />
-        <IconButton icon="close" tip={t('MissionControl.hide_tip')} size={22} onClick={() => mc.set({ agent: false })} />
       </div>
       <div className="mc-agent-chat-body chat">
         <Transcript />
@@ -1956,7 +1931,7 @@ export function MissionControl() {
         </div>
         {agent && page === 'mission' && <AgentPanel />}
       </div>
-      <StatusBar project={project} />
+      <StatusBar />
       {palette && <Palette key={palette} root={root} />}
       <ContextMenu />
       <ConfirmDialog />

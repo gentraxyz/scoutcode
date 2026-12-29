@@ -874,6 +874,7 @@ export function Transcript() {
   const findOpen = useUi((u) => u.findOpen);
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+  const lastTop = useRef(0);
   const [hit, setHit] = useState<number | null>(null);
   const chatEpoch = useView('chat').epoch;
   const [retryTarget, setRetryTarget] = useState<{ at: number; text: string } | null>(null);
@@ -991,7 +992,12 @@ export function Transcript() {
       {findOpen && <FindBar items={core.get().items} onHit={setHit} />}
       <div className="transcript" ref={scroller} onScroll={(e) => {
         const el = e.currentTarget;
-        stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+        const prev = lastTop.current;
+        lastTop.current = el.scrollTop;
+        // Following stops when the reader scrolls up away from the bottom, and resumes near it; jumps the app makes
+        // itself (following, loading older, a search hit) don't count as the reader scrolling.
+        if (el.scrollHeight - el.scrollTop - el.clientHeight < 60) stick.current = true;
+        else if (el.scrollTop < prev) stick.current = false;
         if (el.scrollTop < 400) loadOlder();
       }}>
         <div className="column">{rows}{running && <WorkingIndicator />}</div>

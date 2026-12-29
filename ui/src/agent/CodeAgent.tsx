@@ -9,6 +9,7 @@ import { ModelChip } from '../ModelMenu';
 import { Markdown } from '../Transcript';
 import { WorkingOn } from '../WorkingOn';
 import { useTranslation } from '../i18n';
+import { PinyinChip, usePinyin } from '../Pinyin';
 import { ui, useView } from '../store';
 import { Icon, IconButton } from '../widgets';
 import { ErrorText, isNetworkError } from '../Offline';
@@ -212,7 +213,9 @@ function CodeComposer({ signedIn, busy }: { signedIn: boolean; busy: boolean }) 
     setText('');
     area.current?.focus();
   };
+  const pinyin = usePinyin(area, text, setText);
   const key = (e: KE<HTMLTextAreaElement>) => {
+    if (pinyin.keyDown(e)) return;
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       send();
@@ -235,7 +238,10 @@ function CodeComposer({ signedIn, busy }: { signedIn: boolean; busy: boolean }) 
           placeholder={busy ? t('CodeAgent.placeholder_busy') : t('CodeAgent.placeholder')}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={key}
+          onKeyUp={pinyin.keyUp}
+          onBlur={pinyin.blur}
         />
+        {pinyin.bar}
         <button type="button" className="agent-send" aria-label={t('CodeAgent.send')} disabled={!text.trim() || !signedIn} onClick={send}>
           <Icon name="arrowUp" size={16} />
         </button>
@@ -245,6 +251,7 @@ function CodeComposer({ signedIn, busy }: { signedIn: boolean; busy: boolean }) 
         <WorkingOn />
         <ModelChip code />
         <ComposerSettings />
+        <PinyinChip />
       </div>
     </div>
   );

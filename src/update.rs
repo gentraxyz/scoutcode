@@ -28,7 +28,7 @@ const MANIFEST_URL: &str = "https://scoutcode.dev/download/latest.json";
 /// The public half of the release signing key.
 const PUBLIC_KEY: &str = "FkAxNq1jjgh/jX3njTG6VaAYarAfh9vnOhemGeXcZ7I=";
 const FIRST_CHECK_AFTER: Duration = Duration::from_secs(5);
-const CHECK_EVERY: Duration = Duration::from_secs(30);
+const CHECK_EVERY: Duration = Duration::from_secs(3 * 60 * 60);
 const MANIFEST_TIMEOUT: Duration = Duration::from_secs(20);
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 

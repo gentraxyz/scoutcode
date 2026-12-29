@@ -1,9 +1,10 @@
-// Experimental: games to play while Scout works (2048, chess, Flappy Scout, Scout Dash and Snake), in a card the user drags anywhere or a tab in
+// Experimental: games to play while Scout works (2048, chess, Flappy Scout, Scout Dash, Snake and Provider Hop), in a card the user drags anywhere or a tab in
 // the panel. Opening the games asks which one to play; every game keeps its own progress.
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { act, type Games } from './api';
 import { Chess, ChessPiece } from './Chess';
 import { FlappyIcon, FlappyScout } from './FlappyScout';
+import { HopIcon, ProviderHop } from './ProviderHop';
 import { DashIcon, ScoutDash } from './ScoutDash';
 import { Snake, SnakeIcon } from './Snake';
 import { t, useTranslation, type TranslationKey } from './i18n';
@@ -215,13 +216,14 @@ function Game2048({ onEscape, autoFocus }: { onEscape: () => void; autoFocus: bo
 
 // ---------- picking a game ----------
 
-type GameId = '2048' | 'chess' | 'flappy' | 'dash' | 'snake';
+type GameId = '2048' | 'chess' | 'flappy' | 'dash' | 'snake' | 'hop';
 const GAMES: { id: GameId; name: TranslationKey; sub: TranslationKey; art: ReactNode }[] = [
   { id: '2048', name: 'Games.name_2048', sub: 'Games.sub_2048', art: '2048' },
   { id: 'chess', name: 'Games.name_chess', sub: 'Games.sub_chess', art: <ChessPiece piece="wn" /> },
   { id: 'flappy', name: 'Games.name_flappy', sub: 'Games.sub_flappy', art: <FlappyIcon /> },
   { id: 'dash', name: 'Games.name_dash', sub: 'Games.sub_dash', art: <DashIcon /> },
   { id: 'snake', name: 'Games.name_snake', sub: 'Games.sub_snake', art: <SnakeIcon /> },
+  { id: 'hop', name: 'Games.name_hop', sub: 'Games.sub_hop', art: <HopIcon /> },
 ];
 
 function GamePicker({ onPick, onEscape, autoFocus }: { onPick: (id: GameId) => void; onEscape: () => void; autoFocus: boolean }) {
@@ -272,6 +274,7 @@ function Play({ id, onEscape, autoFocus }: { id: GameId; onEscape: () => void; a
   if (id === 'flappy') return <FlappyScout onEscape={onEscape} autoFocus={autoFocus} />;
   if (id === 'dash') return <ScoutDash onEscape={onEscape} autoFocus={autoFocus} />;
   if (id === 'snake') return <Snake onEscape={onEscape} autoFocus={autoFocus} />;
+  if (id === 'hop') return <ProviderHop onEscape={onEscape} autoFocus={autoFocus} />;
   return <Game2048 onEscape={onEscape} autoFocus={autoFocus} />;
 }
 

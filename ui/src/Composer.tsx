@@ -8,6 +8,7 @@ import { WorkingOn } from './WorkingOn';
 import { openDockTab, useShells } from './DockTabs';
 import { CODE_MAX_PROMPT_CHARS, lengthNote } from './limits';
 import { useTranslation, type TranslationKey } from './i18n';
+import { PinyinChip, PinyinOffer, usePinyin } from './Pinyin';
 
 /** How far a ScoutCode model on Modal has got starting, from the status line api::modal_status_line writes, or null. */
 const modalProgress = (status: string): number | null => {
@@ -112,7 +113,7 @@ export function PermissionBody({ p, onAnswer, link }: { p: Permission; onAnswer:
           onChange={(e) => setFeedback(e.target.value)}
           // In here Enter denies with what was typed, and Ctrl+Enter must not allow by accident.
           onKeyDown={(e) => {
-            if (e.key !== 'Enter' || e.shiftKey || e.altKey) return;
+            if (e.key !== 'Enter' || e.shiftKey || e.altKey || e.nativeEvent.isComposing || e.keyCode === 229) return;
             e.preventDefault();
             e.stopPropagation();
             e.nativeEvent.stopImmediatePropagation();
@@ -413,7 +414,13 @@ function InputBox() {
     setMention(null);
   };
 
-  const onKey = (e: React.KeyboardEvent) => {
+  const pinyin = usePinyin(box, input, (text) => { historyPos.current = null; ui.set({ input: text }); });
+
+  const onKey = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    // An input method (Pinyin, kana, Hangul…) is picking a word: Enter and the arrows are its own. 229 covers WebKit,
+    // which reports the Enter that confirms a word as no longer composing.
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+    if (pinyin.keyDown(e)) return;
     if (commands.length > 0) {
       if (e.key === 'ArrowDown') { e.preventDefault(); return setPick((pick + 1) % commands.length); }
       if (e.key === 'ArrowUp') { e.preventDefault(); return setPick((pick + commands.length - 1) % commands.length); }
@@ -502,9 +509,10 @@ function InputBox() {
         onKeyDown={onKey}
         onPaste={onPaste}
         onClick={updateMention}
-        onKeyUp={(e) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End') updateMention(); }}
-        onBlur={() => setTimeout(() => setMention(null), 150)}
+        onKeyUp={(e) => { pinyin.keyUp(e); if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End') updateMention(); }}
+        onBlur={() => { pinyin.blur(); setTimeout(() => setMention(null), 150); }}
       />
+      {pinyin.bar}
       {note && <div className={`tiny pad-x prompt-limit ${note.over ? 'red' : 'dim'}`} role={note.over ? 'alert' : undefined}>{note.text}</div>}
       {commands.length > 0 && (
         <div className="mention-menu">
@@ -533,6 +541,7 @@ function InputBox() {
       <div className="row composer-controls">
         <button type="button" className="round attach" title={t('Composer.attach_tip')} aria-label={t('Composer.attach')} onClick={() => ui.set({ pickingFiles: true })}><Icon name="plus" /></button>
         <span className="composer-gap" />
+        <PinyinChip />
         <ModelChip />
         {(ready || !running) && (
           <button type="button" className={`round send ${ready ? 'ready' : ''}`} disabled={!ready} aria-label={t('Composer.send')} title={running ? t('Composer.queue_tip') : undefined} onClick={(e) => send(e.ctrlKey)}><Icon name="arrowUp" /></button>
@@ -629,6 +638,7 @@ export function Composer() {
         <div className="prompt-stack">
           <Shells />
           <Todos />
+          <PinyinOffer />
           <InputBox />
         </div>
         <Footer />

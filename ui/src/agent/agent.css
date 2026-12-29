@@ -199,7 +199,7 @@
 /* ---------- composer ---------- */
 .agent-composer { max-width: 720px; width: 100%; margin: 0 auto; padding: 6px 24px 20px; display: flex; flex-direction: column; gap: 6px; }
 /* Round: a pill while it's one line, softly rounded as it grows. */
-.agent-composer-box { display: flex; align-items: flex-end; gap: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: 26px; padding: 7px; transition: border-color 0.15s; }
+.agent-composer-box { position: relative; display: flex; align-items: flex-end; gap: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: 26px; padding: 7px; transition: border-color 0.15s; }
 .agent-composer-box .icon-button { flex: none; width: 30px; height: 30px; padding: 0; display: grid; place-items: center; border-radius: 50%; }
 .agent-composer-box:focus-within { border-color: var(--focus); }
 .agent-composer-box textarea { flex: 1; resize: none; background: transparent; border: 0; outline: none; color: var(--strong); font: inherit; font-size: 14px; line-height: 18px; padding: 6px 4px; margin: 0; box-sizing: border-box; max-height: 180px; field-sizing: content; min-height: 30px; }
@@ -381,9 +381,6 @@
 .cap-dot.ready { background: var(--green); }
 @keyframes cap-pulse { 50% { opacity: 0.3; } }
 .cap-dot-slot { flex: none; width: 7px; display: flex; align-items: center; justify-content: center; }
-/* A chat held by a coding agent's own terminal app (Freebuff) shows its logo while idle. */
-.cap-dot-slot:has(.cap-app) { width: 14px; }
-.cap-app { width: 14px; height: 14px; border-radius: 3px; }
 .cap-open { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .cap-name { flex: 0 1 auto; min-width: 0; font-size: 13.5px; color: var(--text); }
 .cap-row.asking .cap-name, .cap-row.error .cap-name, .cap-row.working .cap-name, .cap-row.current .cap-name { color: var(--strong); }

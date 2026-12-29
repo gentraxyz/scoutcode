@@ -98,6 +98,11 @@ pub fn civil(secs: u64) -> (i64, u32, u32, u32, u32, u32) {
 }
 
 pub fn save_session(s: &mut Session) {
+    flush_saves();
+    stamp_and_write(s);
+}
+
+fn stamp_and_write(s: &mut Session) {
     if s.messages.is_empty() && s.app.is_none() {
         return;
     }
@@ -110,11 +115,55 @@ pub fn save_session(s: &mut Session) {
         let t: String = first.unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ").chars().take(80).collect();
         s.title = if t.is_empty() { "untitled".into() } else { t };
     }
-    write_session(s);
+    write_now(s);
+}
+
+enum SaveJob {
+    Save(Box<Session>),
+    /// Answered once every save queued before it is on disk.
+    Flush(std::sync::mpsc::Sender<()>),
+}
+
+static SAVER: std::sync::OnceLock<std::sync::mpsc::Sender<SaveJob>> = std::sync::OnceLock::new();
+
+/// Queues the chat to be written on a saver thread, so serializing a long conversation doesn't stall the turn.
+/// Saves are written in the order they're sent. Every direct write (save_session, write_session, delete_session) waits
+/// for the queue first, so a queued save can't land on top of a newer one or bring back a deleted chat.
+pub fn save_session_bg(s: &Session) {
+    let tx = SAVER.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::channel::<SaveJob>();
+        std::thread::spawn(move || {
+            while let Ok(job) = rx.recv() {
+                match job {
+                    SaveJob::Save(mut s) => stamp_and_write(&mut s),
+                    SaveJob::Flush(done) => {
+                        let _ = done.send(());
+                    }
+                }
+            }
+        });
+        tx
+    });
+    let _ = tx.send(SaveJob::Save(Box::new(s.clone())));
+}
+
+/// Waits until every queued background save is written. Nothing to wait for if none was ever queued.
+pub fn flush_saves() {
+    if let Some(tx) = SAVER.get() {
+        let (done, wait) = std::sync::mpsc::channel();
+        if tx.send(SaveJob::Flush(done)).is_ok() {
+            let _ = wait.recv();
+        }
+    }
 }
 
 /// Writes the chat as it is, without stamping it as just used or titling it.
 pub fn write_session(s: &Session) {
+    flush_saves();
+    write_now(s);
+}
+
+fn write_now(s: &Session) {
     if let Ok(text) = serde_json::to_vec(s) {
         let _ = write_safely(&dir().join(format!("{}.json", s.id)), &text);
     }
@@ -125,6 +174,7 @@ pub fn load_session(id: &str) -> Option<Session> {
 }
 
 pub fn delete_session(id: &str) -> std::io::Result<()> {
+    flush_saves();
     let _ = std::fs::remove_file(checkpoints_file(id));
     std::fs::remove_file(dir().join(format!("{id}.json")))
 }

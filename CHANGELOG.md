@@ -4,6 +4,23 @@ Each release has a `## <version>` section, newest first, matching `version` in `
 heading is the one-line summary shown beside "Restart to update"; everything after it is the changelog shown in
 Settings > Updates and in "What's new". A release can't be published without its section.
 
+## 0.4.2
+Groq and InferencePort AI, Scout inside other apps, built-in Pinyin, and a safer, faster agent.
+
+- New providers: add a Groq or InferencePort AI key. You can also add a provider of your own (OpenAI or Anthropic style) straight from the model menu's "Add a provider".
+- Use Scout as an agent in other apps that speak ACP: run `Scout acp`, and pick the model, mode and effort there.
+- Built-in Pinyin typing in every message box when Scout is in Chinese.
+- Freebuff can show its conversation in Scout's own chat view (turn on "Freebuff UI" next to Hide ads). You still type in Freebuff's box.
+- A new game, Provider Hop: jump over your linked providers' logos.
+- The agent now asks before fetching a web page, and "Always" allows that site. Searching file contents no longer looks outside the project or into files that may hold keys.
+- On Linux and macOS your keys are no longer kept in config.json, but in owner-only files.
+- Shell commands return sooner, and a request stuck on rate limits gives up after about two minutes so you can switch provider.
+- ScoutCode models run on Low or Medium effort; a higher setting uses Medium.
+- Mission Control is simpler: the actions that had a shortcut moved to the command palette and right-click menus.
+- Scout checks for updates every few hours instead of every 30 seconds.
+- Fixed: on Linux and macOS, stopping a background command now also stops what it started.
+- Fixed: saving settings from two places at once could lose one of the changes, and an unreadable config.json was overwritten. It's now kept as config.json.bad.
+
 ## 0.4.1
 Vercel AI Gateway and Command Code, one effort setting for every model, and a forecast of how long your limits last.
 

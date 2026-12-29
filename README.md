@@ -5,7 +5,7 @@
 <h1 align="center">Scout Desktop</h1>
 
 <p align="center">
-  A coding agent for Windows that works in your project folder, asks before it changes anything, and lets you undo what it did.
+  A coding agent for Windows that works in your project folder, shows you every change before it happens, and lets you undo what it did.
 </p>
 
 <p align="center">
@@ -23,10 +23,9 @@ computer are Rust, and the window is React in the system's WebView2.
 
 ## Features
 
-- **Asks first, undoes after.** Edits and commands ask in a card with the diff. Choose per action, for the session, or
-  for a command prefix in this project. `/undo` and editing an earlier message put the files back.
-- **Five permission modes.** Ask first, Accept edits, Plan (read-only), Auto (runs edits and commands but holds dangerous
-  ones and edits outside the project for review) and Yolo (never asks). Shift+Tab cycles them.
+- **Four permission modes.** Code (edits freely, asks before commands), Chat (read-only), Auto (asks only about risky
+  actions) and Accept All (never asks). Shift+Tab cycles them. Edits and commands show a card with the diff; choose
+  per action, for the session, or for a command prefix in this project. `/undo` and editing an earlier message put the files back.
 - **Many models and providers.** ScoutCode's own models, plus your Claude Code and Codex plans and your accounts
   with GitHub Copilot, OpenRouter, NVIDIA NIM, Kilo, Nous Portal (Hermes), Devin, Kiro, Antigravity, Mistral Vibe, Tencent CodeBuddy, MiniMax Code, Muse Code, Freebuff, Command Code, OpenCode and Grok Build. See [docs/providers.md](docs/providers.md). Custom
   agents (Settings > Custom agents) route a turn across models you pick, so the next one carries on when one fails.
@@ -64,7 +63,30 @@ Launched from the Start menu, Scout opens the last folder you used (your home fo
 ```powershell
 Scout.exe [folder]                 # open a project; defaults to the current directory
 Scout.exe --resume <session-id>    # reopen a saved chat (ids are file names in ~/.scoutcode/sessions)
+Scout.exe acp [--mode <mode>]      # run as an agent for another app (see below); no window opens
 ```
+
+### Scout in other apps (ACP)
+
+`Scout.exe acp` speaks the [Agent Client Protocol](https://agentclientprotocol.com) over stdin and stdout, so an editor
+or any other ACP client can run Scout's agent in its own window. Point the client at the installed exe. In Zed's
+`settings.json`, for example:
+
+```json
+"agent_servers": {
+  "Scout": { "type": "custom", "command": "C:\\Users\\<you>\\AppData\\Local\\Programs\\Scout\\Scout.exe", "args": ["acp"] }
+}
+```
+
+It uses the providers you linked in Scout, so sign in there first. The client gets:
+
+- The models of every linked provider, Home models and custom agents included, as the `model` setting, plus the
+  permission mode and, where the model has one, the reasoning effort.
+- Permission requests for edits and commands, with the diff, under the mode the chat is in. Chats start in the mode
+  saved in Scout; `--mode plan|acceptEdits|auto|yolo` starts them in another.
+- Scout's saved chats: the client can list, load and resume them, and chats it starts show up in Scout's sidebar.
+
+MCP servers set up in Scout aren't available over ACP yet, and neither are the ones a client passes with a session.
 
 ### Keyboard shortcuts
 
@@ -180,6 +202,7 @@ What's only about drawing, like open menus and drafts, stays in the UI.
 | `src/skills.rs` | Installed skills, uploads and the skills.sh directory |
 | `src/mcp_client.rs` | The user's MCP servers (`src/mcp.rs` is the opposite: Scout's tools for chatbots) |
 | `src/acp.rs` and the provider files | Outside providers; see [docs/providers.md](docs/providers.md) |
+| `src/acp_agent.rs` | The opposite of `acp.rs`: `Scout.exe acp`, Scout as an ACP agent for other apps |
 | `src/update.rs` | Checking for, verifying and installing updates, and installing from `ScoutSetup.exe` |
 | `src/config.rs`, `src/session.rs`, `src/prompt.rs`, `src/oauth.rs`, `src/diff.rs` | Settings, saved chats, the system prompt, browser sign-in and diffs |
 | `ui/src/store.ts`, `ui/src/api.ts` | What Rust last said, and the shapes it says it in |

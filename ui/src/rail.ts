@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from 'react';
+import { t, type TranslationKey } from './i18n';
 
 /** The API-key providers built in (`ADDITIONAL` in config.rs). Each is a provider on the rail like any other. */
-const API_TABS = ['ovh', 'google', 'deepseek', 'cohere', 'experiential', 'cloudflare', 'zai', 'agnes', 'vercel', 'commandcode'] as const;
+const API_TABS = ['ovh', 'google', 'deepseek', 'cohere', 'experiential', 'cloudflare', 'zai', 'agnes', 'vercel', 'commandcode', 'groq', 'inferenceport'] as const;
 /** The API-key providers: the built-in ones, and the user's own (`new_custom_id` in config.rs). */
 export type ApiTab = (typeof API_TABS)[number] | `custom-${string}`;
 
@@ -16,6 +17,7 @@ export const TABS: [Tab, string][] = [
   ['copilot', 'GitHub Copilot'], ['devin', 'Devin'], ['kiro', 'Kiro'], ['antigravity', 'Antigravity'], ['vibe', 'Mistral Vibe'], ['codebuddy', 'CodeBuddy'], ['minimax', 'MiniMax Code'], ['muse', 'Muse Code'], ['freebuff', 'Freebuff'], ['hermes', 'Hermes'], ['local', 'Local models'],
   ['ovh', 'OVH Cloud'], ['google', 'Google AI Studio'], ['deepseek', 'DeepSeek API'], ['cohere', 'Cohere'], ['experiential', 'Experiential Labs'],
   ['cloudflare', 'Cloudflare Workers AI'], ['zai', 'Z.ai API'], ['agnes', 'Agnes AI'], ['vercel', 'Vercel AI Gateway'], ['commandcode', 'Command Code'],
+  ['groq', 'Groq'], ['inferenceport', 'InferencePort AI'],
 ];
 
 /** The user's own providers, which are tabs too. The store sets them whenever the settings change. */
@@ -29,7 +31,11 @@ export const isApiTab = (t: unknown): t is ApiTab => API_TABS.some((id) => id ==
 
 /** Every tab there is: the built-in ones, then the user's own providers. */
 export const allTabs = (): Tab[] => [...TABS.map(([t]) => t), ...custom.map((c) => c.id).filter(isCustomTab)];
-export const tabName = (t: Tab): string => TABS.find(([id]) => id === t)?.[1] ?? custom.find((c) => c.id === t)?.name ?? t;
+const TAB_KEYS: Partial<Record<Tab, TranslationKey>> = { home: 'App.page_home', chatbots: 'ModelMenu.tab_chatbots', local: 'ModelMenu.local_models' };
+export const tabName = (tab: Tab): string => {
+  const key = TAB_KEYS[tab];
+  return key ? t(key) : TABS.find(([id]) => id === tab)?.[1] ?? custom.find((c) => c.id === tab)?.name ?? tab;
+};
 export const isTab = (t: unknown): t is Tab => TABS.some(([id]) => id === t) || isCustomTab(t);
 
 /** What onboarding starts a new user's rail with. They can add or remove the rest there. */

@@ -93,6 +93,7 @@ fn generated<R: Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sy
         mcp_save,
         uncensored_accept,
         preview_models,
+        freebuff_history,
         home_delete,
         tpm_status,
         tpm_verify,
@@ -1100,6 +1101,13 @@ fn mcp_save(core: Shared, form: McpForm) -> Result<(), String> {
 async fn preview_models(core: Shared<'_>, provider: String) -> Result<Vec<Value>, String> {
     let cfg = core.lock().unwrap().scout_cfg();
     tauri::async_runtime::spawn_blocking(move || crate::core::preview_models(&cfg, &provider)).await.map_err(|e| e.to_string())
+}
+
+/// A Freebuff chat's messages, read from the files Freebuff saves, for the Freebuff UI. None when nothing changed since
+/// `known`. Off the main thread, as the file can be large.
+#[tauri::command]
+async fn freebuff_history(cwd: String, id: String, known: u64) -> Option<Value> {
+    tauri::async_runtime::spawn_blocking(move || crate::freebuff::history(&cwd, &id, known)).await.ok().flatten()
 }
 
 /// The account agrees to `version` of the uncensored model terms the popup showed. Off the main thread, as it waits

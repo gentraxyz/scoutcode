@@ -3,7 +3,7 @@ use crate::config::{self, Config};
 use crate::copilot::Msg as CopilotMsg;
 use crate::devin::Msg as DevinMsg;
 use crate::prompt;
-use crate::session::{Session, Totals, save_session};
+use crate::session::{Session, Totals, save_session, save_session_bg};
 use crate::tools::{self, Ctx, Display, EditTool, Permission, Todo, ToolResult};
 use serde_json::{Value, json};
 use std::cell::Cell;
@@ -11,7 +11,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Sender, channel};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 pub struct PermissionRequest {
@@ -245,17 +245,17 @@ const PREFIX_TOOLS: [&str; 17] = ["npm", "npx", "pnpm", "yarn", "bun", "git", "c
 
 /// Commands chained with operators never match an allow rule, so "npm test && rm -rf x" needs its own approval.
 fn has_operators(cmd: &str) -> bool {
-    cmd.contains([';', '&', '|', '`', '<', '>']) || cmd.contains("$(")
+    cmd.contains([';', '&', '|', '`', '<', '>']) || cmd.contains("$(") || cmd.contains('\n') || cmd.contains('\r')
 }
 
-/// The files an edit call writes: its path, or every file an apply_patch names.
-fn edit_targets(args: &Value) -> Vec<String> {
-    if let Some(p) = args.get("path").and_then(Value::as_str) {
-        return vec![p.to_string()];
+/// The files an edit call writes: its path, or every file an apply_patch names. A patch goes through patch::paths, the
+/// same parser the patch runs with, so a header it honours can't slip past a weaker check here (an indented "*** Update
+/// File:", or a stray "path" argument beside the real input).
+fn edit_targets(name: &str, args: &Value) -> Vec<String> {
+    if name == "apply_patch" {
+        return crate::patch::paths(args);
     }
-    let patch = args.get("input").or_else(|| args.get("patch")).and_then(Value::as_str).unwrap_or("");
-    let heads = ["*** Add File: ", "*** Update File: ", "*** Delete File: ", "*** Move to: "];
-    patch.lines().filter_map(|l| heads.iter().find_map(|h| l.strip_prefix(h)).map(|p| p.trim().to_string())).collect()
+    args.get("path").and_then(Value::as_str).map(|p| vec![p.to_string()]).unwrap_or_default()
 }
 
 /// Whether `p` (relative to `cwd` or absolute) is one of the project's own files: inside `cwd` and not in .git.
@@ -303,6 +303,12 @@ const STUB: &str = "[Output cleared to save context";
 const CLI_IDLE_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 /// Sub-agent steps that still show a spinner when it returned: every step is settled once it's over.
 const SUB_STEP_UNFINISHED: &str = "didn't finish";
+
+/// ScoutCode models whose Modal container answered recently, so modal_wait can be skipped until it may have gone cold.
+fn warm_models() -> &'static Mutex<HashMap<String, Instant>> {
+    static WARM: OnceLock<Mutex<HashMap<String, Instant>>> = OnceLock::new();
+    WARM.get_or_init(Default::default)
+}
 
 fn cli_stalled() -> ApiError {
     ApiError { message: format!("The agent stopped responding: nothing for {} minutes, so the turn was ended. Send a message to carry on.", CLI_IDLE_TIMEOUT.as_secs() / 60), status: 0, retry_after: None, aborted: false }
@@ -516,6 +522,8 @@ pub struct Agent {
     pub checkpoints: Vec<Checkpoint>,
     pub todos: Vec<Todo>,
     pub last_prompt_tokens: u64,
+    /// estimate_tokens of the messages at their current length; same-length edits can only shrink the real value.
+    est_tokens: Cell<Option<(usize, u64)>>,
     /// What a refused call is told in plan mode.
     pub read_only_note: &'static str,
     /// The last turn stopped because the ScoutCode account can't pay for its model.
@@ -696,6 +704,7 @@ impl Agent {
             read_files: HashSet::new(),
             todos: vec![],
             last_prompt_tokens: 0,
+            est_tokens: Cell::new(None),
             read_only_note: "Plan mode is read-only. Call present_plan with your plan first.",
             out_of_credit: false,
             before_model: false,
@@ -870,9 +879,13 @@ impl Agent {
         // A ScoutCode model on its own Modal GPUs may be offline: start it and show how far it's got, rather than a
         // request that seems stuck for minutes. Whatever goes wrong here, the request itself gets the server's answer.
         if provider == "scoutcode" {
-            let mut status = |s: String| h.send(Ev::Status(s));
-            if api::modal_wait(&cfgs[0], &model, &self.shared.cancel, &mut status).is_err() && self.cancelled() {
-                return Err(ApiError::aborted());
+            // A model that answered a moment ago has warm GPUs: /modal/start would only be one more round trip.
+            let warm = warm_models().lock().unwrap().get(&model).is_some_and(|t| t.elapsed() < CACHE_TTL);
+            if !warm {
+                let mut status = |s: String| h.send(Ev::Status(s));
+                if api::modal_wait(&cfgs[0], &model, &self.shared.cancel, &mut status).is_err() && self.cancelled() {
+                    return Err(ApiError::aborted());
+                }
             }
         }
         let mut key = 0;
@@ -884,6 +897,8 @@ impl Agent {
         }
         // Only sub-agents and a retried summary are read-only, and neither gets the user's MCP tools.
         let tools = if read_only { self.read_only_specs.clone() } else { self.all_specs() };
+        // Rate-limit waits add up over the attempts: past a couple of minutes spent waiting, another provider is the faster way out.
+        let mut waited = 0u64;
         for attempt in 0.. {
             if !quiet {
                 h.send(Ev::RequestStart);
@@ -913,16 +928,20 @@ impl Agent {
                     Delta::Text(t) => h.send(Ev::Text(t.to_string())),
                     Delta::Reasoning(t) => h.send(Ev::Reasoning(t.to_string())),
                     Delta::Tool { id, name, args } => {
-                        let last = drafts.get(id);
-                        if last.is_some_and(|(_, at)| at.elapsed() < DRAFT_EVERY) {
+                        let key = id.to_string();
+                        if drafts.get(&key).is_some_and(|(_, at)| at.elapsed() < DRAFT_EVERY) {
                             return;
                         }
                         let Some((name, label)) = tools::draft_label(name, args) else { return };
-                        if last.is_some_and(|(l, _)| *l == label || label.is_empty()) {
-                            return;
+                        // The label didn't move: restart the throttle, so a long call's arguments aren't re-read every chunk.
+                        if let Some((l, at)) = drafts.get_mut(&key) {
+                            if *l == label || label.is_empty() {
+                                *at = Instant::now();
+                                return;
+                            }
                         }
-                        drafts.insert(id.to_string(), (label.clone(), Instant::now()));
-                        h.send(Ev::ToolDraft { id: id.to_string(), name, label });
+                        drafts.insert(key.clone(), (label.clone(), Instant::now()));
+                        h.send(Ev::ToolDraft { id: key, name, label });
                     }
                 }
             };
@@ -930,6 +949,9 @@ impl Agent {
             let signed = if provider == "hermes" { crate::hermes::bearer(self.cfg.hermes_key.as_deref()).map(|t| cfgs[key].api_key = Some(t)) } else { Ok(()) };
             match signed.and_then(|()| api::stream_chat(&cfgs[key], req, &mut on, &self.shared.cancel)) {
                 Ok(r) => {
+                    if provider == "scoutcode" {
+                        warm_models().lock().unwrap().insert(model.clone(), Instant::now());
+                    }
                     // The last update of a call may have been skipped, and a call after the first waits for those before it.
                     for c in r.tool_calls.iter().filter(|_| !quiet) {
                         if let Some((name, label)) = tools::draft_label(&c.function.name, &c.function.arguments) {
@@ -977,6 +999,10 @@ impl Agent {
                         return Err(ApiError { message: "Kilo's free models allow 200 requests an hour from your network, and that's used up. Switch provider in the model menu, use a paid model with a Kilo key (Settings > Providers), or try again later.".into(), ..e });
                     }
                     let wait = e.retry_after.unwrap_or(2u64.pow(attempt + 1)).min(60);
+                    if waited + wait > 120 {
+                        return Err(ApiError { message: format!("{} Already waited {}s on rate limits; try again later or switch provider in the model menu.", e.message, waited), ..e });
+                    }
+                    waited += wait;
                     h.send(Ev::Retrying { message: e.message.chars().take(120).collect(), wait, attempt: attempt + 1, max: 4 });
                     let until = Instant::now() + Duration::from_secs(wait);
                     while Instant::now() < until {
@@ -1037,7 +1063,12 @@ impl Agent {
             perm = Permission::Read;
         }
         if perm == Permission::Read || mode == "yolo" {
-            return PermissionAnswer::Allow;
+            // web_fetch is a read, but its URL can carry anything out of the project, so it asks like a command does.
+            // scout:// pages come from web_search on this computer and send nothing anywhere; plan mode only reads.
+            let scout_page = name == "web_fetch" && crate::scout_pages::is_scout_url(args.get("url").and_then(Value::as_str).unwrap_or(""));
+            if !(name == "web_fetch" && !scout_page && mode != "plan" && mode != "yolo") {
+                return PermissionAnswer::Allow;
+            }
         }
         if mode == "plan" {
             return PermissionAnswer::Deny(self.read_only_note.into());
@@ -1045,7 +1076,11 @@ impl Agent {
         let mut reason = None;
         // Accepting edits means the project's own files: a write anywhere else still asks first.
         if perm == Permission::Edit && (mode == "auto" || mode == "acceptEdits") {
-            let targets = if name == "update_memory" { crate::memory::target(&self.session.cwd, args).map(|p| p.to_string_lossy().to_string()).into_iter().collect() } else { edit_targets(args) };
+            let targets = if name == "update_memory" { crate::memory::target(&self.session.cwd, args).map(|p| p.to_string_lossy().to_string()).into_iter().collect() } else { edit_targets(name, args) };
+            // A patch the parser can't read names no files; the run would fail anyway, so don't wave it through.
+            if name == "apply_patch" && targets.is_empty() {
+                return PermissionAnswer::Deny("The patch names no files, so there's nothing to check it against. Send a valid patch.".into());
+            }
             match targets.into_iter().find(|p| !inside_project(&self.session.cwd, p)) {
                 None => return PermissionAnswer::Allow,
                 Some(p) => reason = Some(format!("It writes {p}, outside the project's own files.")),
@@ -1076,6 +1111,16 @@ impl Agent {
                     Ok(None) => return PermissionAnswer::Allow,
                     Ok(Some(r)) => reason = Some(r),
                     Err(e) => reason = Some(format!("The safety check failed ({}), so it needs your OK.", e.message.chars().take(120).collect::<String>())),
+                }
+            }
+        }
+        if name == "web_fetch" {
+            // "Always" allows the site, so the rule is its host.
+            prefix = url::Url::parse(args.get("url").and_then(Value::as_str).unwrap_or("")).ok().and_then(|u| u.host_str().map(str::to_string));
+            if let Some(h) = &prefix {
+                let rules = self.cfg.allow.get(&self.session.cwd).cloned().unwrap_or_default();
+                if rules.iter().any(|r| r == h) {
+                    return PermissionAnswer::Allow;
                 }
             }
         }
@@ -1202,7 +1247,7 @@ impl Agent {
         // Memory edited with the ordinary file tools gets update_memory's check too.
         if tools::permission(name) == Permission::Edit && name != "update_memory" {
             let cwd = &self.session.cwd;
-            if edit_targets(args).iter().any(|p| tools::resolve(cwd, p).is_ok_and(|f| crate::memory::is_memory_file(cwd, &f))) {
+            if edit_targets(name, args).iter().any(|p| tools::resolve(cwd, p).is_ok_and(|f| crate::memory::is_memory_file(cwd, &f))) {
                 if let Some(why) = crate::memory::refuse_args(args) {
                     return ToolResult::err(format!("Not saved. {why}"), "refused");
                 }
@@ -2041,7 +2086,17 @@ impl Agent {
 
     /// Roughly what the next request will send.
     pub fn context_tokens(&self) -> u64 {
-        self.last_prompt_tokens.max(estimate_tokens(&self.session.messages))
+        // Serializing every message for each call adds up; the count only moves when messages are added or compacted.
+        let n = self.session.messages.len();
+        let est = match self.est_tokens.get() {
+            Some((len, t)) if len == n => t,
+            _ => {
+                let t = estimate_tokens(&self.session.messages);
+                self.est_tokens.set(Some((n, t)));
+                t
+            }
+        };
+        self.last_prompt_tokens.max(est)
     }
 
     /// When to compact. A local model's context is small and fixed, so it compacts at three quarters of it.
@@ -2214,6 +2269,7 @@ impl Agent {
         self.session.workspace = None;
         self.sys = None;
         self.last_prompt_tokens = estimate_tokens(&self.session.messages);
+        self.est_tokens.set(Some((self.session.messages.len(), self.last_prompt_tokens)));
         // Turns in the kept tail can still be undone; earlier ones only restore files.
         for cp in &mut self.checkpoints {
             cp.at = if cp.at >= cut { cp.at - cut + 2 } else { usize::MAX };
@@ -2474,7 +2530,6 @@ impl Agent {
             self.thought = r.reasoning.clone();
             self.push_assistant((!r.content.is_empty()).then(|| r.content.clone()), (!calls.is_empty()).then(|| calls.clone()));
             h.send(Ev::AssistantDone);
-            save_session(&mut self.session);
 
             if calls.is_empty() {
                 if r.finish_reason.as_deref() == Some("length") {
@@ -2482,9 +2537,9 @@ impl Agent {
                 }
                 // A message sent just as the answer ended still gets one in this turn.
                 if self.take_steer(h) {
-                    save_session(&mut self.session);
                     continue;
                 }
+                save_session(&mut self.session);
                 return Ok(());
             }
             for (i, c) in calls.iter().enumerate() {
@@ -2501,11 +2556,14 @@ impl Agent {
                 self.session.messages.push(Message::Tool { tool_call_id: c.id.clone(), content: cap_output_to(res.output, max) });
             }
             self.take_steer(h);
-            save_session(&mut self.session);
+            // Mid-turn steps save in the background; the step that ends the turn is on disk before it returns.
             if self.cancelled() {
+                save_session(&mut self.session);
                 return Err(ApiError::aborted());
             }
+            save_session_bg(&self.session);
         }
+        save_session(&mut self.session);
         h.send(Ev::Notice("Stopped after 200 steps. Say \"continue\" to keep going.".into()));
         Ok(())
     }
@@ -2562,8 +2620,40 @@ mod tests {
         // The edit tools take ~ as the home folder, so it is never the project's.
         assert!(!inside_project(cwd, "~/.bashrc"));
         assert!(!inside_project(cwd, ""));
-        let patch = json!({ "input": "*** Begin Patch\n*** Update File: a.rs\n*** Add File: ../b.rs\n*** End Patch" });
-        assert_eq!(edit_targets(&patch), ["a.rs", "../b.rs"]);
+        let patch = json!({ "input": "*** Begin Patch\n*** Update File: a.rs\n@@\n-a\n+b\n*** Add File: ../b.rs\n+x\n*** End Patch" });
+        assert_eq!(edit_targets("apply_patch", &patch), ["a.rs", "../b.rs"]);
+    }
+
+    #[test]
+    fn the_shell_allowlist_catches_every_way_to_chain_commands() {
+        for cmd in ["npm test && rm -rf x", "echo hi; rm x", "cat a | grep b", "echo hi > out", "echo $(whoami)", "echo `id`", "echo hi\ntouch ../outside/x", "echo hi\r\ntouch x"] {
+            assert!(has_operators(cmd), "{cmd:?} chains commands, so no allow rule may match it");
+        }
+        for cmd in ["npm test", "git status", "ls -la", "echo hello world"] {
+            assert!(!has_operators(cmd), "{cmd:?} is a single command");
+        }
+        assert!(is_safe("git status") && is_safe("ls -la") && is_safe("pwd"));
+        assert!(!is_safe("git status; rm -rf /") && !is_safe("npm test"));
+        assert_eq!(command_prefix("npm run build -- --watch"), "npm run build");
+        assert_eq!(command_prefix("cargo test -p gui"), "cargo test");
+        assert_eq!(command_prefix("rm -rf /"), "rm");
+    }
+
+    #[test]
+    fn a_patch_is_checked_by_the_parser_that_runs_it() {
+        // A header indented one space still parses, so the check must see it.
+        let sneaky = json!({ "input": "*** Begin Patch\n *** Update File: ../outside.txt\n@@\n-a\n+b\n*** End Patch" });
+        assert_eq!(edit_targets("apply_patch", &sneaky), ["../outside.txt"]);
+        // A stray "path" argument can't stand in for the patch's real targets.
+        let with_path = json!({ "path": "src/safe.ts", "input": "*** Begin Patch\n*** Delete File: ../secret.txt\n*** End Patch" });
+        assert_eq!(edit_targets("apply_patch", &with_path), ["../secret.txt"]);
+        // A move counts both ends, and a patch that doesn't parse names nothing.
+        let mv = json!({ "input": "*** Begin Patch\n*** Update File: a.txt\n*** Move to: sub/b.txt\n@@\n-x\n+y\n*** End Patch" });
+        assert_eq!(edit_targets("apply_patch", &mv), ["a.txt", "sub/b.txt"]);
+        assert!(edit_targets("apply_patch", &json!({ "input": "not a patch" })).is_empty());
+        assert!(edit_targets("apply_patch", &json!({})).is_empty());
+        // The other edit tools still take their path argument.
+        assert_eq!(edit_targets("write_file", &json!({ "path": "a.txt" })), ["a.txt"]);
     }
 
     /// Runs a real Kiro turn on the CLI's sign-in: `cargo test -- --ignored live_kiro_turns --nocapture`. Checks the models
@@ -2994,6 +3084,8 @@ mod tests {
 
     #[test]
     fn workspace_notes_go_on_the_newest_message_and_survive_pruning() {
+        // The notes carry the user's memory from the Scout home.
+        let _locked = crate::config::lock_home_for_test();
         let dir = std::env::temp_dir().join(format!("scout-workspace-agent-{}", crate::session::now_ms()));
         std::fs::create_dir_all(&dir).unwrap();
         let cwd = dir.to_string_lossy().to_string();

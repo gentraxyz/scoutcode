@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from 'react';
 import { accountLabel, act, invoke, tokens, type AgentRouteStep, type AgentRouter, type HomeModel, type Model, type ModelRef } from './api';
-import { AdditionalEntry, KeyNote, statusLabel, AGENT_ONLY_NOTE, BrowserEntry, FREEBUFF_NOTE, GrokEntry, GUEST_NOTE, GuestEntry, HERMES_WARNING, HermesKeyEntry, KeyField, logo, NvidiaEntry, OPENCODE_WARNING, providerStatus, SetupSquares, SignInEntry } from './Accounts';
+import { AdditionalEntry, KeyNote, statusLabel, AGENT_ONLY_NOTE, CUSTOM_NEW, CUSTOM_NOTE, CustomProviderForm, BrowserEntry, FREEBUFF_NOTE, GrokEntry, GUEST_NOTE, GuestEntry, HERMES_WARNING, HermesKeyEntry, KeyField, logo, NvidiaEntry, OPENCODE_WARNING, providerStatus, SetupSquares, SignInEntry } from './Accounts';
 import { ChatbotPage, CHATBOT_ONLY_PAGES, isBotPage } from './Chatbots';
 import { openCli } from './DockTabs';
 import { setHideFreebuffAds, useHideFreebuffAds } from './FreebuffAds';
+import { setFreebuffUi, useFreebuffUi } from './FreebuffUi';
 import { LocalSetup } from './Local';
 import { homeIcon, makerLogo, makerOf, MAKERS, NO_ICON, suggestIcons, type Maker } from './makers';
 import { createPortal } from 'react-dom';
@@ -469,6 +470,7 @@ function AgentOnlyNote({ tab, onOpen }: { tab: Tab; onOpen?: () => void }) {
 function FreebuffPage({ close }: { close: () => void }) {
   const { t } = useTranslation();
   const hideAds = useHideFreebuffAds();
+  const ownUi = useFreebuffUi();
   return (
     <div className="card-note stack">
       <div className="small dim">{t(FREEBUFF_NOTE)}</div>
@@ -481,6 +483,13 @@ function FreebuffPage({ close }: { close: () => void }) {
           <div className="tiny dim">{t('Accounts.hide_cli_ads_sub')}</div>
         </div>
         <Switch label={t('Accounts.hide_cli_ads')} on={hideAds} onChange={setHideFreebuffAds} />
+      </div>
+      <div className="row">
+        <div className="grow min0">
+          <div className="small strong">{t('Accounts.freebuff_ui')}</div>
+          <div className="tiny dim">{t('Accounts.freebuff_ui_sub')}</div>
+        </div>
+        <Switch label={t('Accounts.freebuff_ui')} on={ownUi} onChange={setFreebuffUi} />
       </div>
     </div>
   );
@@ -589,13 +598,24 @@ function LockedModels({ tab, onAsk }: { tab: Tab; onAsk: (model: string) => void
 }
 
 /** The rail's + page: each provider not on the rail; picking one puts it on the rail and opens it. */
-function AddProviders({ tabs, search, signedIn, onAdd }: { tabs: Tab[]; search: string; signedIn: (t: Tab) => boolean; onAdd: (t: Tab) => void }) {
+function AddProviders({ tabs, search, signedIn, onAdd, onOwn }: { tabs: Tab[]; search: string; signedIn: (t: Tab) => boolean; onAdd: (t: Tab) => void; onOwn: () => void }) {
   const { t: tx } = useTranslation();
   const shown = tabs.filter((t) => !search || tabName(t).toLowerCase().includes(search));
+  const ownName = tx('Settings.your_own_provider');
+  // Also found by what it's for, since nobody searches for "your own".
+  const own = !search || [ownName, 'openai', 'anthropic', 'custom', 'api', 'ollama', 'lm studio'].some((w) => w.toLowerCase().includes(search));
   return (
     <div className="model-list">
       <b className="strong add-providers-head">{tx('ModelMenu.add_provider_title')}</b>
-      {shown.length === 0 && <div className="small dim pad">{tx('ModelMenu.no_providers_match')}</div>}
+      {shown.length === 0 && !own && <div className="small dim pad">{tx('ModelMenu.no_providers_match')}</div>}
+      {own && (
+        <button type="button" className="model-row" onClick={onOwn}>
+          <img className="logo" src={logo(CUSTOM_NEW)} alt="" width={17} height={17} draggable={false} />
+          <span className="grow ellipsis">{ownName}</span>
+          <span className="tiny dim">OpenAI · Anthropic</span>
+          <Icon name="plus" size={13} />
+        </button>
+      )}
       {shown.map((t) => (
         <button key={t} type="button" className="model-row" onClick={() => onAdd(t)}>
           <RailIcon tab={t} size={17} />
@@ -651,6 +671,15 @@ function Menu({ close, startTab, onPick, preview = false, tab: shownAs, onTab }:
   // The rail's + page: the providers not on the rail, to add one.
   const [addPage, setAddPage] = useState(false);
   const rail = useRail();
+  // The + page's form for a provider of the user's own: the ids there were when it opened, so the new one is known.
+  const [ownForm, setOwnForm] = useState<string[] | null>(null);
+  const customIds = cfg.customProviders.map((c) => c.id).join(' ');
+  useEffect(() => {
+    const made = ownForm && cfg.customProviders.find((c) => !ownForm.includes(c.id));
+    if (!made || !isTab(made.id)) return;
+    if (!rail.includes(made.id)) setRail([...rail, made.id]);
+    openTab(made.id);
+  }, [customIds]);
   // A provider's right-click menu, or a Home model's (no tab); placed inside the menu.
   const [ctx, setCtx] = useState<{ tab: Tab | null; home?: HomeModel; x: number; y: number } | null>(null);
   const [tip, setTip] = useState(() => !preview && localStorage.getItem(TIP_KEY) !== '1');
@@ -746,7 +775,7 @@ function Menu({ close, startTab, onPick, preview = false, tab: shownAs, onTab }:
   const freebuffTab = !q && !bare && tab === 'freebuff';
   const listed = !bare && !homeTab && !signIn && !chatbotOnly && !agentOnlyTab && !freebuffTab && !(botPage && !signedIn(tab));
   const empty = loading > 0 ? tx('ModelMenu.loading_models') : q ? tx('ModelMenu.no_models_match') : tx('ModelMenu.no_models_yet');
-  const openTab = (t: Tab) => { setTab(t); setSearch(''); setAdding(false); setAddPage(false); setOrdering(null); setAsked(null); };
+  const openTab = (t: Tab) => { setTab(t); setSearch(''); setAdding(false); setAddPage(false); setOwnForm(null); setOrdering(null); setAsked(null); };
   const menuItem = (t: Tab) => (t === 'opencode' ? tx('ModelMenu.set_up_opencode') : t === 'local' ? tx('ModelMenu.set_up_local') : t === 'chatbots' ? tx('ModelMenu.connect_chatbot') : tx('ModelMenu.sign_in_to', { name: tabName(t) }));
   return (
     <div className={`model-menu ${preview ? 'preview' : ''}`} ref={menuRef}>
@@ -785,9 +814,10 @@ function Menu({ close, startTab, onPick, preview = false, tab: shownAs, onTab }:
           );
         }}
       >
-        {!preview && offRail.length > 0 && (
-          <button type="button" className={`rail-tab rail-add ${addPage ? 'on' : ''}`} title={tx('ModelMenu.add_to_rail', { n: offRail.length })} aria-label={tx('ModelMenu.add_to_rail', { n: offRail.length })} aria-pressed={addPage} onClick={() => {
+        {!preview && (
+          <button type="button" className={`rail-tab rail-add ${addPage ? 'on' : ''}`} title={tx('ModelMenu.add_to_rail', { n: offRail.length + 1 })} aria-label={tx('ModelMenu.add_to_rail', { n: offRail.length + 1 })} aria-pressed={addPage} onClick={() => {
             setAddPage(true);
+            setOwnForm(null);
             setSearch('');
             setHover(null);
           }}>
@@ -824,14 +854,25 @@ function Menu({ close, startTab, onPick, preview = false, tab: shownAs, onTab }:
         </div>
       )}
       <div className="model-column">
-        <div className="model-search-row">
-          <label className="model-search">
-            <Icon name="search" size={17} />
-            <input key={addPage ? 'providers' : 'models'} autoFocus={!preview} placeholder={tx(addPage ? 'ModelMenu.search_providers' : 'ModelMenu.search_models')} value={search} onChange={(e) => setSearch(e.target.value)} />
-          </label>
-        </div>
-        {addPage ? (
-          <AddProviders tabs={offRail} search={search.trim().toLowerCase()} signedIn={signedIn} onAdd={(t) => { setRail([...rail, t]); openTab(t); }} />
+        {!(addPage && ownForm) && (
+          <div className="model-search-row">
+            <label className="model-search">
+              <Icon name="search" size={17} />
+              <input key={addPage ? 'providers' : 'models'} autoFocus={!preview} placeholder={tx(addPage ? 'ModelMenu.search_providers' : 'ModelMenu.search_models')} value={search} onChange={(e) => setSearch(e.target.value)} />
+            </label>
+          </div>
+        )}
+        {addPage && ownForm ? (
+          <div className="model-list own-provider">
+            <div className="row">
+              <IconButton icon="back" tip={tx('ModelMenu.back')} size={26} onClick={() => setOwnForm(null)} />
+              <b className="strong small">{tx('Settings.your_own_provider')}</b>
+            </div>
+            <CustomProviderForm />
+            <div className="tiny dim">{tx(CUSTOM_NOTE)}</div>
+          </div>
+        ) : addPage ? (
+          <AddProviders tabs={offRail} search={search.trim().toLowerCase()} signedIn={signedIn} onAdd={(t) => { setRail([...rail, t]); openTab(t); }} onOwn={() => { setOwnForm(cfg.customProviders.map((c) => c.id)); setSearch(''); }} />
         ) : (<>
         {listed && (
           <div className="model-sorts" role="radiogroup" aria-label={tx('ModelMenu.sort_models')}>
@@ -904,7 +945,7 @@ function Menu({ close, startTab, onPick, preview = false, tab: shownAs, onTab }:
           <AccountSwitch label={tx('ModelMenu.key')} options={cfg.openrouterKeys.map((k) => k.name)} at={0} onPick={(at) => act('editOpenrouterKey', { at, op: 'first' })} />
         )}
         <div key={q ? "search" : tab} className="model-list" onMouseLeave={() => hoverSoon(null, 240)}>
-          {bare && <div className="rail-empty small dim"><Icon name="plus" size={18} />Add a provider from the list to see it here.</div>}
+          {bare && <div className="rail-empty small dim"><Icon name="plus" size={18} />{tx('ModelMenu.rail_empty')}</div>}
           {botPage && <ChatbotPage key={tab} tab={tab} close={close} />}
           {!q && !bare && !signIn && isApiTab(tab) && cfg.additional.some((l) => l.id === tab && !l.masked) && <KeyNote id={tab} />}
           {agentOnlyTab && <AgentOnlyNote tab={tab} onOpen={shownTab('home') ? () => openTab('home') : undefined} />}

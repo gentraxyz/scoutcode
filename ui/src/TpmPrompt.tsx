@@ -54,14 +54,16 @@ export function verifyWithTpm() {
     .finally(() => { busy = false; notify(); });
 }
 
-/** Whether this PC's TPM can verify the signed-in account, and how a check is going. */
-export function useTpm() {
+/** Whether this PC's TPM can verify the signed-in account, and how a check is going. `probe` asks even after the
+ * popup was dismissed (Settings > Account does, so the offer stays there); the popup itself doesn't, so "Not now"
+ * means the TPM's hash stops going to the server at every launch. */
+export function useTpm(probe = false) {
   const { hasKey } = useView('cfg');
   const { info } = useView('usage');
   const ver = info?.verification;
   const unverified = !!hasKey && !!info && !!ver && !ver.verified;
   const username = info?.username ?? '';
-  useEffect(() => { if (unverified) ask(username); }, [unverified, username]);
+  useEffect(() => { if (unverified && (probe || !dismissed())) ask(username); }, [unverified, username, probe]);
   useSyncExternalStore(subscribe, () => `${status?.username}:${JSON.stringify(status?.value)}:${busy}:${error}:${dismissed()}`);
   const value = unverified && status?.username === username ? status.value : null;
   return { available: !!value && !value.used, busy, error, dismissed: dismissed(), unverifiedShare: ver?.unverifiedShare ?? 0.75 };

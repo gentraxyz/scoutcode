@@ -7,6 +7,7 @@
 //! on this PC; it signs in from its own screen.
 
 use portable_pty::CommandBuilder;
+use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
 /// The CLI's version, from npm's `freebuff` package. It only changes with a Scout release.
@@ -113,6 +114,8 @@ pub struct Conversation {
     pub title: String,
     /// When it last changed, in ms since the epoch.
     pub updated: u64,
+    /// Its last message is an answer Freebuff hasn't finished.
+    pub working: bool,
 }
 
 /// When a conversation last changed, in ms since the epoch; None before its first message.
@@ -126,7 +129,8 @@ fn read_conversation(dir: &Path) -> Option<Conversation> {
     let messages: Vec<serde_json::Value> = serde_json::from_slice(&std::fs::read(&file).ok()?).ok()?;
     let first = messages.iter().find(|m| m["variant"] == "user").and_then(|m| m["content"].as_str()).unwrap_or("");
     let title: String = first.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(80).collect();
-    Some(Conversation { id: dir.file_name()?.to_string_lossy().into_owned(), title, updated })
+    let working = messages.iter().rev().find_map(shown_message).is_some_and(|m| m["who"] == "ai" && m["done"] == false);
+    Some(Conversation { id: dir.file_name()?.to_string_lossy().into_owned(), title, updated, working })
 }
 
 /// The conversation a Freebuff chat in `cwd` holds: the one it had (`current`) while it's still being written to, else
@@ -153,9 +157,134 @@ fn newest(dir: &Path, since: u64, taken: &[String]) -> Option<Conversation> {
     read_conversation(&path)
 }
 
+/// A conversation's messages as Freebuff saved them, for the Freebuff UI: Scout shows them above Freebuff's own prompt
+/// box, where the user still types by hand. Read-only; Scout never writes these files. None when nothing changed since
+/// `known` (a time `history` gave before) or it can't be read. Freebuff saves at each step of a turn, not each word.
+pub fn history(cwd: &str, id: &str, known: u64) -> Option<Value> {
+    if !is_chat_id(id) {
+        return None;
+    }
+    let dir = chats_dir(Path::new(cwd)).join(id);
+    let updated = written(&dir)?;
+    if updated == known {
+        return None;
+    }
+    let messages: Vec<Value> = serde_json::from_slice(&std::fs::read(dir.join("chat-messages.json")).ok()?).ok()?;
+    Some(json!({ "updated": updated, "messages": messages.iter().filter_map(shown_message).collect::<Vec<_>>() }))
+}
+
+/// The most of a tool's output that's sent to the window.
+const OUTPUT_CHARS: usize = 6000;
+
+fn cut(s: &str, max: usize) -> String {
+    if s.chars().count() <= max { s.to_string() } else { s.chars().take(max).chain(std::iter::once('…')).collect() }
+}
+
+/// One saved message as the window shows it; None for ones with nothing to show (mode dividers, empty messages).
+fn shown_message(m: &Value) -> Option<Value> {
+    let mut parts = vec![];
+    if let Some(text) = m["content"].as_str().filter(|t| !t.trim().is_empty()) {
+        parts.push(json!({ "kind": "text", "depth": 0, "text": text }));
+    }
+    add_parts(m["blocks"].as_array(), 0, &mut parts);
+    if parts.is_empty() {
+        return None;
+    }
+    Some(json!({
+        "id": m["id"], "who": m["variant"], "parts": parts,
+        "done": m["isComplete"].as_bool().unwrap_or(false), "took": m["completionTime"],
+    }))
+}
+
+/// A message's blocks in order, a sub-agent's own blocks after its line, one `depth` in.
+fn add_parts(blocks: Option<&Vec<Value>>, depth: usize, out: &mut Vec<Value>) {
+    for b in blocks.into_iter().flatten() {
+        let text = b["content"].as_str().filter(|t| !t.trim().is_empty());
+        match b["type"].as_str().unwrap_or("") {
+            "text" | "plan" => {
+                if let Some(text) = text {
+                    let kind = if b["textType"] == "reasoning" { "reasoning" } else { "text" };
+                    out.push(json!({ "kind": kind, "depth": depth, "text": text }));
+                }
+            }
+            "tool" => match b["toolName"].as_str().unwrap_or("") {
+                // Its buttons send a prompt, which only Freebuff's own screen may do.
+                "suggest_followups" => {}
+                // A link button Freebuff drew (its sponsored suggestions among them): kept, as a link.
+                "render_ui" => {
+                    let w = &b["input"]["widget"];
+                    if let (Some(label), Some(url)) = (w["text"].as_str(), w["link"].as_str().filter(|u| u.starts_with("https://"))) {
+                        out.push(json!({ "kind": "link", "depth": depth, "text": cut(label, 120), "url": url }));
+                    }
+                }
+                name => {
+                    let output = match &b["output"] {
+                        Value::Null => String::new(),
+                        Value::String(s) => cut(s, OUTPUT_CHARS),
+                        other => cut(&other.to_string(), OUTPUT_CHARS),
+                    };
+                    out.push(json!({ "kind": "tool", "depth": depth, "name": name, "label": tool_label(&b["input"]), "output": output, "done": !b["output"].is_null() }));
+                }
+            },
+            "agent" => {
+                let name = b["agentName"].as_str().or(b["agentType"].as_str()).unwrap_or("Agent");
+                let label = b["initialPrompt"].as_str().unwrap_or("").lines().next().unwrap_or("");
+                out.push(json!({ "kind": "agent", "depth": depth, "name": name, "label": cut(label, 200), "done": b["status"] != "running" }));
+                if let Some(text) = text {
+                    out.push(json!({ "kind": "text", "depth": depth + 1, "text": text }));
+                }
+                if depth < 4 {
+                    add_parts(b["blocks"].as_array(), depth + 1, out);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// What a tool call was about, in a line: its command, file or search.
+fn tool_label(input: &Value) -> String {
+    let one = ["command", "path", "pattern", "query", "url", "prompt"].iter().find_map(|k| input[*k].as_str());
+    let label = match (one, input["paths"].as_array()) {
+        (Some(s), _) => s.lines().next().unwrap_or("").to_string(),
+        (None, Some(paths)) => paths.iter().filter_map(|p| p.as_str()).collect::<Vec<_>>().join(", "),
+        _ => String::new(),
+    };
+    cut(&label, 200)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saved_messages_become_what_the_window_shows() {
+        let user = json!({ "id": "user-1", "variant": "user", "content": "Fix it" });
+        assert_eq!(shown_message(&user).unwrap()["parts"][0]["text"], "Fix it");
+        let divider = json!({ "id": "divider-1", "variant": "ai", "content": "", "blocks": [{ "type": "mode-divider", "mode": "LITE" }] });
+        assert!(shown_message(&divider).is_none());
+        let ai = json!({ "id": "ai-1", "variant": "ai", "content": "", "isComplete": true, "completionTime": "27s", "blocks": [
+            { "type": "text", "content": "Hm.", "textType": "reasoning" },
+            { "type": "tool", "toolName": "run_terminal_command", "input": { "command": "ls\npwd" }, "output": "a.txt" },
+            { "type": "agent", "agentName": "File Picker", "initialPrompt": "find it", "status": "complete", "blocks": [
+                { "type": "tool", "toolName": "read_files", "input": { "paths": ["a.rs", "b.rs"] } },
+            ] },
+            { "type": "tool", "toolName": "render_ui", "input": { "widget": { "type": "button", "text": "Get a key", "link": "https://example.com/go" } }, "output": "message: UI rendered." },
+            { "type": "tool", "toolName": "render_ui", "input": { "widget": { "type": "button", "text": "Bad", "link": "javascript:alert(1)" } } },
+            { "type": "tool", "toolName": "suggest_followups", "input": { "followups": [] }, "output": "ok" },
+            { "type": "text", "content": "Done.", "textType": "text" },
+        ] });
+        let shown = shown_message(&ai).unwrap();
+        let kinds: Vec<&str> = shown["parts"].as_array().unwrap().iter().map(|p| p["kind"].as_str().unwrap()).collect();
+        assert_eq!(kinds, ["reasoning", "tool", "agent", "tool", "link", "text"]);
+        assert_eq!(shown["parts"][1]["label"], "ls");
+        assert_eq!(shown["parts"][3]["label"], "a.rs, b.rs");
+        assert_eq!(shown["parts"][3]["depth"], 1);
+        assert_eq!(shown["parts"][3]["done"], false);
+        assert_eq!(shown["parts"][4]["url"], "https://example.com/go");
+        assert_eq!((shown["done"].as_bool(), shown["took"].as_str()), (Some(true), Some("27s")));
+        assert_eq!(cut("abcdef", 3), "abc…");
+    }
 
     #[test]
     fn every_platform_has_a_full_sha256() {

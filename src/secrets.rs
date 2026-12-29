@@ -1,8 +1,10 @@
-//! The keys and tokens in the user's settings, kept in Windows Credential Manager instead of config.json.
+//! The keys and tokens in the user's settings, kept out of config.json: in Windows Credential Manager on Windows,
+//! in ~/.scoutcode/secrets/ (owner-only files) on Linux and macOS.
 //!
 //! A plain-text config file leaks through backups, synced folders, a file shared in a bug report, or an agent told to
-//! `cat ~/.scoutcode/config.json`. Credential Manager encrypts them for this Windows user. It doesn't stop a program
-//! already running as that user from asking for them; nothing a desktop app can do does.
+//! `cat ~/.scoutcode/config.json`. Credential Manager encrypts them for this Windows user; the unix files only keep
+//! them to this user. Neither stops a program already running as that user from asking for them; nothing a desktop
+//! app can do does.
 //!
 //! `config::read_saved` and `config::save_config` go through here for the fields in [`FIELDS`], so the rest of the app
 //! sees them exactly as before. Where the store can't be used (another OS, a test, a value too big for it) the field
@@ -34,7 +36,7 @@ fn target(field: &str) -> String {
 
 /// Whether the store is used. Tests keep to files, so running them never touches the user's own credentials.
 fn available() -> bool {
-    cfg!(windows) && !cfg!(test)
+    !cfg!(test)
 }
 
 pub fn get(field: &str) -> Option<Value> {
@@ -146,7 +148,56 @@ mod os {
     }
 }
 
-#[cfg(not(windows))]
+/// No Credential Manager here, so the secrets live in ~/.scoutcode/secrets/ (0700) as one 0600 file each: still not
+/// encrypted, but out of config.json, which backups and sync folders carry, and readable by this user only.
+#[cfg(unix)]
+mod os {
+    use std::io::Write;
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    use std::path::PathBuf;
+
+    fn dir() -> PathBuf {
+        crate::config::home().join("secrets")
+    }
+
+    fn file(target: &str) -> PathBuf {
+        dir().join(format!("{}.json", target.replace('/', "_")))
+    }
+
+    pub fn read(target: &str) -> Option<String> {
+        std::fs::read_to_string(file(target)).ok()
+    }
+
+    pub fn write(target: &str, secret: &str) -> bool {
+        let d = dir();
+        if std::fs::create_dir_all(&d).is_err() {
+            return false;
+        }
+        let _ = std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o700));
+        let f = file(target);
+        let tmp = f.with_extension("tmp");
+        // A fresh file each time, so the mode is set before a byte lands: the secret is never loose for an instant.
+        let _ = std::fs::remove_file(&tmp);
+        let ok = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(&tmp)
+            .and_then(|mut o| o.write_all(secret.as_bytes()))
+            .and_then(|_| std::fs::rename(&tmp, &f));
+        if ok.is_err() {
+            let _ = std::fs::remove_file(&tmp);
+        }
+        ok.is_ok()
+    }
+
+    pub fn delete(target: &str) {
+        let _ = std::fs::remove_file(file(target));
+    }
+}
+
+#[cfg(not(any(windows, unix)))]
 mod os {
     pub fn read(_: &str) -> Option<String> {
         None

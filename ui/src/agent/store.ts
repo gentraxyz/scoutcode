@@ -12,6 +12,7 @@
 // Sending is optimistic: the message shows at once and the agent starts "typing"; it's only marked if it failed.
 import { useEffect, useLayoutEffect, useSyncExternalStore } from 'react';
 import { act, invoke } from '../api';
+import { t } from '../i18n';
 import { createStore, ui, useUi, useView } from '../store';
 
 /** 'code' is the built-in Code agent's own shape: it's not in AGENT_SHAPES, so no other agent can pick it. */
@@ -361,7 +362,7 @@ async function sync(o: { since: number; lite: boolean; chat?: { id: string; full
     const r = await call<ListAnswer>('GET', q ? `${PATH}?${q}` : PATH);
     applyList(r);
     if (c && r.chat) applyChat(c.id, r.chat, c.after);
-    else if (c && r.chat === null) setChat(c.id, (x) => ({ ...x, error: 'No such agent.' }));
+    else if (c && r.chat === null) setChat(c.id, (x) => ({ ...x, error: t('Agent.no_such') }));
     // An older site answers only the list: the chat comes on its own.
     else if (c) await loadChat(c.id, o.chat!.full);
     return r;

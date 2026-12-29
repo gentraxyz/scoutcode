@@ -1,5 +1,6 @@
 // The shapes `src/core.rs` and `src/bridge.rs` send, and how to call them.
 import { invoke } from '@tauri-apps/api/core';
+import { t } from './i18n';
 import type { CliApp } from './store';
 
 export type DiffRow = { kind: 'add' | 'del' | 'same'; text: string; no: number | null } | null;
@@ -404,7 +405,7 @@ export function projectDir(dir: string): string {
 
 /** Why Scout can't restart to update right now, or null when it can. */
 export function restartBlocker(running: boolean, dirty: boolean): string | null {
-  if (running) return 'Scout is working. You can restart when it finishes.';
-  if (dirty) return 'Save the file open in the editor first.';
+  if (running) return t('App.restart_busy');
+  if (dirty) return t('App.restart_unsaved');
   return null;
 }

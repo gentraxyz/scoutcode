@@ -42,8 +42,8 @@ export function SetupBar() {
         <b title={what}>{what}</b>
       </div>
       {s.state === 'running' && (s.paused
-        ? <><button type="button" className="button compact" onClick={stop}>Stop</button><button type="button" className="button compact primary" onClick={() => pause(false)}>Resume</button></>
-        : <button type="button" className="button compact" onClick={() => pause(true)}>Pause</button>)}
+        ? <><button type="button" className="button compact" onClick={stop}>{t('ClaudeSetup.stop')}</button><button type="button" className="button compact primary" onClick={() => pause(false)}>{t('ClaudeSetup.resume')}</button></>
+        : <button type="button" className="button compact" onClick={() => pause(true)}>{t('ClaudeSetup.pause')}</button>)}
     </div>
   );
 }

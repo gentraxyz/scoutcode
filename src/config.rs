@@ -120,7 +120,7 @@ pub fn new_custom_id() -> String {
     format!("custom-{}", b.iter().map(|x| format!("{x:02x}")).collect::<String>())
 }
 
-pub static ADDITIONAL: [AdditionalProvider; 10] = [
+pub static ADDITIONAL: [AdditionalProvider; 12] = [
     AdditionalProvider {
         id: "ovh",
         name: "OVH Cloud",
@@ -271,7 +271,43 @@ pub static ADDITIONAL: [AdditionalProvider; 10] = [
         kind: ApiKind::Openai,
         custom: false,
     },
+    AdditionalProvider {
+        id: "groq",
+        name: "Groq",
+        url: GROQ_URL,
+        needs_key: true,
+        note: "Open models at very high speed on Groq's own chips, with your own key. The free plan has limits on requests and tokens per minute and per day for each model; the Developer plan bills per token. Saved on this PC.",
+        key_url: "https://console.groq.com/keys",
+        key_link: "Make a key in Groq's console",
+        key_hint: "gsk_…",
+        account_hint: "",
+        key_note: "",
+        default_model: "openai/gpt-oss-120b",
+        kind: ApiKind::Openai,
+        custom: false,
+    },
+    AdditionalProvider {
+        id: "inferenceport",
+        name: "InferencePort AI",
+        url: INFERENCEPORT_URL,
+        needs_key: true,
+        note: "One gateway for Claude, GPT, Gemini, Grok, DeepSeek, Qwen, GLM and more, and InferencePort's own Lightning router, with your own key. Every model is billed per token from your prepaid InferencePort credits; none are free. Saved on this PC.",
+        key_url: "https://console.inferenceport.ai",
+        key_link: "Make a key in InferencePort's console",
+        key_hint: "ipa_live_…",
+        account_hint: "",
+        key_note: "",
+        default_model: "deepseek-v4.1-flash",
+        kind: ApiKind::Openai,
+        custom: false,
+    },
 ];
+
+/// Groq's OpenAI-compatible API. Its model list needs the key, and has ids and context sizes but no prices.
+pub const GROQ_URL: &str = "https://api.groq.com/openai/v1";
+
+/// InferencePort AI's OpenAI-compatible API. Its model list is public, so `/me` is what checks a key.
+pub const INFERENCEPORT_URL: &str = "https://api.inferenceport.ai/v1";
 
 /// Vercel AI Gateway's OpenAI-compatible API. Its model list is public, so `/credits` is what checks a key.
 pub const VERCEL_URL: &str = "https://ai-gateway.vercel.sh/v1";
@@ -687,6 +723,37 @@ pub fn home() -> PathBuf {
     PathBuf::from(base).join(".scoutcode")
 }
 
+/// Held by tests that change what's in the Scout home, or need it to stay the same while they run. It tolerates
+/// poisoning so one failing test can't cascade into the rest.
+#[cfg(test)]
+pub fn lock_home_for_test() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Points SCOUT_HOME at a test's own folder, and back when dropped. Take `lock_home_for_test` first.
+#[cfg(test)]
+pub struct TestHome(Option<std::ffi::OsString>);
+
+#[cfg(test)]
+impl TestHome {
+    pub fn set(dir: &std::path::Path) -> Self {
+        let before = std::env::var_os("SCOUT_HOME");
+        unsafe { std::env::set_var("SCOUT_HOME", dir) };
+        TestHome(before)
+    }
+}
+
+#[cfg(test)]
+impl Drop for TestHome {
+    fn drop(&mut self) {
+        match self.0.take() {
+            Some(v) => unsafe { std::env::set_var("SCOUT_HOME", v) },
+            None => unsafe { std::env::remove_var("SCOUT_HOME") },
+        }
+    }
+}
+
 fn file() -> PathBuf {
     home().join("config.json")
 }
@@ -722,9 +789,17 @@ fn write_file(saved: Map<String, Value>) {
     }
 }
 
+/// Saves are read-modify-write on one file, so they take this lock: two at once would each keep half the other's
+/// fields. `read_saved`'s key migration holds it too.
+fn config_lock() -> &'static std::sync::Mutex<()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    &LOCK
+}
+
 /// Every saved setting, keys included. A key still in the file, as an older build saved it, moves to Credential
 /// Manager here and leaves the file.
 pub fn read_saved() -> Map<String, Value> {
+    let _guard = config_lock().lock().unwrap();
     let mut saved = read_file();
     let in_file: Vec<String> = saved.keys().filter(|k| crate::secrets::is_secret(k)).cloned().collect();
     if !in_file.is_empty() {
@@ -1025,6 +1100,17 @@ pub fn save_openrouter_keys(keys: &[OpenRouterKey]) {
 /// Saves the given fields, keeping anything else already in the file. Null removes a field. Keys go to Credential
 /// Manager, and only stay in the file when it can't hold them.
 pub fn save_config(patch: Map<String, Value>) {
+    let _guard = config_lock().lock().unwrap();
+    // A file that exists but can't be read or parsed (a sync client holding it, a half-written one) must not be
+    // silently overwritten with only this patch: it's kept aside as .bad first, so nothing is lost for good.
+    let f = file();
+    let unreadable = f.is_file()
+        && std::fs::metadata(&f).is_ok_and(|m| m.len() > 0)
+        && std::fs::read_to_string(&f).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).and_then(|v| v.as_object().cloned()).is_none();
+    if unreadable {
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+        let _ = std::fs::rename(&f, f.with_file_name(format!("config.json.bad-{stamp}")));
+    }
     let mut saved = read_file();
     for (k, v) in patch {
         let secret = crate::secrets::is_secret(&k);

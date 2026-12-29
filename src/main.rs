@@ -3,6 +3,7 @@
 #![recursion_limit = "256"]
 
 mod acp;
+mod acp_agent;
 mod agent;
 mod analytics;
 mod attach;
@@ -105,6 +106,10 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().is_some_and(|a| a == "mcp") {
         mcp::serve_stdio(&args[1..]);
+        return;
+    }
+    if args.first().is_some_and(|a| a == "acp") {
+        acp_agent::serve_stdio(&args[1..]);
         return;
     }
     if args.first().is_some_and(|a| a == "explore-mcp") {

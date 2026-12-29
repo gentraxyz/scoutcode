@@ -913,8 +913,8 @@ fn anthropic_listing(body: &Value) -> Value {
 /// The entries of an additional provider's model list that can run Scout. With no key on a free tier, they all cost nothing.
 fn additional_models(a: &crate::config::AdditionalProvider, keyed: bool, body: &Value) -> Vec<ModelInfo> {
     let free = !a.needs_key && !keyed;
-    // Vercel's and Command Code's lists say what each model is, so their listings have already left out the rest.
-    let chat: fn(&str) -> bool = if a.custom { custom_chat_model } else if matches!(a.id, "vercel" | "commandcode") { |_| true } else { additional_chat_model };
+    // Vercel's, Command Code's and InferencePort's lists say what each model is, so their listings have already left out the rest.
+    let chat: fn(&str) -> bool = if a.custom { custom_chat_model } else if matches!(a.id, "vercel" | "commandcode" | "inferenceport") { |_| true } else { additional_chat_model };
     body.get("data")
         .and_then(Value::as_array)
         .map(|list| {
@@ -956,14 +956,15 @@ pub fn list_additional(cfg: &Config, a: &crate::config::AdditionalProvider) -> R
         format!("{}/models", c.base_url)
     };
     let vercel = a.id == "vercel";
-    if vercel && c.api_key.is_some() {
-        let res = auth(http().get(&format!("{}/credits", c.base_url)), &c)?.call().map_err(transport)?;
+    let inferenceport = a.id == "inferenceport";
+    if (vercel || inferenceport) && c.api_key.is_some() {
+        let res = auth(http().get(&format!("{}/{}", c.base_url, if vercel { "credits" } else { "me" })), &c)?.call().map_err(transport)?;
         if !res.status().is_success() {
             return Err(error_from(res));
         }
     }
     // Command Code's list is public too, and doesn't check the key.
-    let res = if vercel || a.id == "commandcode" { http().get(&url) } else { auth(http().get(&url), &c)? }.call().map_err(transport)?;
+    let res = if vercel || inferenceport || a.id == "commandcode" { http().get(&url) } else { auth(http().get(&url), &c)? }.call().map_err(transport)?;
     // Gentra found Z.ai deployments with no model list, so there the models are the ones Z.ai publishes. A key Z.ai
     // refuses is still an error.
     if zai && matches!(res.status().as_u16(), 404 | 405) {
@@ -983,6 +984,10 @@ pub fn list_additional(cfg: &Config, a: &crate::config::AdditionalProvider) -> R
         agnes_listing(&body)
     } else if vercel {
         vercel_listing(&body, crate::session::now_ms())
+    } else if inferenceport {
+        inferenceport_listing(&body)
+    } else if a.id == "groq" {
+        groq_listing(&body)
     } else if anthropic {
         anthropic_listing(&body)
     } else if a.id == "experiential" {
@@ -1249,6 +1254,65 @@ fn vercel_listing(body: &Value, now_ms: u64) -> Value {
                         out["pricing"] = json!({ "prompt": i, "completion": o });
                     }
                     Some(out)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    json!({ "data": data })
+}
+
+/// Groq's model list with what it leaves out: tools and vision. It has context sizes (`context_window`) but no prices,
+/// and also lists speech models and Groq's "compound" agent systems, which run their own tools instead of Scout's.
+fn groq_listing(body: &Value) -> Value {
+    const NOT_CHAT: [&str; 4] = ["compound", "allam", "orpheus", "playai"];
+    const VISION: [&str; 4] = ["llama-4", "vision", "maverick", "scout"];
+    let data: Vec<Value> = body
+        .get("data")
+        .and_then(Value::as_array)
+        .map(|list| {
+            list.iter()
+                .filter_map(|m| {
+                    let id = m.get("id")?.as_str()?;
+                    let lower = id.to_lowercase();
+                    if m.get("active").and_then(Value::as_bool) == Some(false) || NOT_CHAT.iter().any(|w| lower.contains(w)) {
+                        return None;
+                    }
+                    let vision = VISION.iter().any(|w| lower.contains(w)).then_some(true);
+                    Some(json!({ "id": id, "context_length": m.get("context_window"), "tools": true, "vision": vision }))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    json!({ "data": data })
+}
+
+/// InferencePort AI's model list in the shape the others have. It also has image, video, audio, 3D, embedding and
+/// "decision" models (`output_modalities`), and transcription ones that answer in text but bill nothing per output
+/// token. Only text chat models with tools can run Scout. Prices are USD per token, as strings.
+fn inferenceport_listing(body: &Value) -> Value {
+    let data: Vec<Value> = body
+        .get("data")
+        .and_then(Value::as_array)
+        .map(|list| {
+            list.iter()
+                .filter_map(|m| {
+                    let id = m.get("id")?.as_str()?;
+                    let has = |k: &str, v: &str| m.get(k).and_then(Value::as_array).is_some_and(|a| a.iter().any(|x| x.as_str() == Some(v)));
+                    let text_only = m.get("output_modalities").and_then(Value::as_array).is_none_or(|a| a.len() == 1 && a[0].as_str() == Some("text"));
+                    let billed = m.pointer("/pricing/completion").and_then(|v| v.as_str().and_then(|s| s.parse::<f64>().ok()).or(v.as_f64())).is_some_and(|p| p > 0.0);
+                    let tools = has("supported_features", "tools") || has("supported_features", "function_calling");
+                    if m.get("is_ready").and_then(Value::as_bool) == Some(false) || !text_only || !billed || !tools {
+                        return None;
+                    }
+                    Some(json!({
+                        "id": id,
+                        "name": m.get("name"),
+                        "description": m.get("description"),
+                        "context_length": m.get("context_length"),
+                        "tools": true,
+                        "vision": has("input_modalities", "image"),
+                        "pricing": { "prompt": m.pointer("/pricing/prompt"), "completion": m.pointer("/pricing/completion") },
+                    }))
                 })
                 .collect()
         })
@@ -1579,6 +1643,58 @@ mod tests {
         let models = list_additional(&cfg, vercel).unwrap();
         println!("{} models", models.len());
         assert!(models.iter().any(|m| m.request_id("vercel") == vercel.default_model), "the default model is gone");
+    }
+
+    #[test]
+    fn groq_lists_chat_models() {
+        let groq = crate::config::additional_provider("groq").unwrap();
+        let body = json!({ "object": "list", "data": [
+            { "id": "openai/gpt-oss-120b", "active": true, "context_window": 131_072 },
+            { "id": "meta-llama/llama-4-scout-17b-16e-instruct", "active": true, "context_window": 131_072 },
+            { "id": "llama-3.3-70b-versatile", "active": false, "context_window": 131_072 },
+            { "id": "groq/compound", "active": true, "context_window": 131_072 },
+            { "id": "whisper-large-v3-turbo", "active": true, "context_window": 448 },
+            { "id": "meta-llama/llama-guard-4-12b", "active": true, "context_window": 131_072 },
+            { "id": "canopylabs/orpheus-v1-english", "active": true, "context_window": 4_000 },
+        ] });
+        let listed = additional_models(groq, true, &groq_listing(&body));
+        assert_eq!(listed.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["groq/openai/gpt-oss-120b", "groq/meta-llama/llama-4-scout-17b-16e-instruct"]);
+        assert_eq!(listed[0].request_id("groq"), groq.default_model);
+        assert_eq!((listed[0].context, listed[0].tools, listed[0].vision, listed[0].free), (Some(131_072), Some(true), None, false));
+        assert_eq!(listed[0].cost, None, "Groq's list has no prices, and a model with no known price is never taken for free");
+        assert_eq!(listed[1].vision, Some(true));
+    }
+
+    #[test]
+    fn inferenceport_lists_text_chat_models_with_tools() {
+        let ip = crate::config::additional_provider("inferenceport").unwrap();
+        let model = |id: &str, out: &str, features: &[&str], completion: &str| json!({ "id": id, "name": id, "context_length": 128_000, "input_modalities": ["text", "image"], "output_modalities": [out], "supported_features": features, "pricing": { "prompt": "0.00000015", "completion": completion }, "is_ready": true });
+        let mut not_ready = model("kimi-k3", "text", &["tools"], "0.000002");
+        not_ready["is_ready"] = json!(false);
+        let data = json!({ "data": [
+            model("deepseek-v4.1-flash", "text", &["tools", "streaming"], "0.0000006"),
+            model("gpt-oss-120b", "text", &["function_calling"], "0.0000006"),
+            model("ergo-1.0", "text", &["streaming", "reasoning"], "0.000003"),
+            model("whisper-large-v3", "text", &["tools"], "0"),
+            model("flux-2", "image", &["tools"], "0.0000006"),
+            not_ready,
+        ] });
+        let listed = additional_models(ip, true, &inferenceport_listing(&data));
+        assert_eq!(listed.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["inferenceport/deepseek-v4.1-flash", "inferenceport/gpt-oss-120b"]);
+        assert_eq!(listed[0].request_id("inferenceport"), ip.default_model);
+        assert_eq!((listed[0].cost.as_deref(), listed[0].free, listed[0].context, listed[0].tools, listed[0].vision), (Some("$0.15 in · $0.6 out / M tokens"), false, Some(128_000), Some(true), Some(true)));
+    }
+
+    #[test]
+    #[ignore = "reads InferencePort AI's public model list"]
+    fn live_inferenceport_catalog() {
+        let ip = crate::config::additional_provider("inferenceport").unwrap();
+        let mut cfg = crate::config::load_config();
+        cfg.additional.clear();
+        let models = list_additional(&cfg, ip).unwrap();
+        println!("{} models", models.len());
+        assert!(models.iter().any(|m| m.request_id("inferenceport") == ip.default_model), "the default model is gone");
+        assert!(models.iter().all(|m| !m.free), "nothing on InferencePort is free");
     }
 
     #[test]

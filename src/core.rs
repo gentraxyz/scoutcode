@@ -292,6 +292,10 @@ pub struct Core {
     background: Vec<Chat>,
     /// Handling an event for a chat in `background`, which is in `chat` for as long as that takes.
     behind: bool,
+    /// Freebuff chats whose app is in the middle of an answer, and ones that finished one while another chat was on
+    /// screen (`app_chat_sync`): they show in the sidebar like Scout's own working and unread chats.
+    app_working: HashSet<String>,
+    app_unread: HashSet<String>,
     next_chat: u64,
     hooks: Hooks,
     next_item: u64,
@@ -364,7 +368,7 @@ pub struct Core {
     /// The releases since the version that ran here before, shown once after an update.
     whats_new: Vec<crate::update::ReleaseNote>,
     /// What the window was last told, by key, so only what changed is sent.
-    sent: HashMap<&'static str, String>,
+    sent: HashMap<&'static str, Value>,
     /// Counts the sends, so that a window starting up can tell which came after its snapshot.
     seq: u64,
     /// ScoutMote, while it's on.
@@ -474,7 +478,7 @@ fn account_name(which: &str) -> Option<String> {
 }
 
 /// The providers whose models are listed, by the id `Config::provider` gives them, in the order the list shows them.
-fn model_sources(cfg: &Config) -> Vec<&'static str> {
+pub fn model_sources(cfg: &Config) -> Vec<&'static str> {
     let mut out = vec![];
     if cfg.api_key.is_some() || cfg.guest {
         out.push("scoutcode");
@@ -497,7 +501,7 @@ fn model_sources(cfg: &Config) -> Vec<&'static str> {
 }
 
 /// The name a provider goes by in the app, as Settings > Providers lists it.
-fn provider_name(id: &str) -> String {
+pub fn provider_name(id: &str) -> String {
     let name = match id {
         "scoutcode" => "ScoutCode",
         "claude" => "Claude Code",
@@ -566,7 +570,7 @@ fn default_models(source: &str) -> Vec<ModelInfo> {
 }
 
 /// Asks one provider for its models. The CLI providers tell the window why theirs couldn't be read.
-fn fetch_source(cfg: &Config, source: &str, h: &Hooks) -> Result<Vec<ModelInfo>, String> {
+pub fn fetch_source(cfg: &Config, source: &str, h: &Hooks) -> Result<Vec<ModelInfo>, String> {
     let with_default = |listed: Vec<(String, String)>| default_models(source).into_iter().chain(listed.into_iter().filter(|(id, _)| id != "auto").map(|(id, name)| cli_model(source, id, name))).collect();
     match source {
         "scoutcode" => {
@@ -635,7 +639,7 @@ fn fetch_source(cfg: &Config, source: &str, h: &Hooks) -> Result<Vec<ModelInfo>,
 }
 
 /// One list from each provider's that's on: the one just read, else the one saved last time, else its default.
-fn assemble(sources: &[&str], lists: &HashMap<String, Vec<ModelInfo>>) -> Vec<ModelInfo> {
+pub fn assemble(sources: &[&str], lists: &HashMap<String, Vec<ModelInfo>>) -> Vec<ModelInfo> {
     let get = |s: &str| if sources.contains(&s) { lists.get(s).cloned().unwrap_or_else(|| default_models(s)) } else { vec![] };
     let mut models = crate::api::merge_models(get("scoutcode"), get("openrouter"), get("nvidia"), get("kilo"));
     for s in sources.iter().filter(|s| !["scoutcode", "openrouter", "nvidia", "kilo"].contains(s)) {
@@ -643,6 +647,47 @@ fn assemble(sources: &[&str], lists: &HashMap<String, Vec<ModelInfo>>) -> Vec<Mo
     }
     crate::api::apply_intelligence(&mut models);
     models
+}
+
+/// Whether a Home model may run on `provider` here: it.s linked.
+fn home_provider_on(cfg: &Config, provider: &str) -> bool {
+    model_sources(cfg).iter().any(|s| *s == provider)
+}
+
+/// Every provider a Home model could run on, in the order it's tried by default: admins' order with ScoutCode last,
+/// then the API-key providers, which are off until the user adds them. Each is (step, works here, on by default).
+pub fn home_options(cfg: &Config, models: &[ModelInfo], h: &crate::api::HomeModel) -> Vec<(ModelRef, bool, bool)> {
+    let mut out: Vec<(ModelRef, bool, bool)> = h
+        .routes
+        .iter()
+        .map(|r| {
+            let key = crate::api::home_key(models, &r.provider, &r.model);
+            let works = key.is_some() && home_provider_on(cfg, &r.provider);
+            (ModelRef { key: key.unwrap_or_else(|| r.model.clone()), provider: r.provider.clone() }, works, !crate::api::is_key_provider(&r.provider))
+        })
+        .collect();
+    // Stable: admins' order stays within each group.
+    out.sort_by_key(|(m, _, on)| if !on { 2 } else if m.provider == "scoutcode" { 1 } else { 0 });
+    for p in model_sources(cfg) {
+        if crate::api::is_key_provider(p) && !out.iter().any(|(m, ..)| m.provider == p) {
+            if let Some(key) = crate::api::home_key_by_name(models, p, &h.name) {
+                out.push((ModelRef { key, provider: p.into() }, home_provider_on(cfg, p), false));
+            }
+        }
+    }
+    out
+}
+
+/// A Home model and the steps its turn tries, in order: the user's order, else the default, keeping only the
+/// providers that work here.
+pub fn home_steps(cfg: &Config, models: &[ModelInfo], id: &str) -> Option<(crate::api::HomeModel, Vec<ModelRef>)> {
+    let home = crate::api::home_models().into_iter().find(|h| h.id == id)?;
+    let opts = home_options(cfg, models, &home);
+    let steps = match cfg.home_orders.get(id) {
+        Some(order) => order.iter().filter(|m| opts.iter().any(|(o, works, _)| *works && o == *m)).cloned().collect(),
+        None => opts.into_iter().filter(|(_, works, on)| *works && *on).map(|(m, ..)| m).collect(),
+    };
+    Some((home, steps))
 }
 
 /// A signed-out provider's models, which the model menu shows locked under its sign-in: the list it gave when it was
@@ -655,8 +700,8 @@ pub fn preview_models(cfg: &Config, source: &str) -> Vec<Value> {
             "openrouter" => crate::api::list_openrouter(cfg).unwrap_or_default(),
             "nvidia" => crate::api::list_nvidia(cfg).unwrap_or_default(),
             "hermes" => crate::api::list_hermes().unwrap_or_default(),
-            // Vercel AI Gateway's and Command Code's model lists are public, though chats need a key.
-            _ => config::additional_provider(source).filter(|a| !a.needs_key || matches!(a.id, "vercel" | "commandcode")).and_then(|a| crate::api::list_additional(cfg, a).ok()).unwrap_or_default(),
+            // Vercel AI Gateway's, Command Code's and InferencePort's model lists are public, though chats need a key.
+            _ => config::additional_provider(source).filter(|a| !a.needs_key || matches!(a.id, "vercel" | "commandcode" | "inferenceport")).and_then(|a| crate::api::list_additional(cfg, a).ok()).unwrap_or_default(),
         };
     }
     if list.is_empty() && CLIS.contains(&source) {
@@ -905,6 +950,8 @@ impl Core {
             chat,
             background: vec![],
             behind: false,
+            app_working: HashSet::new(),
+            app_unread: HashSet::new(),
             next_chat: 0,
             additional_errors: vec![],
             start_additional: None,
@@ -2925,45 +2972,12 @@ impl Core {
         self.chat.fallback = Some(FallbackRun { from: picked, is_router: false, current_retry_rate_limit: None, left });
     }
 
-    /// Whether a Home model may run on `provider` here: it.s linked.
-    fn home_provider_on(&self, provider: &str) -> bool {
-        model_sources(&self.cfg).iter().any(|s| *s == provider)
-    }
-
-    /// Every provider a Home model could run on, in the order it's tried by default: admins' order with ScoutCode last,
-    /// then the API-key providers, which are off until the user adds them. Each is (step, works here, on by default).
     fn home_options(&self, h: &crate::api::HomeModel) -> Vec<(ModelRef, bool, bool)> {
-        let mut out: Vec<(ModelRef, bool, bool)> = h
-            .routes
-            .iter()
-            .map(|r| {
-                let key = crate::api::home_key(&self.models, &r.provider, &r.model);
-                let works = key.is_some() && self.home_provider_on(&r.provider);
-                (ModelRef { key: key.unwrap_or_else(|| r.model.clone()), provider: r.provider.clone() }, works, !crate::api::is_key_provider(&r.provider))
-            })
-            .collect();
-        // Stable: admins' order stays within each group.
-        out.sort_by_key(|(m, _, on)| if !on { 2 } else if m.provider == "scoutcode" { 1 } else { 0 });
-        for p in model_sources(&self.cfg) {
-            if crate::api::is_key_provider(p) && !out.iter().any(|(m, ..)| m.provider == p) {
-                if let Some(key) = crate::api::home_key_by_name(&self.models, p, &h.name) {
-                    out.push((ModelRef { key, provider: p.into() }, self.home_provider_on(p), false));
-                }
-            }
-        }
-        out
+        home_options(&self.cfg, &self.models, h)
     }
 
-    /// A Home model and the steps its turn tries, in order: the user's order, else the default, keeping only the
-    /// providers that work here.
     fn home_steps(&self, id: &str) -> Option<(crate::api::HomeModel, Vec<ModelRef>)> {
-        let home = crate::api::home_models().into_iter().find(|h| h.id == id)?;
-        let opts = self.home_options(&home);
-        let steps = match self.cfg.home_orders.get(id) {
-            Some(order) => order.iter().filter(|m| opts.iter().any(|(o, works, _)| *works && o == *m)).cloned().collect(),
-            None => opts.into_iter().filter(|(_, works, on)| *works && *on).map(|(m, ..)| m).collect(),
-        };
-        Some((home, steps))
+        home_steps(&self.cfg, &self.models, id)
     }
 
     /// The Home tab: each Home model that some provider linked here serves, with the steps it tries and every provider
@@ -3477,6 +3491,11 @@ impl Core {
             .filter_map(|o| session::load_session(&o.id)?.app_chat)
             .collect();
         let Some(found) = crate::freebuff::conversation(&s.cwd, since, s.app_chat.as_deref(), &taken) else { return };
+        let working = found.working && found.updated >= since;
+        let was = if working { !self.app_working.insert(id.to_string()) } else { self.app_working.remove(id) };
+        if was && !working && self.chat.session_id != id {
+            self.app_unread.insert(id.to_string());
+        }
         let title = if found.title.is_empty() { s.title.clone() } else { found.title };
         if s.app_chat.as_deref() == Some(found.id.as_str()) && s.title == title && s.updated >= found.updated {
             return;
@@ -3528,6 +3547,7 @@ impl Core {
         chat.changed.clear();
         chat.unread = false;
         std::mem::swap(&mut self.chat, &mut chat);
+        self.app_unread.remove(&self.chat.session_id);
         if chat.running {
             self.background.push(chat);
         } else if chat.session_id != self.chat.session_id {
@@ -4661,7 +4681,7 @@ impl Core {
             ("steering", json!(steering)),
             ("sessions", json!(self.sessions_in_order().into_iter().map(|s| {
                 let live = std::iter::once(&self.chat).chain(&self.background).find(|c| c.session_id == s.id);
-                let (running, waiting) = (live.is_some_and(|c| c.running), live.is_some_and(Chat::waiting));
+                let (running, waiting) = (live.is_some_and(|c| c.running) || self.app_working.contains(&s.id), live.is_some_and(Chat::waiting));
                 // For the Code Agents panel: what it's doing now, on which model, its to-do progress and its latest words.
                 let status = live.filter(|c| c.running).map(|c| c.status.clone()).unwrap_or_default();
                 let model = live.map(|c| self.model_label_of(&c.model, &c.provider));
@@ -4671,7 +4691,7 @@ impl Core {
                     _ => None,
                 }));
                 let by_code = self.code.started().iter().any(|x| *x == s.id);
-                json!({ "id": s.id, "cwd": s.cwd, "title": s.title, "ago": session::ago(s.updated), "updated": s.updated, "running": running, "waiting": waiting, "unread": live.is_some_and(|c| c.unread), "errored": s.errored,
+                json!({ "id": s.id, "cwd": s.cwd, "title": s.title, "ago": session::ago(s.updated), "updated": s.updated, "running": running, "waiting": waiting, "unread": live.is_some_and(|c| c.unread) || self.app_unread.contains(&s.id), "errored": s.errored,
                     "status": status, "model": model, "todos": todos, "preview": preview, "byCode": by_code, "temp": self.is_temp_project(&s.cwd), "app": s.app })
             }).collect::<Vec<_>>())),
             ("projects", json!(self.projects)),
@@ -4737,9 +4757,8 @@ impl Core {
         let seq = self.seq;
         let mut patch = serde_json::Map::new();
         for (key, value) in self.view() {
-            let text = value.to_string();
-            if self.sent.get(key) != Some(&text) {
-                self.sent.insert(key, text);
+            if self.sent.get(key) != Some(&value) {
+                self.sent.insert(key, value.clone());
                 patch.insert(key.to_string(), value);
             }
         }
@@ -4765,7 +4784,7 @@ impl Core {
     pub fn snapshot(&mut self) -> Value {
         let mut view = serde_json::Map::new();
         for (key, value) in self.view() {
-            self.sent.insert(key, value.to_string());
+            self.sent.insert(key, value.clone());
             view.insert(key.to_string(), value);
         }
         self.chat.reset = false;

@@ -68,7 +68,7 @@ export function findAds(rows: Cell[][], first = 0): AdRect[] {
   return ads;
 }
 
-function cells(term: Terminal, y: number, scratch: IBufferCell): Cell[] {
+export function cells(term: Terminal, y: number, scratch: IBufferCell): Cell[] {
   const line = term.buffer.active.getLine(y);
   const out: Cell[] = [];
   for (let x = 0; x < term.cols; x++) {

@@ -7,23 +7,74 @@ import { adoptLinked, setCustomTabs } from './rail';
 
 const reducedMotion = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
 
+/** The view transition in flight, from either store. */
+let moving: ViewTransition | null = null;
+/** How many transitions in flight want each class on <html>: one that's cut short by the next must not take off a
+ *  class the next one put on too. */
+const marked = new Map<string, number>();
+/** The prompt box and the chat's first message, as styles.css names them for a `box-move first-send` transition. */
+const PROMPT_BOX = '.home-prompt .input-box, .main-body > .chat > .composer .input-box';
+const SENT_MESSAGE = '.main-body > .chat:not(.app-chat) .transcript .user-row';
+
 /** `morph` says when a change rearranges the window (a page, a panel, a dialog): the old look then cross-fades into the
- *  new one through a view transition, where the WebView has them, instead of snapping. The state itself changes at once. */
-export function createStore<T>(initial: T, morph?: (prev: T, patch: Partial<T>) => boolean) {
+ *  new one through a view transition, where the WebView has them, instead of snapping. The state itself changes at once.
+ *  It can answer with classes for <html> to wear during that transition (they pick what moves on its own, styles.css). */
+export function createStore<T>(initial: T, morph?: (prev: T, patch: Partial<T>) => boolean | string) {
   let state = initial;
+  /** What the window shows. It trails `state` from the moment a view transition is asked for until the WebView has
+   *  taken its picture of the old look: anything drawn in between (the other store changing, say) would otherwise
+   *  already show the new state, and nothing would be left to animate. */
+  let shown = initial;
+  let held = false;
   const subs = new Set<() => void>();
-  const notify = () => subs.forEach((f) => f());
+  const notify = () => {
+    shown = state;
+    subs.forEach((f) => f());
+  };
+  const apply = (patch: Partial<T>, marks = ''): ViewTransition | undefined => {
+    const prev = state;
+    state = { ...state, ...patch };
+    // Shown with the held change, when its transition starts.
+    if (held) return;
+    const how = morph && 'startViewTransition' in document && !reducedMotion?.matches && !document.hidden && morph(prev, patch);
+    if (!how) return void notify();
+    const names = `${marks} ${how === true ? '' : how}`.split(' ').filter(Boolean);
+    const root = document.documentElement;
+    for (const n of names) {
+      marked.set(n, (marked.get(n) ?? 0) + 1);
+      root.classList.add(n);
+    }
+    // A first message rises out of the box it was typed in: `--sent-rise` is how far under its place in the chat
+    // that box was (`vt-sent-in` in styles.css).
+    const boxTop = names.includes('first-send') ? document.querySelector(PROMPT_BOX)?.getBoundingClientRect().top : undefined;
+    held = true;
+    const vt = document.startViewTransition(() => {
+      held = false;
+      flushSync(notify);
+      const sent = boxTop === undefined ? null : document.querySelector(SENT_MESSAGE);
+      if (sent) root.style.setProperty('--sent-rise', `${Math.min(Math.max(boxTop! - sent.getBoundingClientRect().top, 40), 360)}px`);
+    });
+    moving = vt;
+    const done = () => {
+      if (moving === vt) moving = null;
+      for (const n of names) {
+        const left = (marked.get(n) ?? 1) - 1;
+        marked.set(n, left);
+        if (left === 0) root.classList.remove(n);
+      }
+    };
+    vt.finished.then(done, done);
+    return vt;
+  };
   return {
     get: () => state,
+    /** For drawing (the hooks below): `get` is the truth, this is what's on screen. */
+    shown: () => shown,
     set(patch: Partial<T>) {
-      const prev = state;
-      state = { ...state, ...patch };
-      if (morph && document.startViewTransition && !reducedMotion?.matches && !document.hidden && morph(prev, patch)) {
-        document.startViewTransition(() => flushSync(notify));
-      } else {
-        notify();
-      }
+      apply(patch);
     },
+    /** `set` with classes for <html> to wear while its view transition runs. */
+    transit: apply,
     subscribe(f: () => void) {
       subs.add(f);
       return () => subs.delete(f);
@@ -32,7 +83,16 @@ export function createStore<T>(initial: T, morph?: (prev: T, patch: Partial<T>) 
 }
 
 export type CoreState = { view: View; models: Model[]; items: Item[]; statics: Statics };
-export const core = createStore<CoreState>(null as unknown as CoreState);
+/** The classes for a transition that moves the prompt box (styles.css): `box-move` lets the box glide to its new
+ *  place, and `first-send` lets the chat's only message rise in (a name on more than one row would cancel it all). */
+export const boxMove = (items: Item[]) => (items.filter((i) => i.kind === 'user').length === 1 ? 'box-move first-send' : 'box-move');
+
+export const core = createStore<CoreState>(null as unknown as CoreState, (prev, patch) => {
+  // On the chat page the box sits mid-window on a blank chat and at the bottom of a started one. Home's own first
+  // message changes the page too (CodePrompt in Home.tsx), and a change that lands mid-transition just shows.
+  if (!prev || !patch.items || moving || ui.get().page !== 'chat' || ui.get().settings) return false;
+  return (prev.items.length === 0) !== (patch.items.length === 0) && boxMove(patch.items);
+});
 
 /** A tab in the panel: one of its pages, the New Tab page, a sub-agent's work (by its tool item's id), a background
  *  shell. */
@@ -96,15 +156,15 @@ export const ui = createStore({
     || ('dockOpen' in patch && patch.dockOpen !== prev.dockOpen));
 
 export function useCore<T>(pick: (s: CoreState) => T): T {
-  return useSyncExternalStore(core.subscribe, () => pick(core.get()));
+  return useSyncExternalStore(core.subscribe, () => pick(core.shown()));
 }
 
 export function useView<K extends keyof View>(key: K): View[K] {
-  return useSyncExternalStore(core.subscribe, () => core.get().view[key]);
+  return useSyncExternalStore(core.subscribe, () => core.shown().view[key]);
 }
 
 export function useUi<T>(pick: (s: ReturnType<typeof ui.get>) => T): T {
-  return useSyncExternalStore(ui.subscribe, () => pick(ui.get()));
+  return useSyncExternalStore(ui.subscribe, () => pick(ui.shown()));
 }
 
 export function focusComposer() {

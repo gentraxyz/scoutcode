@@ -211,7 +211,9 @@ mod tests {
 
     #[test]
     fn a_project_name_is_the_folder_not_its_path() {
-        assert_eq!(project_name(r"C:\Users\someone\work\secret-app").as_deref(), Some("secret-app"));
-        assert_eq!(project_name(r"C:\"), None);
+        // Path splits on this platform's separator only, so each side gets a path it understands.
+        let (deep, root) = if cfg!(windows) { (r"C:\Users\someone\work\secret-app", r"C:\") } else { ("/Users/someone/work/secret-app", "/") };
+        assert_eq!(project_name(deep).as_deref(), Some("secret-app"));
+        assert_eq!(project_name(root), None);
     }
 }

@@ -11,6 +11,7 @@ import { LOGOS, logoName, ScoutLogo, logoSvg } from './logo';
 import { ClaudeSetup } from './ClaudeSetup';
 import { openCli } from './DockTabs';
 import { setHideFreebuffAds, useHideFreebuffAds } from './FreebuffAds';
+import { setFreebuffUi, useFreebuffUi } from './FreebuffUi';
 import { AgentSettings } from './agent/Agent';
 import { AppIcon } from './agent/ConnectApps';
 import { LocalSetup, localStatus } from './Local';
@@ -25,7 +26,7 @@ const TABS: { id: SettingsTab; title: TranslationKey; icon: string; group: strin
   { id: 'appearance', title: 'Settings.tab_appearance' as TranslationKey, icon: 'palette', group: 'General', keywords: 'appearance theme themes colors colours background dark black midnight forest mocha plum buttons look style language interface translation logo material glass mica hidden games game 2048 chess flappy bird scout dash runner play fun waiting music mp3 soundcloud audio song player' },
   { id: 'preferences', title: 'Settings.tab_preferences' as TranslationKey, icon: 'sliders', group: 'General', keywords: 'preferences notifications alerts taskbar flash toast windows attention discord rich presence profile status share activity explore explorer sub-agent subagent search research free qwen save plan tokens limits cheaper scoutmote remote control browser web phone away online computer pc privacy analytics telemetry usage data tracking posthog statistics opt out close closing quit exit confirm ask language reply replies responses russian english' },
   { id: 'agents', title: 'Settings.tab_agents' as TranslationKey, icon: 'chat', group: 'General', keywords: 'agents agent local access commands pc computer auto accept approve ask browser openrouter key memory epsilon' },
-  { id: 'providers', title: 'Settings.tab_providers' as TranslationKey, icon: 'layers', group: 'Models', keywords: 'providers link unlink connect sign in sign out key claude code codex chatgpt anthropic openai copilot github openrouter nvidia opencode grok xai hermes nous devin kiro antigravity google gemini mistral vibe devstral codebuddy tencent minimax mcode muse meta spark freebuff codebuff command code commandcode cmd langbase kilo models local llama llama.cpp gguf gpu offload offline ollama tools small model chatbots chatbot web connector link mcp claude.ai cursor claude desktop' },
+  { id: 'providers', title: 'Settings.tab_providers' as TranslationKey, icon: 'layers', group: 'Models', keywords: 'providers link unlink connect sign in sign out key claude code codex chatgpt anthropic openai copilot github openrouter nvidia opencode grok xai hermes nous devin kiro antigravity google gemini mistral vibe devstral codebuddy tencent minimax mcode muse meta spark freebuff codebuff command code commandcode cmd langbase groq inferenceport kilo models local llama llama.cpp gguf gpu offload offline ollama tools small model chatbots chatbot web connector link mcp claude.ai cursor claude desktop' },
   { id: 'router', title: 'Settings.tab_router' as TranslationKey, icon: 'route', group: 'Models', keywords: 'custom agents agent router routing route fallback fallbacks backup fails failed error retry jev rate limit 429 provider models intelligence tier' },
   { id: 'skills', title: 'Settings.tab_skills' as TranslationKey, icon: 'file', group: 'Tools', keywords: 'skills upload directory skills.sh install instructions @ mention' },
   { id: 'mcp', title: 'Settings.tab_mcp' as TranslationKey, icon: 'terminal', group: 'Tools', keywords: 'mcp servers custom tools connect add command url http stdio integrations roblox studio blender luau 3d obsidian vault notes markdown meshy 3d models figma design sfxmint sound effects sfx audio supabase database postgres sql connector' },
@@ -470,7 +471,10 @@ function RewardsSection({ info, busy }: { info: UsageInfo; busy: boolean }) {
   const dl = info.discordLink;
   const season = info.season;
   const ver = info.verification;
-  const tpm = useTpm();
+  // Probe for the TPM only while the account card is actually open, so a dismissed popup doesn't send its hash
+  // at every launch (see TpmPrompt).
+  const tpmOpen = useUi((u) => u.settings !== null || u.usageOpen);
+  const tpm = useTpm(tpmOpen);
   const { t } = useTranslation();
   if (!dr && !ref && !dl && !season && !ver) return null;
   const site = baseUrl.replace(/\/v1\/?$/, '');
@@ -877,6 +881,16 @@ function HideFreebuffAds() {
   );
 }
 
+function FreebuffUiRow() {
+  const { t } = useTranslation();
+  const on = useFreebuffUi();
+  return (
+    <SettingRow title={t('Accounts.freebuff_ui')} sub={t('Accounts.freebuff_ui_sub')}>
+      <Toggle label={t('Accounts.freebuff_ui')} on={on} onChange={setFreebuffUi} />
+    </SettingRow>
+  );
+}
+
 type OwnWhich = 'copilot' | 'devin' | 'kiro' | 'antigravity' | 'vibe' | 'codebuddy' | 'minimax' | 'muse' | 'codex' | 'claude';
 
 function OwnAccount({ which, title, note, who, planText, planUrl }: { which: OwnWhich; title: string; note: string; who: string | null; planText: string; planUrl: string }) {
@@ -1084,6 +1098,7 @@ function Providers() {
             <button type="button" className="button" onClick={() => { ui.set({ settings: null }); openCli('freebuff'); }}>{t('Accounts.open_cli')}</button>
           </SettingRow>
           <HideFreebuffAds />
+          <FreebuffUiRow />
         </>
       ),
     },

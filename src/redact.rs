@@ -50,7 +50,8 @@ fn url_credentials() -> &'static Regex {
 fn assignments() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
     R.get_or_init(|| {
-        Regex::new(r##"(?m)^(\s*(?:export\s+|set\s+|\$env:)?[A-Z][A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|PWD|CREDENTIALS?|DSN|PRIVATE)[A-Z0-9_]*\s*[=:]\s*['"]?)([^\s'"#]{6,})"##).unwrap()
+        // A leading "path:line:" or "path:line-" is how grep prefixes its hits; it stays, the value still goes.
+        Regex::new(r##"(?m)^((?:[^\n]*?:\d+[-:])?\s*(?:export\s+|set\s+|\$env:)?[A-Z][A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|PWD|CREDENTIALS?|DSN|PRIVATE)[A-Z0-9_]*\s*[=:]\s*['"]?)([^\s'"#]{6,})"##).unwrap()
     })
 }
 

@@ -1,33 +1,9 @@
 // SoundCloud's embedded player, driven through its Widget API (https://developers.soundcloud.com/docs/api/html5-widget).
 // One iframe lives for the whole session so music keeps playing while the music card is closed; the card places it in
 // its player slot while open (see FloatingMusic), since SoundCloud's player is what credits the uploader and SoundCloud.
-
-type Sound = { title?: string; permalink_url?: string; artwork_url?: string | null; duration?: number; user?: { username?: string } };
-
-type Widget = {
-  bind(event: string, fn: (e?: { currentPosition?: number }) => void): void;
-  load(url: string, opts: Record<string, unknown>): void;
-  play(): void;
-  pause(): void;
-  toggle(): void;
-  seekTo(ms: number): void;
-  setVolume(v: number): void;
-  next(): void;
-  prev(): void;
-  getDuration(cb: (ms: number) => void): void;
-  getCurrentSound(cb: (s: Sound | null) => void): void;
-  getCurrentSoundIndex(cb: (i: number) => void): void;
-  getSounds(cb: (s: Sound[]) => void): void;
-  isPaused(cb: (p: boolean) => void): void;
-};
-
-type WidgetApi = ((el: HTMLIFrameElement) => Widget) & { Events: Record<string, string> };
-
-declare global {
-  interface Window {
-    SC?: { Widget: WidgetApi };
-  }
-}
+//
+// api.js and the SoundCloud frame run inside a sandboxed iframe (sc-player.js), never in this window: a third-party
+// script here would have the app's whole reach. This side only passes messages across.
 
 export type NowSound = { title: string; artist: string; artwork: string | null; url: string | null; duration: number };
 
@@ -58,25 +34,81 @@ const OPTIONS = {
 /** Height of SoundCloud's single-line mini player. */
 export const FRAME_HEIGHT = 20;
 
-let apiLoad: Promise<WidgetApi> | null = null;
-let frame: HTMLIFrameElement | null = null;
-let widget: Widget | null = null;
-let volume = 80;
+type Msg = { t: 'sc'; ev?: string; d?: any; id?: number; ok?: boolean; v?: any };
 
-function loadApi(): Promise<WidgetApi> {
-  apiLoad ??= new Promise<WidgetApi>((resolve, reject) => {
-    if (window.SC?.Widget) return resolve(window.SC.Widget);
-    const s = document.createElement('script');
-    s.src = 'https://w.soundcloud.com/player/api.js';
-    s.async = true;
-    s.onload = () => (window.SC?.Widget ? resolve(window.SC.Widget) : reject(new Error('SoundCloud player failed to load.')));
-    s.onerror = () => reject(new Error('Could not reach SoundCloud. Check your connection.'));
-    document.head.appendChild(s);
-  }).catch((e) => {
-    apiLoad = null;
-    throw e;
+let frame: HTMLIFrameElement | null = null;
+let handlers: Handlers | null = null;
+let ready = false;
+let seq = 0;
+const queue: { m: string; a: unknown[]; id: number; res: (v: any) => void }[] = [];
+const pending = new Map<number, (v: any) => void>();
+// The sandboxed player's bootstrap, bundled as its own asset (see vite's new URL handling).
+const PLAYER_JS = new URL('./sc-player.js', import.meta.url).href;
+
+function post(m: Record<string, unknown>) {
+  frame?.contentWindow?.postMessage({ t: 'sc', ...m }, '*');
+}
+
+function onMessage(e: MessageEvent) {
+  if (!frame || e.source !== frame.contentWindow) return;
+  const d = e.data as Msg | undefined;
+  if (!d || d.t !== 'sc') return;
+  if (d.ev === 'ready') {
+    ready = true;
+    for (const q of queue.splice(0)) post({ m: q.m, a: q.a, id: q.id });
+    return;
+  }
+  if (d.id !== undefined) {
+    const res = pending.get(d.id);
+    pending.delete(d.id);
+    res?.(d.ok ? d.v : null);
+    return;
+  }
+  const h = handlers;
+  if (!h) return;
+  switch (d.ev) {
+    case 'play':
+      h.play();
+      break;
+    case 'pause':
+      h.pause();
+      break;
+    case 'finish':
+      h.finish();
+      break;
+    case 'progress':
+      h.progress(((d.d as number) || 0) / 1000);
+      break;
+    case 'sound': {
+      const s = d.d as { title?: string; permalink_url?: string; artwork_url?: string | null; duration?: number; user?: { username?: string } } | null;
+      if (s) {
+        h.sound({
+          title: s.title ?? '',
+          artist: s.user?.username ?? '',
+          artwork: s.artwork_url ?? null,
+          url: s.permalink_url ?? null,
+          duration: (s.duration ?? 0) / 1000,
+        });
+      }
+      break;
+    }
+    case 'error':
+      h.error();
+      break;
+  }
+}
+
+window.addEventListener('message', onMessage);
+
+/** A widget call: resolves with its value (or null when the player can't answer), queued until it's ready. */
+function call(m: string, a: unknown[] = []): Promise<any> {
+  if (!frame) return Promise.resolve(null);
+  const id = ++seq;
+  return new Promise((res) => {
+    pending.set(id, res);
+    if (ready) post({ m, a, id });
+    else queue.push({ m, a, id, res });
   });
-  return apiLoad;
 }
 
 function playerSrc(embed: string): string {
@@ -85,73 +117,43 @@ function playerSrc(embed: string): string {
   return `https://w.soundcloud.com/player/?${q}`;
 }
 
-function reportSound(w: Widget, h: Handlers) {
-  w.getCurrentSound((s) => {
-    if (!s) return;
-    h.sound({
-      title: s.title ?? '',
-      artist: s.user?.username ?? '',
-      artwork: s.artwork_url ?? null,
-      url: s.permalink_url ?? null,
-      duration: (s.duration ?? 0) / 1000,
-    });
-  });
-}
-
 /** Starts an entry (a song or playlist source from music.rs) in the player, creating it the first time. */
 export async function scPlay(embed: string, h: Handlers): Promise<void> {
-  const api = await loadApi();
-  if (widget) {
-    widget.load(embed, { ...OPTIONS, callback: () => widget?.setVolume(volume) });
+  handlers = h;
+  if (frame) {
+    await call('load', [embed, OPTIONS]);
     return;
   }
   const f = document.createElement('iframe');
   f.className = 'sc-frame away';
   f.title = 'SoundCloud player';
+  // Sandboxed: api.js inside can't reach this window, its storage or its IPC.
+  f.setAttribute('sandbox', 'allow-scripts');
   f.allow = 'autoplay; encrypted-media';
-  f.src = playerSrc(embed);
+  f.srcdoc = `<!doctype html><meta charset="utf-8"><style>html,body{margin:0;height:100%;overflow:hidden}iframe{display:block;width:100%;height:100%;border:0}</style><script src="${PLAYER_JS}"><\/script>`;
   f.height = String(FRAME_HEIGHT);
+  f.onload = () => post({ m: 'create', src: playerSrc(embed) });
   document.body.appendChild(f);
   frame = f;
-  const w = api(f);
-  const E = api.Events;
-  w.bind(E.READY, () => w.setVolume(volume));
-  w.bind(E.PLAY, () => {
-    h.play();
-    reportSound(w, h);
-  });
-  w.bind(E.PAUSE, () => h.pause());
-  w.bind(E.FINISH, () => h.finish());
-  w.bind(E.PLAY_PROGRESS, (e) => h.progress((e?.currentPosition ?? 0) / 1000));
-  w.bind(E.ERROR, () => h.error());
-  widget = w;
 }
 
-export const scToggle = () => widget?.toggle();
-export const scPause = () => widget?.pause();
-export const scResume = () => widget?.play();
-export const scSeek = (seconds: number) => widget?.seekTo(Math.max(0, seconds) * 1000);
+export const scToggle = () => void call('toggle');
+export const scPause = () => void call('pause');
+export const scResume = () => void call('play');
+export const scSeek = (seconds: number) => void call('seekTo', [Math.max(0, seconds) * 1000]);
 
 export function scVolume(v: number) {
-  volume = Math.round(Math.max(0, Math.min(1, v)) * 100);
-  widget?.setVolume(volume);
+  void call('setVolume', [Math.round(Math.max(0, Math.min(1, v)) * 100)]);
 }
 
 /** Within a playlist: moves by `delta` and returns true, or returns false at its ends (or for a single song). */
-export function scStep(delta: 1 | -1): Promise<boolean> {
-  const w = widget;
-  if (!w) return Promise.resolve(false);
-  return new Promise((resolve) => {
-    w.getSounds((sounds) => {
-      w.getCurrentSoundIndex((i) => {
-        const to = i + delta;
-        if (sounds.length <= 1 || to < 0 || to >= sounds.length) return resolve(false);
-        if (delta === 1) w.next();
-        else w.prev();
-        resolve(true);
-      });
-    });
-  });
+export async function scStep(delta: 1 | -1): Promise<boolean> {
+  if (!frame) return false;
+  const [sounds, i] = await Promise.all([call('getSounds'), call('getCurrentSoundIndex')]);
+  const to = (i as number) + delta;
+  if (!Array.isArray(sounds) || sounds.length <= 1 || to < 0 || to >= sounds.length) return false;
+  void call(delta === 1 ? 'next' : 'prev');
+  return true;
 }
 
 /** Puts the player over `slot` (the card's player area), or out of sight when the card is closed. */

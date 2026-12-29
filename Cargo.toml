@@ -1,6 +1,6 @@
 [package]
 name = "scout-desktop"
-version = "0.4.1"
+version = "0.4.2"
 edition = "2024"
 description = "Scout: a desktop coding agent for ScoutCode (scoutcode.dev)"
 license = "MIT"
@@ -48,6 +48,10 @@ brotli-decompressor = "5"
 vt100 = "=0.16.2"
 # Logins already on this PC (found.rs): OpenCode's accounts and Kiro's sign-in are in SQLite files.
 rusqlite = { version = "=0.41.1", features = ["bundled"] }
+
+[target.'cfg(unix)'.dependencies]
+# killpg, to stop a shell's whole process group without going through `kill`'s argument parsing (tools.rs kill_tree).
+libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
 # The webview's memory target, lowered while the window is minimized (idle_memory.rs). The same version wry uses.

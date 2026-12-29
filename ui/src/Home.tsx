@@ -6,7 +6,7 @@ import { CodeSetupPrompt } from './CodeSetupPrompt';
 import { Composer } from './Composer';
 import { ErrorBoundary } from './ErrorBoundary';
 import { useTranslation, type TranslationKey } from './i18n';
-import { ui, useCore, useView } from './store';
+import { boxMove, core, ui, useCore, useView } from './store';
 import './home.css';
 
 export function HomePage() {
@@ -105,7 +105,8 @@ function GreetingLine({ greeting, username }: { greeting: string; username: stri
 /** The Code chat's own box, on a blank chat. Its first message starts a Code agent and opens its chat. */
 function CodePrompt() {
   const { t } = useTranslation();
-  const fresh = useCore((s) => s.items.length === 0);
+  // An app's chat (Freebuff) has no items either, but takes no messages from this box.
+  const fresh = useCore((s) => s.items.length === 0 && !s.view.chat.app);
   /** Set once this box shows a blank chat: a chat that then gets its first message is the one the user just started. */
   const blank = useRef(false);
   useEffect(() => {
@@ -114,7 +115,8 @@ function CodePrompt() {
   }, []);
   useEffect(() => {
     if (fresh) blank.current = true;
-    else if (blank.current) ui.set({ page: 'chat' });
+    // The box glides down into the chat's box and the message rises out of it (`html.box-move` in styles.css).
+    else if (blank.current) ui.transit({ page: 'chat' }, boxMove(core.get().items));
   }, [fresh]);
   return (
     <div className="home-code">

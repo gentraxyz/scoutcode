@@ -455,6 +455,21 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline: non
 .mention-menu { position: absolute; left: 6px; bottom: calc(100% + 6px); width: min(440px, 100%); z-index: 20; background: var(--surface); border: 1px solid var(--border-hi); border-radius: 12px; padding: 6px; }
 .mention-row { display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 0 10px; border-radius: 7px; font-size: 13px; }
 .mention-row:hover, .mention-row.selected { background: var(--menu-hover); }
+/* The built-in Pinyin input (Pinyin.tsx): the words the typed letters could mean, in a row above the box, with the
+   number key that picks each. */
+.pinyin-bar { position: absolute; left: 6px; bottom: calc(100% + 6px); max-width: calc(100% - 12px); z-index: 21; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 4px; background: var(--surface); border: 1px solid var(--border-hi); border-radius: 12px; box-shadow: var(--shadow-pop); }
+.pinyin-word { flex: none; display: inline-flex; align-items: baseline; gap: 5px; height: 30px; padding: 0 9px; border-radius: 8px; font-size: 15px; line-height: 30px; color: var(--text); white-space: nowrap; }
+.pinyin-word:hover { background: var(--menu-hover); }
+.pinyin-word.selected { background: var(--menu-hover); color: var(--strong); }
+.pinyin-number { font-size: 11px; color: var(--dim); font-variant-numeric: tabular-nums; }
+.pinyin-pages { flex: none; display: inline-flex; margin-left: 2px; padding-left: 4px; border-left: 1px solid var(--border); }
+.pinyin-pages button { width: 24px; height: 30px; display: grid; place-items: center; border-radius: 7px; color: var(--dim); }
+.pinyin-pages button:hover:not(:disabled) { background: var(--menu-hover); color: var(--strong); }
+.pinyin-pages button:disabled { opacity: 0.35; }
+.pinyin-chip b { font-weight: 500; font-size: 13px; opacity: 0.55; }
+.pinyin-chip:is(.on, .en) b { opacity: 1; color: var(--strong); }
+.pinyin-offer { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 6px 0 12px; color: var(--text); }
+.pinyin-offer .button.compact { align-self: center; flex: none; }
 .footer { display: flex; align-items: center; gap: 4px; min-height: 30px; padding: 0 4px; }
 .usage-ring { display: flex; margin: 0 8px 0 4px; }
 .ring-track { stroke: var(--faint); }
@@ -562,6 +577,8 @@ button.model-row:hover { background: color-mix(in srgb, var(--text) 5.5%, transp
 .locked-models:first-child { padding-top: 0; border-top: 0; }
 .model-row.locked > .row-logo { opacity: 0.6; }
 .add-providers-head { padding: 4px 10px 6px; font-size: 13px; }
+.model-list.own-provider { gap: 8px; padding: 2px 4px 8px 2px; scrollbar-width: thin; }
+.model-list.own-provider > * { flex: none; }
 .model-list > button.model-row > .icon { color: var(--faint); flex: none; }
 .model-list > button.model-row:hover > .icon { color: var(--strong); }
 .model-list > button.model-row:focus-visible { outline: 2px solid color-mix(in srgb, var(--text) 25%, transparent); outline-offset: -2px; }
@@ -849,7 +866,7 @@ button.model-row:hover { background: color-mix(in srgb, var(--text) 5.5%, transp
 .rail-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 70px 20px; text-align: center; animation: fade-in 0.3s var(--ease-out); }
 
 /* Model menu rail: hold to lift, drag to reorder; added icons grow in, removed ones shrink out. */
-.rail-item { position: relative; width: 42px; height: 42px; flex: none; touch-action: pan-y; transition: transform 0.24s cubic-bezier(.2, .8, .2, 1); }
+.rail-item { position: relative; width: 34px; height: 34px; flex: none; touch-action: pan-y; transition: transform 0.24s cubic-bezier(.2, .8, .2, 1); }
 .rail-item .rail-tab { transition: transform 0.26s cubic-bezier(.34, 1.56, .64, 1), box-shadow 0.2s, background-color 0.15s, color 0.15s; }
 .rail-item.pressing .rail-tab { transform: scale(0.86); transition: transform 0.35s var(--ease-out), background-color 0.15s; }
 .rail-item.lifted { z-index: 5; transition: none; cursor: grabbing; }
@@ -1112,6 +1129,11 @@ html.launching .home-greeting { animation: none; opacity: 0; }
 .term-adcover > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .term-adcover.tall { gap: 8px; border-radius: 8px; font-size: 13.5px; background: radial-gradient(120% 140% at 50% 0%, #f9da70, #edbe38); }
 .term-adcover.tall > svg { height: 20px; }
+/* Freebuff UI (FreebuffUi.tsx): the conversation as Scout shows it, over the terminal down to Freebuff's prompt box. */
+.fb-history { position: absolute; inset: 0 0 auto 0; z-index: 6; display: flex; flex-direction: column; background: var(--bg); border-bottom: 1px solid var(--border); }
+.fb-history > .transcript { padding-bottom: 12px; }
+.fb-peek { position: absolute; top: 8px; right: 14px; z-index: 1; color: var(--dim); }
+.fb-back { position: absolute; top: 8px; right: 14px; z-index: 6; background: var(--surface-hi); border: 1px solid var(--border-hi); }
 .term-caret.gone { visibility: hidden; }
 .term-caret.idle { animation: term-blink 1.1s ease-in-out infinite; }
 .term-caret.blurred { animation: none; opacity: .3 !important; }
@@ -1182,7 +1204,9 @@ html.launching .home-greeting { animation: none; opacity: 0; }
 
 /* depth: one faint top highlight on raised surfaces, real shadows only on what floats */
 .button:not(.ghost), .card, .panel, .login-card, .ob-card, .ob-steps, .picker-group, .tile, .new-chat, .side-search { box-shadow: var(--lift); }
-.input-box { box-shadow: var(--lift), 0 10px 30px rgb(0 0 0 / 30%); }
+/* The prompt box's edge: a light rim, brightest along the top, a faint glow just inside it and a thin dark line
+   around the outside, with a short shadow underneath rather than a wide one. */
+.input-box { border-top-color: rgb(255 255 255 / 16%); box-shadow: inset 0 1px 0 rgb(255 255 255 / 5%), inset 0 0 0 1px rgb(255 255 255 / 2.5%), 0 0 0 1px rgb(0 0 0 / 20%), 0 1px 3px rgb(0 0 0 / 24%); }
 .side-search:focus-within { border-color: rgb(255 255 255 / 18%); }
 .popover, .mention-menu, .find-bar { box-shadow: var(--shadow-pop); }
 
@@ -1233,6 +1257,25 @@ html.launching .home-greeting { animation: none; opacity: 0; }
 ::view-transition-old(dock):only-child { animation: vt-dock-out 0.24s cubic-bezier(0.4, 0, 1, 1) both; }
 ::view-transition-new(sidebar):only-child { animation: vt-side-in 0.34s var(--glide) both; }
 ::view-transition-old(sidebar):only-child { animation: vt-side-out 0.24s cubic-bezier(0.4, 0, 1, 1) both; }
+/* The prompt box changing place (html.box-move, from `boxMove` in store.ts, for that one transition): a first message
+   from Home or from a blank chat, or a started chat going back to a blank one. The greeting lifts away, the box glides
+   to where the chat's box is, and the message rises out of the box into the chat (from `--sent-rise` under its place,
+   measured in store.ts), so it reads as one box that let its message go and moved.
+   Both start slowly (--settle): the window is busy building the chat for the first frames and drops some, and a curve
+   that covers most of the way in those frames (--glide) showed as a jump, not a move. */
+:root { --settle: cubic-bezier(0.45, 0, 0.15, 1); }
+html.box-move .home-prompt .input-box, html.box-move .main-body > .chat > .composer .input-box { view-transition-name: prompt-box; }
+html.box-move .home-greeting { view-transition-name: home-greeting; }
+html.first-send .main-body > .chat:not(.app-chat) .transcript .user-row { view-transition-name: sent-message; animation: none; }
+/* A row just added counts as off screen (.item's content-visibility) until the frame after, which left the message
+   out of the transition: it showed up only once the box had landed. */
+html.first-send .main-body > .chat .transcript .item { content-visibility: visible; }
+::view-transition-group(prompt-box) { animation-duration: 0.52s; animation-timing-function: var(--settle); }
+::view-transition-old(prompt-box), ::view-transition-new(prompt-box) { animation-duration: 0.24s; }
+::view-transition-old(home-greeting):only-child { animation: vt-greeting-out 0.22s cubic-bezier(0.4, 0, 1, 1) both; }
+::view-transition-new(sent-message):only-child { animation: vt-sent-in 0.52s var(--settle) both; }
+@keyframes vt-greeting-out { to { opacity: 0; transform: translateY(-18px); } }
+@keyframes vt-sent-in { from { opacity: 0; transform: translateY(var(--sent-rise, 56px)); } 35% { opacity: 1; } }
 @keyframes vt-dock-in { from { opacity: 0; transform: translateX(48px); } }
 @keyframes vt-dock-out { to { opacity: 0; transform: translateX(48px); } }
 @keyframes vt-side-in { from { opacity: 0; transform: translateX(-32px); } }
@@ -1416,7 +1459,7 @@ html.launching .home-greeting { animation: none; opacity: 0; }
 html[data-material="glass"] .modal.folder-picker { --glass-tint: color-mix(in srgb, var(--bg) 78%, transparent); }
 html[data-material="glass"] .fp-side { background: transparent; border-right-color: rgb(255 255 255 / 8%); }
 
-/* experimental games: 2048, chess, Flappy Scout and Scout Dash, in a card dragged over the window or in the panel's Games tab */
+/* experimental games: 2048, chess, Flappy Scout, Scout Dash, Snake and Provider Hop, in a card dragged over the window or in the panel's Games tab */
 :root { --spring: cubic-bezier(0.34, 1.5, 0.64, 1); --slide: 0.12s; }
 .game-float { position: fixed; z-index: 30; width: 304px; display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border-hi); border-radius: 14px; box-shadow: var(--shadow-pop); transform-origin: 50% 100%; transition: transform var(--fast) var(--ease), box-shadow var(--fast) var(--ease); animation: card-in 0.3s var(--spring); }
 .game-float.leaving { animation: card-out 0.15s var(--ease) forwards; pointer-events: none; }
@@ -1471,7 +1514,7 @@ html[data-material="glass"] .fp-side { background: transparent; border-right-col
 .game-hint { text-align: center; }
 /* the game picker, and the panel's bar back to it */
 .game-page-inner { display: flex; flex-direction: column; gap: 6px; width: min(100%, 420px); }
-.game-page-inner > :is(.game-2048, .game-chess, .game-flappy, .game-dash, .game-snake) { border-radius: 14px; }
+.game-page-inner > :is(.game-2048, .game-chess, .game-flappy, .game-dash, .game-snake, .game-hop) { border-radius: 14px; }
 .game-page-bar { gap: 6px; padding: 0 4px; }
 .game-picker { display: flex; flex-direction: column; gap: 6px; padding: 12px; animation: rise-in var(--med) var(--ease-out); }
 .game-picker > .small { padding: 0 2px 2px; }
@@ -1487,6 +1530,7 @@ html[data-material="glass"] .fp-side { background: transparent; border-right-col
 .game-art.art-flappy { background: color-mix(in srgb, var(--surface-hi), #5b9cf5 12%); }
 .game-art.art-dash { background: color-mix(in srgb, var(--surface-hi), #f5a524 10%); }
 .game-art.art-snake { background: color-mix(in srgb, var(--surface-hi), #3fae6e 14%); }
+.game-art.art-hop { background: color-mix(in srgb, var(--surface-hi), #f5a524 10%); }
 
 /* chess */
 .game-chess { display: flex; flex-direction: column; gap: 10px; padding: 12px; outline: none; border-radius: 0 0 14px 14px; }
@@ -1529,10 +1573,15 @@ html[data-material="glass"] .fp-side { background: transparent; border-right-col
 @keyframes piece-in { from { opacity: 0.4; transform: scale(0.82); } }
 
 /* flappy scout */
-.game-flappy, .game-dash, .game-snake { display: flex; flex-direction: column; gap: 10px; padding: 12px; outline: none; border-radius: 0 0 14px 14px; }
-:is(.game-flappy, .game-dash, .game-snake):focus-visible { box-shadow: inset 0 0 0 1px var(--focus); }
+.game-flappy, .game-dash, .game-snake, .game-hop { display: flex; flex-direction: column; gap: 10px; padding: 12px; outline: none; border-radius: 0 0 14px 14px; }
+:is(.game-flappy, .game-dash, .game-snake, .game-hop):focus-visible { box-shadow: inset 0 0 0 1px var(--focus); }
 .snake-stage { position: relative; aspect-ratio: 1 / 1; border-radius: 10px; overflow: hidden; cursor: pointer; touch-action: none; box-shadow: 0 0 0 1px var(--border); }
 .snake-stage canvas { display: block; width: 100%; height: 100%; }
+.hop-stage { position: relative; aspect-ratio: 280 / 200; border-radius: 10px; overflow: hidden; cursor: pointer; touch-action: none; box-shadow: 0 0 0 1px var(--border); }
+.hop-stage canvas { display: block; width: 100%; height: 100%; }
+.hop-stage .arcade-over { gap: 8px; }
+.hop-stage .arcade-title { font-size: 22px; }
+.hop-stage .arcade-card { padding: 8px 16px; }
 .flappy-stage { position: relative; aspect-ratio: 280 / 360; border-radius: 10px; overflow: hidden; cursor: pointer; touch-action: none; box-shadow: 0 0 0 1px var(--border); }
 .flappy-stage canvas { display: block; width: 100%; height: 100%; }
 /* the game-over card both canvas games share */

@@ -124,7 +124,7 @@ pub fn specs(only: Option<&[&str]>, edit: EditTool) -> Vec<Value> {
             json!({"type":"object","properties":{"pattern":{"type":"string"},"path":{"type":"string","description":"Directory to search in, default the working directory"}},"required":["pattern"]})),
         ("grep", "Search file contents with a regular expression. output_mode \"files\" (default) lists matching files; \"content\" shows matching lines with line numbers; \"count\" shows counts per file. Filter files with glob (e.g. \"*.ts\").",
             json!({"type":"object","properties":{"pattern":{"type":"string","description":"Regular expression"},"path":{"type":"string","description":"File or directory, default the working directory"},"glob":{"type":"string","description":"Only search files matching this glob"},"output_mode":{"type":"string","enum":["files","content","count"]},"ignore_case":{"type":"boolean"},"context":{"type":"number","description":"Lines of context around matches (content mode)"},"max_results":{"type":"number","description":"Default 200"}},"required":["pattern"]})),
-        ("bash", "Run a shell command in the working directory and return its output. Each call starts a fresh shell (cd does not carry over; chain with &&). Set run_for_seconds to how long you expect it to take (default 30, max 600). If it is still running then, it is not killed: it keeps going in the background and you get its last 50 lines, so you can wait longer with shell_output wait_seconds, read more with shell_output lines, change course with kill_shell, or work on something else meanwhile. Use run_in_background for servers, watchers and long builds you don't need to wait for, then check them with shell_output. Prefer the file tools over cat/sed/grep/find for reading and searching files.",
+        ("bash", "Run a shell command in the working directory and return its output. Each call starts a fresh shell (cd does not carry over; chain with &&). run_for_seconds is how long to wait before it moves to the background with its last 50 lines (default 30, max 600); then keep waiting with shell_output wait_seconds or stop it with kill_shell. Use run_in_background for servers, watchers and long builds. Prefer the file tools over cat/sed/grep/find.",
             json!({"type":"object","properties":{"command":{"type":"string"},"description":{"type":"string","description":"A few words on what the command does"},"run_for_seconds":{"type":"number","description":"How long to wait for it before it moves to the background, default 30"},"run_in_background":{"type":"boolean","description":"Start it in the background and return at once"}},"required":["command"]})),
         ("shell_output", "Read a background shell's output and whether it is still running. By default returns the output since the last read; lines returns the last N lines of all its output instead. wait_seconds waits up to that long (max 600) for it to finish first, to keep waiting on a command that ran past its time.",
             json!({"type":"object","properties":{"id":{"type":"string"},"lines":{"type":"number","description":"Show the last N lines of all output"},"wait_seconds":{"type":"number","description":"Wait up to this long for it to finish before reading"}},"required":["id"]})),
@@ -1085,6 +1085,16 @@ fn grep(a: &Value, ctx: &mut Ctx) -> R {
         .build()
         .map_err(|e| format!("Invalid regular expression: {e}"))?;
     let target = resolve(ctx.cwd, if s(a, "path").is_empty() { "." } else { s(a, "path") })?;
+    // The same limits as view: only the project's own files (an attached file the user added is fine), and never a
+    // file that may hold secrets.
+    let shown = match canon(&target).strip_prefix(canon(Path::new(ctx.cwd))) {
+        Ok(r) => r.to_string_lossy().replace('\\', "/"),
+        Err(_) if ctx.read_files.contains(&target) => target.to_string_lossy().to_string(),
+        Err(_) => return Err(format!("{} is outside the project ({}). grep only searches inside it.", s(a, "path"), ctx.cwd)),
+    };
+    if is_secret(&shown) {
+        return Err(format!("{shown} may hold secrets, so grep won't search it."));
+    }
     let meta = std::fs::metadata(&target).map_err(|_| format!("Not found: {}", s(a, "path")))?;
     let file_re = if s(a, "glob").is_empty() { None } else { Some(glob_to_regex(s(a, "glob"))?) };
     let mode = if s(a, "output_mode").is_empty() { "files" } else { s(a, "output_mode") };
@@ -1099,6 +1109,10 @@ fn grep(a: &Value, ctx: &mut Ctx) -> R {
             if !fr.is_match(&r) {
                 return true;
             }
+        }
+        let name = rel(cwd, f);
+        if is_secret(&name) {
+            return true;
         }
         if std::fs::metadata(f).is_ok_and(|m| m.len() > 5 * 1024 * 1024) {
             return true;
@@ -1115,7 +1129,6 @@ fn grep(a: &Value, ctx: &mut Ctx) -> R {
         }
         files += 1;
         total += matched.len();
-        let name = rel(cwd, f);
         match mode {
             "count" => out.push(format!("{name}: {}", matched.len())),
             "content" => {
@@ -1326,7 +1339,14 @@ pub fn kill_tree(child: &mut Child) {
     }
     #[cfg(unix)]
     {
-        let _ = Command::new("kill").args(["-KILL", &format!("-{}", child.id())]).status();
+        // The shell was spawned as its own process group leader (spawn's process_group(0)), so its pid is the group id.
+        // killpg, not `kill -KILL -<pid>`: procps kill reads only the first digit of a negative pid as the signal
+        // spec, so a group id starting with 1 would become kill(-1) and kill every process the user owns.
+        // Even when the shell itself has exited: what it started (a server, a watcher) is still in its group, and a
+        // group's id can't be handed to anyone else while one of its processes is alive. With none left it's ESRCH.
+        unsafe {
+            libc::killpg(child.id() as i32, libc::SIGKILL);
+        }
     }
     let _ = child.kill();
 }
@@ -1513,6 +1533,7 @@ fn bash(a: &Value, ctx: &mut Ctx) -> R {
     let timeout = Duration::from_millis((secs * 1000.0).clamp(1000.0, 600_000.0) as u64);
     let started = Instant::now();
     let mut last_len = 0;
+    let mut polls = 0u32;
     let (code, why) = loop {
         if let Ok(Some(st)) = child.try_wait() {
             break (st.code().unwrap_or(-1), None);
@@ -1538,7 +1559,9 @@ fn bash(a: &Value, ctx: &mut Ctx) -> R {
                 display: (!tail.is_empty()).then(|| Display::Text(tail)),
             });
         }
-        std::thread::sleep(Duration::from_millis(40));
+        // Quick polls first, so a fast command isn't held for a whole interval; then settle at 40 ms.
+        polls += 1;
+        std::thread::sleep(Duration::from_millis(if polls < 5 { 5 } else { 40 }));
         let g = out.lock().unwrap();
         if g.len() != last_len {
             last_len = g.len();
@@ -1548,8 +1571,17 @@ fn bash(a: &Value, ctx: &mut Ctx) -> R {
             (ctx.on_progress)(&strip_ansi(&tail));
         }
     };
-    // Let the reader threads take what is left in the pipes.
-    std::thread::sleep(Duration::from_millis(30));
+    // Let the reader threads take what is left in the pipes: wait until the output stops growing, briefly.
+    // (A fixed sleep would charge every call the same, even one that exited instantly.)
+    let mut drained = usize::MAX;
+    for _ in 0..6 {
+        std::thread::sleep(Duration::from_millis(10));
+        let n = out.lock().unwrap().len();
+        if n == drained {
+            break;
+        }
+        drained = n;
+    }
     let text = truncate(strip_ansi(&out.lock().unwrap()).trim_end());
     match why {
         Some("interrupted") => return Ok(ToolResult::err(format!("{text}\n\n[interrupted by the user]"), "interrupted")),
